@@ -7,6 +7,10 @@ Point your firewall syslog at it and get visibility without a paid SOC:
 blocked vs allowed, top talkers, threat events, countries, ports, search,
 and simple alert rules.
 
+## Screenshot
+
+![KirraWatch dashboard (demo data)](docs/screenshot-dashboard.png)
+
 Part of the Kirra family (KirraEncode, KirraBackup, KirraWatch) by
 Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
 
