@@ -29,6 +29,39 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
 - Demo mode with realistic sample UDM + Sophos events
 - Optional **Wazuh** auto-configuration: one-click install, CEF event forwarding, agent commands (see below)
 
+## Quick install (Debian/Ubuntu)
+
+One command, CasaOS-style — installs Python, downloads KirraWatch to
+`/opt/kirrawatch`, creates a systemd service and starts it:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/KirraSyncAU/KirraWatch/main/install.sh | sudo bash
+```
+
+Then open `http://<host>:8767/` on your LAN.
+
+Add `--with-docker` for the one-click Docker installs in the dashboard:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/KirraSyncAU/KirraWatch/main/install.sh | sudo bash -s -- --with-docker
+```
+
+Options: `--with-docker` / `--no-docker`, `--branch NAME`, `--dry-run`
+(print actions, change nothing), `--uninstall` (add `--purge` to also
+delete `/opt/kirrawatch`). Re-running the installer updates in place and
+preserves `config.json` and state.
+
+Manual install:
+
+```bash
+git clone https://github.com/KirraSyncAU/KirraWatch.git
+cd kirrawatch
+cp config.example.json config.json   # edit as needed
+python3 app.py                       # http://localhost:8767/
+```
+
+> LAN only: no login in v1 — never port-forward port 8767.
+
 ## Quick start
 
 ```bash
