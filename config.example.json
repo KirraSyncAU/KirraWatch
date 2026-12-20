@@ -1,0 +1,14 @@
+{
+  "web_port": 8767,
+  "syslog_port": 5514,
+  "syslog_udp": true,
+  "syslog_tcp": true,
+  "db_path": "kirrawatch.db",
+  "retention_days": 30,
+  "webhook_url": "",
+  "alerts": {
+    "block_rate_per_min": 100,
+    "scan_distinct_ports": 15,
+    "auth_failures": 10
+  }
+}

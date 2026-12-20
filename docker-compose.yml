@@ -1,0 +1,14 @@
+services:
+  kirrawatch:
+    build: .
+    container_name: kirrawatch
+    restart: unless-stopped
+    ports:
+      - "8767:8767"
+      - "5514:5514/udp"
+      - "5514:5514/tcp"
+    volumes:
+      - ./config.json:/app/config.json:ro
+      - kirrawatch-data:/app/data
+volumes:
+  kirrawatch-data:
