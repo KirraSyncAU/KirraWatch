@@ -10,5 +10,15 @@
     "block_rate_per_min": 100,
     "scan_distinct_ports": 15,
     "auth_failures": 10
+  },
+  "wazuh": {
+    "installed": false,
+    "version": "4.9.2",
+    "manager_host": "",
+    "dashboard_port": 5601,
+    "forward_enabled": false,
+    "forward_host": "127.0.0.1",
+    "forward_port": 514,
+    "passwords": {}
   }
 }

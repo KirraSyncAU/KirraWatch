@@ -23,6 +23,7 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   destination ports from one IP), repeated authentication failures —
   shown in the dashboard, optional webhook POST
 - Demo mode with realistic sample UDM + Sophos events
+- Optional **Wazuh** auto-configuration: one-click install, CEF event forwarding, agent commands (see below)
 
 ## Quick start
 
@@ -66,6 +67,8 @@ path, retention days, webhook URL, alert thresholds.
 
 - `GET /api/stats` — 24h counts, top lists, timeline, current alerts
 - `GET /api/events?q=&action=&vendor=&limit=` — search events
+- `GET /api/wazuh`, `GET /api/wazuh/health` — Wazuh status/health
+- `POST /api/wazuh/install|settings|test` — guarded (same-site header/referer)
 
 ## Security
 
@@ -73,6 +76,38 @@ path, retention days, webhook URL, alert thresholds.
 your firewall logs. Do not port-forward it. Add a reverse proxy with
 authentication before any wider exposure. Syslog is unauthenticated by
 nature — only accept it from your own network.
+
+## Wazuh (optional advanced SIEM)
+
+KirraWatch is the light everyday view; [Wazuh](https://wazuh.com) adds
+full SIEM/XDR: agents, file-integrity monitoring, vulnerability
+detection and compliance. The dashboard has a **Wazuh panel** that
+auto-configures the connection — no manual wiring:
+
+1. Enter the manager address (the IP agents will use), click
+   **Install Wazuh**. KirraWatch writes `wazuh/docker-compose.yml`
+   (single-node manager + indexer + dashboard, pinned version),
+   generates passwords into `config.json`, writes the manager syslog
+   snippet (`wazuh/ossec.conf.snippet.xml`) and CEF rules
+   (`wazuh/kirrawatch_rules.xml`), enables event forwarding, and starts
+   the stack if Docker is available.
+2. Parsed firewall events are forwarded to the Wazuh manager as
+   syslog/CEF on UDP 514 (toggle, host and port in the panel;
+   **Test send** verifies the path). Ports: 1514/1515 agents,
+   514/udp syslog, 5601 dashboard.
+3. Agent install commands for Debian and Windows are shown in the
+   panel with the manager address filled in. **Open Wazuh dashboard**
+   links straight to it; status shows not installed / configured /
+   running with a health check.
+
+Warnings, plainly: Wazuh needs **4GB+ RAM** (8GB recommended) and
+`vm.max_map_count=262144` on the host. Generated passwords live in
+`config.json` and `wazuh/docker-compose.yml` — **CHANGE-ME**: rotate
+them and keep both files private (`wazuh/` is git-ignored). First run
+also needs the indexer certificates generated per the Wazuh Docker
+docs. Merge `ossec.conf.snippet.xml` into the manager `ossec.conf`
+(restrict `allowed-ips` to your LAN) and restart the manager to accept
+syslog. Demo mode shows the panel with sample status and sends nothing.
 
 ## Roadmap
 
