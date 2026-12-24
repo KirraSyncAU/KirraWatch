@@ -154,3 +154,7 @@ for IPs without country fields, saved searches.
 ## License
 
 MIT © Rasel Mahmud
+
+## Copyright
+
+Copyright and takedown notices: see [COPYRIGHT.md](COPYRIGHT.md) — contact **KirraSyncAU@gmail.com**.
