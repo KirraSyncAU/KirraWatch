@@ -1,0 +1,36 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KirraWatch — KirraSyncAU</title><meta name="description" content="Lightweight open-source SIEM dashboard — point your firewall syslog at it and see blocked vs allowed, top talkers and threats.">
+<style>*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f1020;color:#eef;line-height:1.55}
+a{color:#8fd3ff}header{padding:56px 20px 36px;text-align:center;background:linear-gradient(135deg,#1b1e3f,#3a2560)}
+h1{font-size:2.6rem;margin:.2em 0}.tag{font-size:1.15rem;color:#cfd2ff;max-width:760px;margin:auto}
+main{max-width:980px;margin:auto;padding:24px 20px 60px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.card{background:#1a1c33;border:1px solid #33365e;border-radius:14px;padding:18px}.card h3{margin-top:0}
+.badge{display:inline-block;background:#e8b64c;color:#201a00;border-radius:999px;padding:2px 12px;font-weight:700;font-size:.85rem}
+.status{background:#23264a;border-left:5px solid #e8b64c;padding:14px 18px;border-radius:8px}
+pre{background:#080918;padding:16px;border-radius:10px;overflow:auto}code{font-family:ui-monospace,Menlo,monospace}
+.copy{background:#e8b64c;border:0;border-radius:8px;padding:9px 16px;font-weight:700;cursor:pointer}
+img.shot{width:100%;border-radius:12px;border:1px solid #33365e}figure{margin:24px 0}figcaption{color:#b9bce0;font-size:.92rem;text-align:center;margin-top:8px}
+.mock{background:#171936;border:1px dashed #e8b64c;border-radius:14px;padding:18px}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.tile{background:#22254d;border-radius:10px;padding:14px;text-align:center}.big{font-size:1.6rem;font-weight:800}
+footer{text-align:center;color:#b9bce0;padding:30px 20px;border-top:1px solid #33365e}.btn{display:inline-block;background:#7c5cff;color:#fff;padding:10px 18px;border-radius:9px;text-decoration:none;font-weight:700;margin:6px}</style></head><body>
+<header><span class="badge">KirraSyncAU · open source · no subscription</span>
+<h1>KirraWatch</h1><p class="tag">Lightweight open-source SIEM dashboard — point your firewall syslog at it and see blocked vs allowed, top talkers and threats.</p>
+<p><a class="btn" href="https://github.com/KirraSyncAU/KirraWatch">View on GitHub</a>
+<a class="btn" href="https://github.com/KirraSyncAU/KirraWatch/blob/main/README.md">Full README</a></p></header>
+<main><div class="status"><strong>Honest status:</strong> v1. Parsers for UniFi UDM and Sophos XG/XGS plus generic syslog; other firewalls fall back to generic parsing. Optional Wazuh integration for deeper monitoring.</div>
+<h2>What it does</h2><div class="grid"><div class="card"><h3>📥 Syslog listener</h3><p>UDP + TCP on port 5514, SQLite storage with 30-day retention pruning.</p></div><div class="card"><h3>📊 Dashboard</h3><p>Events/blocked/allowed/threats (24h), top IPs, ports, countries, hourly timeline, search.</p></div><div class="card"><h3>🚨 Alert rules</h3><p>Block-rate spike, possible port scan, repeated auth failures — dashboard plus optional webhook.</p></div><div class="card"><h3>🧪 Demo mode</h3><p>Realistic sample events so you can see it working before pointing a firewall at it.</p></div><div class="card"><h3>🐺 Wazuh optional</h3><p>One-click install and CEF forwarding when you want a full SIEM beside it.</p></div><div class="card"><h3>📦 No dependencies</h3><p>Python standard library only.</p></div></div><figure><img class="shot" src="screenshot-dashboard.png" alt="KirraWatch dashboard"><figcaption>KirraWatch dashboard — sample/demo data, not a live system.</figcaption></figure><h2>Install</h2><pre><code>curl -fsSL https://raw.githubusercontent.com/KirraSyncAU/KirraWatch/main/install.sh | sudo bash</code></pre>
+<button class="copy" data-cmd="curl -fsSL https://raw.githubusercontent.com/KirraSyncAU/KirraWatch/main/install.sh | sudo bash">Copy install command</button><p>Then open http://&lt;host&gt;:8767/ on your LAN and point your firewall syslog at this host, port 5514.</p>
+<h2>Family</h2><p>Part of the KirraSyncAU suite:
+<a href="https://kirrasyncau.github.io/KirraNAS/">KirraNAS</a> ·
+<a href="https://kirrasyncau.github.io/KirraNVR/">KirraNVR</a> ·
+<a href="https://kirrasyncau.github.io/KirraDisk/">KirraDisk</a> ·
+<a href="https://kirrasyncau.github.io/kirrabackup/">KirraBackup</a> ·
+<a href="https://kirrasyncau.github.io/KirraWatch/">KirraWatch</a> ·
+<a href="https://kirrasyncau.github.io/KirraGate/">KirraGate</a> ·
+<a href="https://kirrasyncau.github.io/KirraRMM/">KirraRMM</a></p>
+</main><footer><p>Concept, idea and project management — <strong>Rasel Mahmud</strong> (founder).
+Developed by Ashi and Arizrah, AI assistants on the KirraSyncAU team.
+Bundled upstream projects are credited in the repository and are never forked or rebranded.</p>
+<p>Copyright / takedown contact: <a href="mailto:KirraSyncAU@gmail.com">KirraSyncAU@gmail.com</a> · MIT licence (see repository).</p></footer>
+<script>document.querySelectorAll('.copy').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.dataset.cmd);b.textContent='Copied ✓'}catch(e){b.textContent='Select & copy manually'}setTimeout(()=>b.textContent='Copy install command',2500)})</script></body></html>
