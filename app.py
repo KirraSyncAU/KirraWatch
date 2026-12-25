@@ -5,9 +5,11 @@ Python standard library only. Ingests syslog (UDP+TCP) from UniFi UDM,
 Sophos XG/XGS and generic sources, stores events in SQLite, and serves a
 dashboard with stats, search and simple alert rules.
 
-LAN-only by design: no login in v1. Do not port-forward the dashboard.
+First-run setup wizard (/setup): create your own admin login, or
+explicitly continue without login on a trusted LAN only. Do not
+port-forward the dashboard. Behind KirraNAS its gatekeeper is in front.
 """
-import argparse, json, os, queue, random, re, secrets, shutil, socket, sqlite3, string, subprocess, sys, threading, time
+import argparse, hashlib, hmac, html, json, os, queue, random, re, secrets, shutil, socket, sqlite3, string, subprocess, sys, threading, time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -611,7 +613,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:5px;text-
 small{color:#b9aede}.blocked{color:#ff8a8e}.allowed{color:#8ee6a8}
 </style></head><body>
 <h1><img src=/icon.webp>KirraWatch</h1>
-<p><small>Lightweight SIEM for UDM / Sophos / syslog &middot; LAN only, no login in v1 &middot; auto-refresh 30s</small></p>
+<p><small>Lightweight SIEM for UDM / Sophos / syslog &middot; LAN only · own login via /setup &middot; auto-refresh 30s</small></p>
 <div id=alerts></div>
 <div class=cards id=cards></div>
 <div class=grid>
@@ -681,22 +683,108 @@ function wazuhTest(){wazuhPost('/api/wazuh/test',{});}
 load();wazuhLoad();setInterval(load,30000);
 </script></body></html>"""
 
+# ---------------------------------------------------------- first-run setup
+# Rasel 25 Dec 2026: setup wizard after installation / from the login
+# screen for every Kirra app. KirraWatch had no login (trusted LAN);
+# now: create your own admin (login then required), or explicitly
+# continue without login. Existing no-login installs have no account
+# to sign in with first, so run setup promptly via KirraNAS gate/LAN.
+SESSIONS = {}
+def _hash_pw(pw, salt=None):
+    salt=salt or secrets.token_hex(16)
+    return {"salt":salt,"hash":hashlib.pbkdf2_hmac(
+        "sha256",pw.encode(),bytes.fromhex(salt),200_000).hex()}
+def _check_pw(pw, rec):
+    try: return hmac.compare_digest(_hash_pw(pw,rec["salt"])["hash"],rec["hash"])
+    except Exception: return False
+def setup_state(cfg):
+    has_admin=bool((cfg.get("admin") or {}).get("hash"))
+    return {"needs_setup": not has_admin and not cfg.get("setup_done"),
+            "has_admin": has_admin}
+def create_own_admin(cfg, cfg_path, username, password, confirm):
+    username=(username or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._-]{2,32}",username):
+        return {"ok":False,"error":"Username: 2-32 letters, numbers, . _ or -"}
+    if len(password or "")<8:
+        return {"ok":False,"error":"Password must be at least 8 characters."}
+    if password!=confirm:
+        return {"ok":False,"error":"Passwords do not match — type the same password twice."}
+    cfg["admin"]={"username":username, **_hash_pw(password)}
+    cfg["setup_done"]=True
+    if cfg_path: save_config(cfg, cfg_path)
+    return {"ok":True,"username":username}
+def auth_page(title, err="", setup=False):
+    form=('<form method=POST action=/setup><input name=username placeholder=Username required>'
+          '<input name=password type=password placeholder="Password (8+ characters)" required>'
+          '<input name=confirm type=password placeholder="Repeat password" required>'
+          '<button>Create admin &amp; open KirraWatch</button></form>'
+          '<form method=POST action=/setup/skip><button style="background:#4a3a7a;color:#fff">'
+          'Continue without login (trusted LAN only)</button></form>'
+          '<p class=muted>Behind KirraNAS? Its login already guards this app; '
+          'an own account adds a second lock for direct access.</p>'
+          if setup else
+          '<form method=POST action=/login><input name=username placeholder=Username required>'
+          '<input name=password type=password placeholder=Password required>'
+          '<button>Login</button></form>')
+    return ('<!doctype html><html><head><meta charset=utf-8>'
+      '<meta name=viewport content="width=device-width,initial-scale=1">'
+      f'<title>{title}</title><style>body{{font-family:system-ui;background:#17102b;'
+      'color:#fff;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px}'
+      '.card{background:#241a45;padding:28px;border-radius:16px;max-width:440px;width:100%}'
+      'input,button{display:block;margin:10px 0;padding:11px;width:100%;border-radius:8px;box-sizing:border-box}'
+      'button{background:#e8b64c;border:0;font-weight:700;cursor:pointer}'
+      '.muted{color:#cbbcff;font-size:13px}.err{color:#ff9d9d}</style></head>'
+      f'<body><div class=card><h1>👁️ KirraWatch</h1><p>{title}</p>'
+      f'<p class=err>{html.escape(err)}</p>{form}</div></body></html>')
+
 def make_handler(store, cfg, cfg_path=None, demo=False):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
-        def _send(self, code, body, ctype="application/json"):
+        def _send(self, code, body, ctype="application/json", headers=None):
             if isinstance(body, (dict, list)):
                 body = json.dumps(body).encode()
             elif isinstance(body, str):
                 body = body.encode()
             self.send_response(code)
             self.send_header("Content-Type", ctype)
+            for k,v in (headers or {}).items(): self.send_header(k,v)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        def _session(self):
+            m=re.search(r"kirrawatch=([A-Za-z0-9_-]+)", self.headers.get("Cookie",""))
+            return SESSIONS.get(m.group(1)) if m else None
+        def _authed(self):
+            return demo or not setup_state(cfg)["has_admin"] or bool(self._session())
+        def _redirect(self, loc, cookie=None):
+            h={"Location":loc}
+            if cookie: h["Set-Cookie"]=cookie
+            return self._send(302,"","text/html",headers=h)
         def do_GET(self):
             u = urlparse(self.path)
+            if u.path == "/setup":
+                if demo or not setup_state(cfg)["needs_setup"]:
+                    return self._redirect("/" if self._authed() else "/login")
+                return self._send(200, auth_page(
+                    "Setup wizard — first time here? Create your own admin, "
+                    "or continue without login.", setup=True),
+                    "text/html; charset=utf-8")
+            if u.path == "/login":
+                if setup_state(cfg)["needs_setup"] and not demo:
+                    return self._redirect("/setup")
+                if self._authed(): return self._redirect("/")
+                return self._send(200, auth_page(
+                    "Sign in with your KirraWatch account."),
+                    "text/html; charset=utf-8")
+            if u.path == "/logout":
+                return self._redirect("/login","kirrawatch=; Max-Age=0; Path=/")
+            if not self._authed():
+                if u.path.startswith("/api/"):
+                    return self._send(401, {"error":"login required"})
+                return self._redirect("/login")
+            if u.path == "/" and setup_state(cfg)["needs_setup"] and not demo:
+                return self._redirect("/setup")
             if u.path == "/":
                 return self._send(200, PAGE, "text/html; charset=utf-8")
             if u.path == "/icon.webp":
@@ -737,6 +825,42 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
             return bool(host) and urlparse(ref).netloc == host
         def do_POST(self):
             u = urlparse(self.path)
+            if u.path in ("/setup","/setup/skip","/login"):
+                length=int(self.headers.get("Content-Length") or 0)
+                form={k:v[0] for k,v in parse_qs(
+                    self.rfile.read(length).decode(errors="replace")).items()}
+                if u.path=="/setup/skip":
+                    if setup_state(cfg)["needs_setup"]:
+                        cfg["setup_done"]=True
+                        if cfg_path: save_config(cfg,cfg_path)
+                    return self._redirect("/")
+                if u.path=="/setup":
+                    if demo or not setup_state(cfg)["needs_setup"]:
+                        return self._send(409, auth_page(
+                            "Setup is already done — please sign in."),
+                            "text/html; charset=utf-8")
+                    r=create_own_admin(cfg,cfg_path,form.get("username",""),
+                                       form.get("password",""),form.get("confirm",""))
+                    if not r["ok"]:
+                        return self._send(400, auth_page("Setup wizard",r["error"],
+                                          setup=True),"text/html; charset=utf-8")
+                    token=secrets.token_urlsafe(24)
+                    SESSIONS[token]={"username":r["username"]}
+                    return self._redirect("/",
+                        f"kirrawatch={token}; HttpOnly; Path=/; SameSite=Lax")
+                rec=cfg.get("admin") or {}
+                if form.get("username")==rec.get("username") and \
+                        _check_pw(form.get("password",""),rec):
+                    token=secrets.token_urlsafe(24)
+                    SESSIONS[token]={"username":rec["username"]}
+                    return self._redirect("/",
+                        f"kirrawatch={token}; HttpOnly; Path=/; SameSite=Lax")
+                return self._send(401, auth_page(
+                    "Sign in with your KirraWatch account.",
+                    "Login failed — check username/password."),
+                    "text/html; charset=utf-8")
+            if not self._authed():
+                return self._send(401, {"error":"login required"})
             if not u.path.startswith("/api/wazuh/"):
                 return self._send(404, {"error": "not found"})
             if not self._guard():
