@@ -108,3 +108,17 @@ class T5(unittest.TestCase):
    terms={g["term"] for g in s["glossary"]}
    self.assertTrue(any("NetFlow" in t for t in terms)); self.assertTrue(any("CEF"==t for t in terms))
    self.assertGreaterEqual(app.PAGE.count("What is this?"),12)
+
+class T6(unittest.TestCase):
+ def test_soc_charts_and_responsive_assets(self):
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db")); app.seed_demo(st); soc=app.plain_summary(st)["soc"]
+   self.assertTrue(soc["assets"]["chart"]); self.assertGreater(soc["assets"]["total"],0)
+   for k in ("identity","patch","backup","weekly"):
+    self.assertTrue(soc[k]["chart"],k)
+   # overflow regression: no 6-column asset table, badges wrap, cards shrink
+   self.assertNotIn("<th>Device</th><th>Address</th>",app.PAGE)
+   self.assertIn("minmax(min(100%,340px),1fr)",app.PAGE)
+   self.assertIn("white-space:normal",app.PAGE)
+   self.assertIn("donutChart",app.PAGE); self.assertIn("hbarChart",app.PAGE)
+   self.assertIn("class=asset",app.PAGE); self.assertIn("tablewrap",app.PAGE)
