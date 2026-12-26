@@ -7,9 +7,19 @@ Point your firewall syslog at it and get clear security visibility:
 blocked vs allowed, top talkers, threat events, countries, ports, search,
 and simple alert rules.
 
-## Screenshot
+## Screenshots
 
-![KirraWatch v2 sample (demo data)](docs/screenshot-v2-sample.png)
+![KirraWatch plain-English summary (demo data)](docs/screenshot-summary-sample.png)
+![KirraWatch dashboard (demo data)](docs/screenshot-dashboard.png)
+![KirraWatch weekly report (demo data)](docs/screenshot-report-sample.png)
+![KirraWatch Cases how-to](docs/screenshot-cases-howto.png)
+![KirraWatch Help Centre](docs/screenshot-help-centre.png)
+![KirraWatch Windows agent install](docs/screenshot-windows-agent-install.png)
+![KirraWatch agent token help](docs/screenshot-agent-token-help.png)
+
+Live at Rasel's site 27 Dec 2026: LXC 192.168.11.29, UniFi syslog + NetFlow,
+10 agents (9 Linux + Windows HomeHUB), Report/Network Health/Essential Eight,
+Cases, Help Centre, HTTPS own CA, TOTP 2FA, passkey, KirraNAS SSO.
 
 Feature research/matrix: [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md)
 
