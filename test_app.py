@@ -211,3 +211,33 @@ class T9(unittest.TestCase):
   payload=mod.collect({"watch_files":[]})
   self.assertEqual(payload["kirrawatch_agent"],1); self.assertTrue(payload["hostname"])
   self.assertIn("inventory",payload); self.assertIn("install-windows",mod.INSTALL_PLAN)
+
+class T10(unittest.TestCase):
+ def test_network_health_disconnect_cluster(self):
+  from datetime import datetime,timedelta,timezone
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db")); now=datetime.now(timezone.utc)
+   # logs keep arriving every 2 min (no all-source gap) + disconnect cluster
+   for i in range(30):
+    ts=(now-timedelta(minutes=60-i*2)).isoformat(timespec="seconds")
+    st.add({"vendor":"unifi","source":"UniFi UDM","action":"info","src_ip":"192.168.11.50","dst_ip":"","src_port":None,"dst_port":None,"protocol":"","country":"","threat":"","message":"heartbeat","raw":"heartbeat","device":"UCG-Ultra"},ts=ts)
+   for i in range(6):
+    ts=(now-timedelta(minutes=40-i)).isoformat(timespec="seconds")
+    st.add({"vendor":"unifi","source":"UniFi UDM","action":"info","src_ip":f"192.168.11.{60+i}","dst_ip":"","src_port":None,"dst_port":None,"protocol":"","country":"","threat":"","message":f"Client disconnected after connected for 3.8 hours","raw":"Client disconnected connected for 3.8 hours dhcp lease","device":"AP-Living"},ts=ts)
+   nh=app.network_health(st,7)
+   self.assertEqual(nh["disconnects"],6); self.assertEqual(len(nh["clusters"]),1)
+   self.assertIsNone(nh["biggest_gap"]); self.assertIn("away from ISP",nh["verdict"])
+   self.assertIn("DHCP",nh["pattern"]); self.assertIn("Events / Hunt",nh["hunt"])
+   self.assertTrue(any("Cluster:" in x for x in nh["evidence"]))
+   self.assertIn("huntDisconnected",app.PAGE); self.assertIn("Network health",app.report_html(st))
+   self.assertIn(b"Network health",app.report_pdf(st))
+ def test_network_health_silent_gap(self):
+  from datetime import datetime,timedelta,timezone
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db")); now=datetime.now(timezone.utc)
+   for mins in (180,179,120,119):
+    ts=(now-timedelta(minutes=mins)).isoformat(timespec="seconds")
+    st.add({"vendor":"unifi","source":"UniFi UDM","action":"info","src_ip":"","dst_ip":"","src_port":None,"dst_port":None,"protocol":"","country":"","threat":"","message":"wan heartbeat","raw":"wan heartbeat","device":"UCG"},ts=ts)
+   nh=app.network_health(st,7)
+   self.assertGreaterEqual(nh["biggest_gap"]["minutes"],59)
+   self.assertIn("Possible WAN/ISP",nh["verdict"])

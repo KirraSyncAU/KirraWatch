@@ -22,6 +22,11 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   (green/amber/red), what happened, action needed yes/no, warnings ranked with
   click-arrow expandable explanations and suggested actions, numbers explained
   in plain words — no jargon needed
+- **Network health panel/report**: did the network drop? WAN/ISP silent-gap
+  detection (every source quiet at once), client disconnect clusters,
+  DHCP/session connected-duration pattern, gateway/AP evidence with
+  timestamps, plain-English verdict + action, "how KirraWatch found this",
+  and a button to the disconnect logs in Events / Hunt (search `disconnected`)
 - **Essential Eight (ASD) panel**: where you stand on all 8 controls in plain
   English — evidence from your sources, gaps, actions, expandable arrows.
   Indicative guide from logs only, **not a formal audit or maturity claim**
