@@ -8,8 +8,18 @@ from this Linux VM, no Wine here). Two ways to get them:
 1. **GitHub Actions (easiest, no Windows build machine):** push this repo,
    run workflow *Build KirraWatch Windows Agent (EXE + MSI)* → download
    artifact `KirraWatchAgent-windows` with both installers.
-2. **On your Windows host:** install Python 3, Inno Setup 6, WiX, then
-   `agent\windows-installer\build-windows.ps1`.
+2. **On your Windows host:** just run the build script — it installs any
+   missing dependencies itself with winget (Python 3.12, Inno Setup 6,
+   .NET SDK 8, then WiX via `dotnet tool`), accepts the winget agreements,
+   and refreshes PATH in the same window:
+   ```powershell
+   cd windows-installer
+   powershell -ExecutionPolicy Bypass -File .\build-windows.ps1
+   ```
+   Run it from a normal (non-admin) PowerShell window if you can —
+   PyInstaller warns against admin; Inno Setup may pop one UAC prompt.
+   Use `-SkipDependencies` to build with only what is already installed.
+   Output EXE/MSI land in `windows-installer\Output\`.
 
 ## Options compared
 | Route | Output | Best for |

@@ -1,15 +1,172 @@
 # Build KirraWatch Agent EXE + Inno Setup EXE installer + WiX MSI on Windows.
-# Prerequisites: Python 3.11+, Inno Setup 6 (ISCC.exe), WiX v4/v5 (wix.exe) - each optional, skipped with warning.
-# Signing (optional): set $env:KIRRA_SIGN_CERT = path to .pfx, $env:KIRRA_SIGN_PASS = password
-#   or use Azure Trusted Signing / signtool with a cert in the Windows store.
+#
+# Dependencies are installed automatically with winget when missing:
+#   Python 3.12        (Python.Python.3.12)
+#   Inno Setup 6       (JRSoftware.InnoSetup)   - for the EXE installer
+#   .NET SDK 8         (Microsoft.DotNet.SDK.8) - needed by WiX
+#   WiX                (dotnet tool install --global wix) - for the MSI
+# Source/package agreements are accepted automatically. PATH is refreshed
+# in this window after each install, so no terminal restart is needed.
+#
+# Run from a NORMAL (non-admin) PowerShell window if you can: PyInstaller
+# warns against running as admin. Inno Setup may pop a UAC prompt to install.
+# If script execution is blocked, run:
+#   powershell -ExecutionPolicy Bypass -File .\build-windows.ps1
+# Options:
+#   -SkipDependencies   do not install anything, use what is already present
+# Signing (optional): set $env:KIRRA_SIGN_CERT = path to .pfx,
+#   $env:KIRRA_SIGN_PASS = password, or use Azure Trusted Signing.
+param([switch]$SkipDependencies)
 $ErrorActionPreference = "Stop"; Set-Location $PSScriptRoot
 if (-not (Test-Path ..\kirrawatch_agent.py) -and -not (Test-Path .\kirrawatch_agent.py)) { throw "kirrawatch_agent.py not found - unzip the full kit so kirrawatch_agent.py sits beside the windows-installer folder" }
-python -m pip install --upgrade pyinstaller
-python -m PyInstaller --noconfirm --clean kirrawatch-agent.spec
-if (-not (Test-Path dist\KirraWatchAgent.exe)) { throw "PyInstaller failed" }
+
+function Refresh-Path {
+  $machine = [Environment]::GetEnvironmentVariable("Path", "Machine")
+  $user = [Environment]::GetEnvironmentVariable("Path", "User")
+  $extra = @(
+    "$env:USERPROFILE\.dotnet\tools",
+    "$env:LOCALAPPDATA\Programs\Python\Python312",
+    "$env:LOCALAPPDATA\Programs\Python\Python312\Scripts",
+    "$env:LOCALAPPDATA\Programs\Python\Python313",
+    "$env:LOCALAPPDATA\Programs\Python\Python313\Scripts",
+    "$env:ProgramFiles\Python312", "$env:ProgramFiles\Python312\Scripts",
+    "${env:ProgramFiles(x86)}\Inno Setup 6",
+    "$env:ProgramFiles\Inno Setup 6",
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6",
+    "$env:ProgramFiles\dotnet"
+  )
+  $parts = @($machine, $user) + $extra
+  $env:Path = (($parts -join ";") -split ";" | Where-Object { $_ } |
+    Select-Object -Unique) -join ";"
+}
+
+function Test-Winget {
+  return [bool](Get-Command winget.exe -ErrorAction SilentlyContinue)
+}
+
+function Install-WingetPackage($Id, $Label) {
+  if ($SkipDependencies) { Write-Warning "Skipping dependency install (-SkipDependencies): $Label"; return $false }
+  if (-not (Test-Winget)) {
+    Write-Warning "winget not found - cannot auto-install $Label. Install 'App Installer' from the Microsoft Store, or install $Label manually."
+    return $false
+  }
+  Write-Host "Installing $Label via winget ($Id) - this can take a few minutes..." -ForegroundColor Cyan
+  & winget.exe install --id $Id --exact --silent --disable-interactivity `
+      --accept-source-agreements --accept-package-agreements
+  $code = $LASTEXITCODE
+  Refresh-Path
+  if ($code -ne 0) {
+    # winget returns non-zero when the package is already installed /
+    # no upgrade applies; the caller re-checks for the tool itself.
+    Write-Warning "winget exit code $code for $Id (may already be installed) - checking for the tool."
+  }
+  return $true
+}
+
+function Find-Python {
+  # Returns @{ Exe = ...; Args = @(...) } or $null. Rejects the Microsoft
+  # Store stub (WindowsApps\python.exe with no real Python behind it).
+  foreach ($name in @("python.exe", "python", "py.exe", "py")) {
+    $cmd = Get-Command $name -ErrorAction SilentlyContinue
+    if (-not $cmd) { continue }
+    if ($cmd.Source -like "*\WindowsApps\*") { continue }
+    $args = @()
+    if ($name -like "py*") { $args = @("-3") }
+    try {
+      $ver = & $cmd.Source @args --version 2>&1
+      if ($LASTEXITCODE -eq 0 -and "$ver" -match "Python 3\.(9|10|11|12|13|14)") {
+        return @{ Exe = $cmd.Source; Args = $args; Version = "$ver".Trim() }
+      }
+    } catch { }
+  }
+  foreach ($dir in @("$env:LOCALAPPDATA\Programs\Python\Python312",
+                     "$env:LOCALAPPDATA\Programs\Python\Python313",
+                     "$env:ProgramFiles\Python312")) {
+    $exe = Join-Path $dir "python.exe"
+    if (Test-Path $exe) {
+      $ver = & $exe --version 2>&1
+      if ($LASTEXITCODE -eq 0) { return @{ Exe = $exe; Args = @(); Version = "$ver".Trim() } }
+    }
+  }
+  return $null
+}
+
+function Find-Iscc {
+  $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+  foreach ($dir in @("${env:ProgramFiles(x86)}\Inno Setup 6",
+                     "$env:ProgramFiles\Inno Setup 6",
+                     "$env:LOCALAPPDATA\Programs\Inno Setup 6")) {
+    $exe = Join-Path $dir "ISCC.exe"
+    if (Test-Path $exe) { return $exe }
+  }
+  return $null
+}
+
+function Find-Wix {
+  $cmd = Get-Command wix.exe -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+  $exe = "$env:USERPROFILE\.dotnet\tools\wix.exe"
+  if (Test-Path $exe) { return $exe }
+  return $null
+}
+
+function Find-DotnetSdk {
+  $cmd = Get-Command dotnet.exe -ErrorAction SilentlyContinue
+  if (-not $cmd) { return $null }
+  try {
+    $sdks = & $cmd.Source --list-sdks 2>&1
+    if ($LASTEXITCODE -eq 0 -and "$sdks" -match "\d+\.\d+\.\d+") { return $cmd.Source }
+  } catch { }
+  return $null
+}
+
+# --- Dependencies -----------------------------------------------------------
+Refresh-Path
+
+$python = Find-Python
+if (-not $python) {
+  Install-WingetPackage "Python.Python.3.12" "Python 3.12" | Out-Null
+  Refresh-Path
+  $python = Find-Python
+}
+if (-not $python) { throw "Python 3 not found and winget install did not provide it. Install Python 3.12 from python.org (tick 'Add python.exe to PATH'), open a new PowerShell window, and run this script again." }
+Write-Host "Python: $($python.Version) ($($python.Exe))" -ForegroundColor Green
+$pyExe = $python.Exe; $pyArgs = $python.Args
+
+$iscc = Find-Iscc
+if (-not $iscc) {
+  Install-WingetPackage "JRSoftware.InnoSetup" "Inno Setup 6" | Out-Null
+  Refresh-Path
+  $iscc = Find-Iscc
+}
+
+$wix = Find-Wix
+if (-not $wix) {
+  $dotnet = Find-DotnetSdk
+  if (-not $dotnet) {
+    Install-WingetPackage "Microsoft.DotNet.SDK.8" ".NET SDK 8" | Out-Null
+    Refresh-Path
+    $dotnet = Find-DotnetSdk
+  }
+  if ($dotnet -and -not $SkipDependencies) {
+    Write-Host "Installing WiX via dotnet tool..." -ForegroundColor Cyan
+    & $dotnet tool install --global wix
+    if ($LASTEXITCODE -ne 0) { & $dotnet tool update --global wix }
+    Refresh-Path
+    $wix = Find-Wix
+  }
+}
+
+# --- Build ------------------------------------------------------------------
+& $pyExe @pyArgs -m pip install --upgrade pyinstaller
+if ($LASTEXITCODE -ne 0) { throw "pip install pyinstaller failed (exit $LASTEXITCODE)" }
+& $pyExe @pyArgs -m PyInstaller --noconfirm --clean kirrawatch-agent.spec
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path dist\KirraWatchAgent.exe)) { throw "PyInstaller failed" }
 New-Item -ItemType Directory -Force Output | Out-Null
 
 function Sign-File($Path) {
+  if (-not (Test-Path $Path)) { Write-Warning "Sign skipped, file missing: $Path"; return }
   if ($env:KIRRA_SIGN_CERT) {
     & signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
       /f $env:KIRRA_SIGN_CERT /p $env:KIRRA_SIGN_PASS $Path
@@ -18,16 +175,20 @@ function Sign-File($Path) {
 }
 Sign-File dist\KirraWatchAgent.exe; Sign-File dist\KirraWatchAgentSetup.exe
 
-$iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
-if ($iscc) { & $iscc.Source KirraWatchAgent.iss; Sign-File Output\KirraWatchAgent-Setup-0.1.0.exe }
-else { Write-Warning "Inno Setup not found - EXE installer skipped. Install: winget install JRSoftware.InnoSetup" }
+if ($iscc) {
+  & $iscc KirraWatchAgent.iss
+  if ($LASTEXITCODE -ne 0) { throw "Inno Setup compile failed (exit $LASTEXITCODE)" }
+  Sign-File Output\KirraWatchAgent-Setup-0.1.0.exe
+} else { Write-Warning "Inno Setup not found - EXE installer skipped. Manual install: winget install JRSoftware.InnoSetup" }
 
-$wix = Get-Command wix.exe -ErrorAction SilentlyContinue
 if ($wix) {
-  & $wix.Source extension add -g WixToolset.UI.wixext 2>$null
-  & $wix.Source build KirraWatchAgent.wxs -ext WixToolset.UI.wixext -o Output\KirraWatchAgent-0.1.0.msi
+  & $wix extension add -g WixToolset.UI.wixext
+  & $wix build KirraWatchAgent.wxs -ext WixToolset.UI.wixext -o Output\KirraWatchAgent-0.1.0.msi
+  if ($LASTEXITCODE -ne 0) { throw "WiX MSI build failed (exit $LASTEXITCODE)" }
   Sign-File Output\KirraWatchAgent-0.1.0.msi
-} else { Write-Warning "WiX not found - MSI skipped. Install: dotnet tool install --global wix" }
+} else { Write-Warning "WiX not found - MSI skipped. Manual install: winget install Microsoft.DotNet.SDK.8, then dotnet tool install --global wix" }
 
+Write-Host ""
+Write-Host "Build finished. Installers in Output folder:" -ForegroundColor Green
 Get-ChildItem Output | ForEach-Object {
   "{0}  {1:N0} bytes  SHA256 {2}" -f $_.Name, $_.Length, (Get-FileHash $_.FullName).Hash }

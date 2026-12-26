@@ -20,7 +20,7 @@ jobs:
         env:
           KIRRA_SIGN_CERT: ${{ secrets.KIRRA_SIGN_CERT_PATH }}
           KIRRA_SIGN_PASS: ${{ secrets.KIRRA_SIGN_PASS }}
-        run: .\build-windows.ps1
+        run: .\build-windows.ps1 -SkipDependencies
       - uses: actions/upload-artifact@v4
         with:
           name: KirraWatchAgent-windows
