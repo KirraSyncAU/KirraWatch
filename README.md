@@ -159,6 +159,7 @@ path, retention days, webhook URL, alert thresholds.
 - `POST /api/wazuh/install|settings|test|receiver-test` — guarded (same-site header/referer)
 - `POST /api/wazuh/webhook` — Wazuh manager alerts (JSON/list/NDJSON/CEF/syslog), `X-KirraWatch-Token`
 - `POST /api/agent/heartbeat`, `POST /api/agent/events` — KirraWatch Agent direct, `X-KirraWatch-Token`
+- `POST /api/agent/token/show` — reveal existing agent token, signed-in admin + admin password only, `no-store`
 
 ## Security
 

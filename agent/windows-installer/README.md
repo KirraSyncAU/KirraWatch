@@ -36,9 +36,11 @@ service via NSSM/WinSW is the roadmap option), Start-menu shortcuts,
 clean uninstall (removes task + config/token + state).
 
 ## Install
-- Double-click EXE or MSI → wizard asks server + token (token: portal →
-  Integrations → KirraWatch Agent; don't generate a new one if VM agents
-  already use the existing token). Leave blank → configure later via
+- Double-click EXE or MSI → wizard asks server + token. Find the token:
+  portal → sign in as admin → Integrations → KirraWatch Agent (expanded by default) →
+  type admin password → **Show existing agent token** → **Copy token** →
+  paste into wizard → **Hide**. Don't generate a new one if agents already
+  use the existing token. Leave blank → configure later via
   Start menu → KirraWatch Agent Setup (GUI, test-connection button).
 - Silent EXE: `KirraWatchAgent-Setup-0.1.0.exe /VERYSILENT /SERVER=http://192.168.11.9:8767 /TOKEN=xxxx`
 - Silent MSI: `msiexec /i KirraWatchAgent-0.1.0.msi /qn SERVER=http://192.168.11.9:8767 TOKEN=xxxx`

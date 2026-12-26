@@ -265,3 +265,80 @@ class T11(unittest.TestCase):
    self.assertIn("help-cases",page); self.assertNotIn("__HELP_CARDS__",page)
    self.assertTrue(app.help_pdf().startswith(b"%PDF")); self.assertGreater(len(app.help_pdf()),10000)
    self.assertTrue(any(t["id"]=="cases" for t in app.HELP_TOPICS))
+
+class T12(unittest.TestCase):
+ def test_show_existing_agent_token_admin_only(self):
+  import copy, threading, urllib.request, urllib.error
+  from http.server import ThreadingHTTPServer
+  for x in ("Show existing agent token","showExistingAgentToken","copyAgentToken",
+            "hideAgentToken","/api/agent/token/show","Generate NEW agent token",
+            "auto-hides after 60 seconds","Do <b>not</b> generate a new one"):
+   self.assertIn(x,app.PAGE,x)
+  def serve(cfg,demo=False):
+   with tempfile.TemporaryDirectory() as d:
+    st=app.Store(os.path.join(d,"t.db"))
+    srv=ThreadingHTTPServer(("127.0.0.1",0),app.make_handler(st,cfg,demo=demo))
+    th=threading.Thread(target=srv.serve_forever,daemon=True); th.start()
+    return srv,f"http://127.0.0.1:{srv.server_address[1]}"
+  def post(base,path,body,cookie=None):
+   req=urllib.request.Request(base+path,data=json.dumps(body).encode(),method="POST",
+     headers={"Content-Type":"application/json","X-KirraWatch":"1",**( {"Cookie":cookie} if cookie else {})})
+   try:
+    with urllib.request.urlopen(req,timeout=5) as r:
+     return r.status,json.loads(r.read()),r.headers
+   except urllib.error.HTTPError as e:
+    return e.code,json.loads(e.read()),e.headers
+  cfg=copy.deepcopy(app.DEFAULT_CONFIG)
+  cfg["admin"]={"username":"rasel",**app._hash_pw("correct horse battery")}
+  cfg["agent"]["token"]="existing-secret-token"
+  app.SESSIONS["admin-session"]={"username":"rasel"}
+  app.SESSIONS["other-session"]={"username":"someone-else"}
+  srv,base=serve(cfg)
+  try:
+   code,body,_=post(base,"/api/agent/token/show",{"password":"correct horse battery"})
+   self.assertEqual(code,401); self.assertNotIn("existing-secret-token",json.dumps(body))
+   code,body,_=post(base,"/api/agent/token/show",{"password":"correct horse battery"},"kirrawatch=other-session")
+   self.assertEqual(code,403); self.assertNotIn("existing-secret-token",json.dumps(body))
+   code,body,_=post(base,"/api/agent/token/show",{"password":"wrong"},"kirrawatch=admin-session")
+   self.assertEqual(code,401); self.assertNotIn("existing-secret-token",json.dumps(body))
+   code,body,headers=post(base,"/api/agent/token/show",{"password":"correct horse battery"},"kirrawatch=admin-session")
+   self.assertEqual(code,200); self.assertEqual(body["agent_token"],"existing-secret-token")
+   self.assertIn("no-store",headers.get("Cache-Control",""))
+   # Replacement generation is admin+password protected and does not change on failure.
+   code,body,_=post(base,"/api/wazuh/settings",{"generate_agent_token":True,"password":"wrong"},"kirrawatch=admin-session")
+   self.assertEqual(code,401); self.assertEqual(cfg["agent"]["token"],"existing-secret-token")
+  finally:
+   srv.shutdown(); srv.server_close()
+  # Demo mode can browse, but can never reveal a token.
+  srv,base=serve(cfg,demo=True)
+  try:
+   code,body,_=post(base,"/api/agent/token/show",{"password":"correct horse battery"},"kirrawatch=admin-session")
+   self.assertEqual(code,403); self.assertNotIn("existing-secret-token",json.dumps(body))
+  finally:
+   srv.shutdown(); srv.server_close(); app.SESSIONS.pop("admin-session",None); app.SESSIONS.pop("other-session",None)
+
+class T13(unittest.TestCase):
+ def test_agent_install_help_screenshots_and_pdf(self):
+  topic=[t for t in app.HELP_TOPICS if t["id"]=="agent-install"]
+  self.assertEqual(len(topic),1)
+  joined=" ".join(topic[0]["steps"])
+  for x in ("Show existing agent token","Copy token","192.168.11.29:8767",
+            "KirraWatchAgent-Setup-0.1.0.exe","KirraWatchAgent-0.1.0.msi",
+            "More info","Do not generate"):
+   self.assertIn(x,joined+topic[0]["plain"])
+  h=app.help_html()
+  self.assertIn("/help-agent-token.jpg",h); self.assertIn("/help-windows-agent.jpg",h)
+  self.assertIn("token masked",h.lower())
+  for fn in ("assets/help-agent-token.jpg","assets/help-windows-agent.jpg",
+             "docs/screenshot-agent-token-help.png","docs/screenshot-windows-agent-install.png"):
+   self.assertGreater(os.path.getsize(fn),10000,fn)
+  pdf=app.help_pdf()
+  self.assertTrue(pdf.startswith(b"%PDF")); self.assertIn(b"/ImAgentToken",pdf)
+  self.assertIn(b"/ImWindowsAgent",pdf); self.assertIn(b"192.168.11.29",pdf)
+
+class T14(unittest.TestCase):
+ def test_integrations_agent_expanded_wazuh_collapsed(self):
+  self.assertIn("<details class=finding open><summary>KirraWatch Agent — direct data",app.PAGE)
+  self.assertIn("<details class=finding><summary>Receive Wazuh client data",app.PAGE)
+  self.assertNotIn("<details class=finding open><summary>Receive Wazuh client data",app.PAGE)
+  self.assertIn("<details><summary>Wazuh agent install commands",app.PAGE)

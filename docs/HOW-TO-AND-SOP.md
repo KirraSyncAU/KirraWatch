@@ -130,9 +130,23 @@ IP/port/firewall, then send a test event.
 2. **Wazuh:** manager forwards alerts to KirraWatch webhook/syslog — follow
    the Integrations setup guide in the portal.
 3. **KirraWatch Agent:** install on Windows/Linux/macOS; enter server URL
-   (`http://<kirrawatch-ip>:8767`) and the existing token. Do not generate a
-   new token unless you update every agent.
+   (`http://<kirrawatch-ip>:8767`) and the existing token. To find it:
+   sign in as admin → **Integrations** → **KirraWatch Agent — direct
+   data** (expanded by default) → type the admin password → **Show existing agent token** →
+   **Copy token** → paste into the installer → **Hide**. It auto-hides after
+   60 seconds. Do not generate a new token unless you update every agent;
+   never share the token in chat, email or screenshots.
 4. Confirm the source card on Overview updates.
+
+![Show existing agent token — sample screenshot, token masked](screenshot-agent-token-help.png)
+
+![Windows EXE/MSI agent install — sample screenshot, token masked](screenshot-windows-agent-install.png)
+
+Windows EXE/MSI: run `KirraWatchAgent-Setup-0.1.0.exe` or
+`KirraWatchAgent-0.1.0.msi`; SmartScreen unsigned warning → **More info →
+Run anyway** only for your trusted build; server
+`http://192.168.11.29:8767`; paste existing token; **Next → Install →
+Finish**; verify Windows hostname in Overview source card + Assets.
 
 ## 10. Threat Intel, Rules and Settings
 
