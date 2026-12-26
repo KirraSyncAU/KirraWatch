@@ -3,7 +3,7 @@
 ![KirraWatch icon](assets/icon.webp)
 
 Enterprise-grade SIEM / SOC, simplified — open-source security operations for modern networks.
-Point your firewall syslog at it and get visibility with enterprise-grade visibility:
+Point your firewall syslog at it and get clear security visibility:
 blocked vs allowed, top talkers, threat events, countries, ports, search,
 and simple alert rules.
 
