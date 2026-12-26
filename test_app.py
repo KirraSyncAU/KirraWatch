@@ -122,3 +122,17 @@ class T6(unittest.TestCase):
    self.assertIn("white-space:normal",app.PAGE)
    self.assertIn("donutChart",app.PAGE); self.assertIn("hbarChart",app.PAGE)
    self.assertIn("class=asset",app.PAGE); self.assertIn("tablewrap",app.PAGE)
+
+class T7(unittest.TestCase):
+ def test_branded_html_and_pdf_report(self):
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db")); app.seed_demo(st)
+   h=app.report_html(st)
+   for x in ("KirraWatch","KirraSyncAU","Weekly Security Report","conic-gradient",
+             "Essential Eight","Where the data came from","/api/report.pdf"):
+    self.assertIn(x,h)
+   pdf=app.report_pdf(st)
+   self.assertTrue(pdf.startswith(b"%PDF-1.4")); self.assertIn(b"KirraSyncAU",pdf)
+   self.assertGreater(len(pdf),10000)
+   self.assertIn('href="/report" target=_blank',app.PAGE)
+   self.assertIn('href="/api/report.pdf"',app.PAGE)
