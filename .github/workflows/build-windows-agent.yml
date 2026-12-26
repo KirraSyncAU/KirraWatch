@@ -13,7 +13,7 @@ jobs:
       - name: Install Inno Setup + WiX
         run: |
           choco install innosetup -y --no-progress
-          dotnet tool install --global wix
+          dotnet tool install --global wix --version 5.0.2
       - name: Build EXE + installers (unsigned unless signing secrets set)
         shell: pwsh
         working-directory: agent/windows-installer

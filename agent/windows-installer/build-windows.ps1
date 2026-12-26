@@ -4,7 +4,10 @@
 #   Python 3.12        (Python.Python.3.12)
 #   Inno Setup 6       (JRSoftware.InnoSetup)   - for the EXE installer
 #   .NET SDK 8         (Microsoft.DotNet.SDK.8) - needed by WiX
-#   WiX                (dotnet tool install --global wix) - for the MSI
+#   WiX 5.0.2 pinned   (dotnet tool install --global wix --version 5.0.2)
+#                      - for the MSI. WiX 6/7 is NOT used: v7 requires
+#                      accepting the Open Source Maintenance Fee (OSMF)
+#                      EULA (error WIX7015). WiX 5 has no such fee/EULA.
 # Source/package agreements are accepted automatically. PATH is refreshed
 # in this window after each install, so no terminal restart is needed.
 #
@@ -111,6 +114,17 @@ function Find-Wix {
   return $null
 }
 
+$WixPinnedVersion = "5.0.2"
+$WixUiExtension = "WixToolset.UI.wixext/5.0.2"
+
+function Get-WixVersion($WixExe) {
+  try {
+    $out = & $WixExe --version 2>&1
+    if ("$out" -match "(\d+)\.(\d+)\.(\d+)") { return $Matches[0] }
+  } catch { }
+  return $null
+}
+
 function Find-DotnetSdk {
   $cmd = Get-Command dotnet.exe -ErrorAction SilentlyContinue
   if (-not $cmd) { return $null }
@@ -142,7 +156,11 @@ if (-not $iscc) {
 }
 
 $wix = Find-Wix
-if (-not $wix) {
+$wixVersion = if ($wix) { Get-WixVersion $wix } else { $null }
+if ($wixVersion) { Write-Host "WiX found: $wixVersion ($wix)" -ForegroundColor Green }
+if ($wixVersion -ne $WixPinnedVersion) {
+  # Missing, or wrong version (e.g. WiX 7 with the OSMF EULA, WIX7015).
+  # Replace with pinned WiX 5.0.2 - no fee/EULA acceptance needed.
   $dotnet = Find-DotnetSdk
   if (-not $dotnet) {
     Install-WingetPackage "Microsoft.DotNet.SDK.8" ".NET SDK 8" | Out-Null
@@ -150,11 +168,25 @@ if (-not $wix) {
     $dotnet = Find-DotnetSdk
   }
   if ($dotnet -and -not $SkipDependencies) {
-    Write-Host "Installing WiX via dotnet tool..." -ForegroundColor Cyan
-    & $dotnet tool install --global wix
-    if ($LASTEXITCODE -ne 0) { & $dotnet tool update --global wix }
-    Refresh-Path
-    $wix = Find-Wix
+    if ($wix) {
+      Write-Host "Replacing WiX $wixVersion with pinned WiX $WixPinnedVersion (avoids WiX 7 OSMF EULA)..." -ForegroundColor Cyan
+      & $dotnet tool uninstall --global wix
+    } else {
+      Write-Host "Installing WiX $WixPinnedVersion via dotnet tool..." -ForegroundColor Cyan
+    }
+    & $dotnet tool install --global wix --version $WixPinnedVersion
+    if ($LASTEXITCODE -ne 0) {
+      Write-Warning "WiX $WixPinnedVersion install failed (exit $LASTEXITCODE) - MSI will be skipped, EXE installer still builds."
+      $wix = $null
+    } else {
+      Refresh-Path
+      $wix = Find-Wix
+      $wixVersion = if ($wix) { Get-WixVersion $wix } else { $null }
+      Write-Host "WiX now: $wixVersion" -ForegroundColor Green
+    }
+  } elseif ($wixVersion -and $wixVersion -notlike "5.*") {
+    Write-Warning "WiX $wixVersion found but pinned $WixPinnedVersion could not be installed - MSI skipped to avoid the WiX 7 OSMF EULA. Manual fix: dotnet tool uninstall --global wix; dotnet tool install --global wix --version $WixPinnedVersion"
+    $wix = $null
   }
 }
 
@@ -182,11 +214,25 @@ if ($iscc) {
 } else { Write-Warning "Inno Setup not found - EXE installer skipped. Manual install: winget install JRSoftware.InnoSetup" }
 
 if ($wix) {
-  & $wix extension add -g WixToolset.UI.wixext
+  # UI extension must match the pinned WiX version, or build fails with
+  # WIX0144 (extension could not be found). Install globally, pinned.
+  $extList = & $wix extension list -g 2>&1
+  if ("$extList" -notmatch "WixToolset\.UI\.wixext") {
+    Write-Host "Installing WiX UI extension $WixUiExtension ..." -ForegroundColor Cyan
+    & $wix extension add -g $WixUiExtension
+    if ($LASTEXITCODE -ne 0) {
+      Write-Warning "WiX UI extension install failed (exit $LASTEXITCODE). Manual fix: wix extension add -g $WixUiExtension"
+    }
+  }
   & $wix build KirraWatchAgent.wxs -ext WixToolset.UI.wixext -o Output\KirraWatchAgent-0.1.0.msi
-  if ($LASTEXITCODE -ne 0) { throw "WiX MSI build failed (exit $LASTEXITCODE)" }
-  Sign-File Output\KirraWatchAgent-0.1.0.msi
-} else { Write-Warning "WiX not found - MSI skipped. Manual install: winget install Microsoft.DotNet.SDK.8, then dotnet tool install --global wix" }
+  if ($LASTEXITCODE -ne 0) {
+    # Do not throw: the EXE installer above already succeeded and should
+    # still be listed below. MSI failure is reported as a warning.
+    Write-Warning "WiX MSI build failed (exit $LASTEXITCODE) - EXE installer in Output is still usable. Check WiX version is $WixPinnedVersion (wix --version) and extension is installed (wix extension list -g)."
+  } else {
+    Sign-File Output\KirraWatchAgent-0.1.0.msi
+  }
+} else { Write-Warning "WiX $WixPinnedVersion not available - MSI skipped (EXE installer still built). Manual install: winget install Microsoft.DotNet.SDK.8, then dotnet tool install --global wix --version $WixPinnedVersion, then wix extension add -g $WixUiExtension" }
 
 Write-Host ""
 Write-Host "Build finished. Installers in Output folder:" -ForegroundColor Green
