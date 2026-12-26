@@ -3,6 +3,7 @@
 # Signing (optional): set $env:KIRRA_SIGN_CERT = path to .pfx, $env:KIRRA_SIGN_PASS = password
 #   or use Azure Trusted Signing / signtool with a cert in the Windows store.
 $ErrorActionPreference = "Stop"; Set-Location $PSScriptRoot
+if (-not (Test-Path ..\kirrawatch_agent.py) -and -not (Test-Path .\kirrawatch_agent.py)) { throw "kirrawatch_agent.py not found - unzip the full kit so kirrawatch_agent.py sits beside the windows-installer folder" }
 python -m pip install --upgrade pyinstaller
 python -m PyInstaller --noconfirm --clean kirrawatch-agent.spec
 if (-not (Test-Path dist\KirraWatchAgent.exe)) { throw "PyInstaller failed" }

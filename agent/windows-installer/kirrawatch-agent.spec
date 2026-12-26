@@ -3,7 +3,10 @@
 # No Python needed on target machines. Unsigned unless build-windows.ps1 signs.
 import os
 HERE = os.path.dirname(os.path.abspath(SPEC))
-AGENT = os.path.join(HERE, "..", "kirrawatch_agent.py")
+_candidates = [os.path.join(HERE, "..", "kirrawatch_agent.py"),
+               os.path.join(HERE, "kirrawatch_agent.py"),
+               os.path.join(HERE, "..", "agent", "kirrawatch_agent.py")]
+AGENT = next((c for c in _candidates if os.path.exists(c)), _candidates[0])
 SETUP = os.path.join(HERE, "kirrawatch_setup.py")
 ICON = os.path.join(HERE, "assets", "kirrawatch.ico")
 
