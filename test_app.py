@@ -247,3 +247,21 @@ class T10(unittest.TestCase):
    nh=app.network_health(st,7)
    self.assertGreaterEqual(nh["biggest_gap"]["minutes"],59)
    self.assertIn("Possible WAN/ISP",nh["verdict"])
+
+class T11(unittest.TestCase):
+ def test_cases_workflow_and_help_centre(self):
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   cols=[r[1] for r in st.db.execute("PRAGMA table_info(cases)")]
+   for c in ("due","evidence","resolution","source","device","updated"): self.assertIn(c,cols)
+   st.db.execute("INSERT INTO cases(created,title,severity,status,assignee,evidence,device,source) VALUES(?,?,?,?,?,?,?,?)",
+     ("2026-12-27T00:00:00+00:00","KIRRA-HPTV P2P blocked","high","investigating","Rasel","port 6881","KIRRA-HPTV","UniFi UDM"))
+   st.db.execute("INSERT INTO case_notes(case_id,created,kind,text) VALUES(1,?,?,?)",
+     ("2026-12-27T01:00:00+00:00","note","Checked device")); st.db.commit()
+   self.assertEqual(st.query("SELECT status FROM cases WHERE id=1")[0]["status"],"investigating")
+   for needle in ("t-help","Help Centre","openHelp","helpbtn","/api/help.pdf","Case SOP","What is a case?","caseNote","caseResolve","caseAssign"):
+    self.assertIn(needle,app.PAGE)
+   page=app.render_page(st)
+   self.assertIn("help-cases",page); self.assertNotIn("__HELP_CARDS__",page)
+   self.assertTrue(app.help_pdf().startswith(b"%PDF")); self.assertGreater(len(app.help_pdf()),10000)
+   self.assertTrue(any(t["id"]=="cases" for t in app.HELP_TOPICS))

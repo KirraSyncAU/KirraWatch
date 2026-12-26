@@ -13,6 +13,8 @@ and simple alert rules.
 
 Feature research/matrix: [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md)
 
+How-to + SOP (Cases workflow, Help Centre, ? help buttons): [docs/HOW-TO-AND-SOP.md](docs/HOW-TO-AND-SOP.md) — also in portal **Help ?** tab and `/api/help.pdf`.
+
 Part of the Kirra family (KirraEncode, KirraBackup, KirraWatch) by
 Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
 
