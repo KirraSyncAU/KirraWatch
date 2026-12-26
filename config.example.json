@@ -29,7 +29,9 @@
     "forward_enabled": false,
     "forward_host": "127.0.0.1",
     "forward_port": 514,
-    "passwords": {}
+    "passwords": {},
+    "receive_enabled": true,
+    "webhook_token": ""
   },
   "auth": {
     "username": "admin",
@@ -76,6 +78,22 @@
     "splunk": {
       "enabled": false,
       "url": ""
+    },
+    "unifi_api": {
+      "enabled": false,
+      "url": ""
+    },
+    "wazuh": {
+      "enabled": false,
+      "url": ""
+    },
+    "kirrabackup": {
+      "enabled": false,
+      "url": ""
     }
+  },
+  "agent": {
+    "token": "",
+    "heartbeat_minutes": 5
   }
 }

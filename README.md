@@ -25,7 +25,11 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
 - **Essential Eight (ASD) panel**: where you stand on all 8 controls in plain
   English — evidence from your sources, gaps, actions, expandable arrows.
   Indicative guide from logs only, **not a formal audit or maturity claim**
-- **SOC panels**: asset inventory (devices seen), identity/MFA, patch &
+- **Window controls on every section/card**: minimize/collapse, maximize,
+  fullscreen, expand/collapse all — state remembered in the browser
+- **SOC panels**: asset inventory (friendly hostname first, IP small;
+  UniFi/Wazuh/agent names then reverse DNS/mDNS; unknown-device plain
+  warning; summaries for users / managers / board), identity/MFA, patch &
   vulnerability, backup health, weekly plain-English report — branded HTML in a new tab (`/report`),
   professional A4 PDF download (`/api/report.pdf`), text (`/api/report.txt`),
   response playbooks, UniFi API / Wazuh / KirraBackup integration hooks
@@ -38,7 +42,9 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   UniFi: CyberSecure → Traffic Logging → NetFlow on, collector = KirraWatch
   host, port 2055, version 10
 - Parsers: **UniFi UDM (iptables + CEF)**, **Sophos XG/XGS**, **pfSense/OPNsense filterlog**,
-  **Suricata EVE JSON**, **Zeek conn JSON**, generic syslog fallback
+  **Suricata EVE JSON**, **Zeek conn JSON**, **Wazuh manager alerts**
+  (JSON/CEF/ossec syslog: FIM, vulnerability/CVE, auth, rootcheck, SCA),
+  **KirraWatch Agent** direct events, generic syslog fallback
 - Enrichment: severity 1–10, risk, category, **MITRE ATT&CK mapping**,
   service name, public/private scope, threat-intel IP/CIDR matching
 - Visual KirraNAS-style tabs: Overview, Events/Hunt, Cases, Threat Intel,
@@ -56,6 +62,12 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   possible beaconing, high-risk ports —
   shown in the dashboard, optional webhook POST
 - Demo mode with realistic sample UDM + Sophos events
+- **Wazuh receiving**: manager forwards agent alerts to KirraWatch webhook
+  (`POST /api/wazuh/webhook`, token) or syslog JSON/CEF 5514 — setup guide
+  GUI, downloadable integrator script, test alert (see docs/WAZUH.md)
+- **KirraWatch Agent** (`agent/`): lightweight Windows/Linux/macOS direct
+  agent — heartbeat inventory, patch, antivirus, firewall, login, FIM,
+  token + TLS, tray/status GUI, sample installers
 - Optional **Wazuh** auto-configuration: one-click install, CEF event forwarding, agent commands (see below)
 
 ## Quick install (Debian/Ubuntu)
@@ -134,7 +146,10 @@ path, retention days, webhook URL, alert thresholds.
 - `GET /api/stats` — 24h counts, top lists, timeline, current alerts
 - `GET /api/events?q=&action=&vendor=&limit=` — search events
 - `GET /api/wazuh`, `GET /api/wazuh/health` — Wazuh status/health
-- `POST /api/wazuh/install|settings|test` — guarded (same-site header/referer)
+- `GET /api/wazuh/setup`, `GET /api/wazuh/integrator.py` — receiver setup guide/script
+- `POST /api/wazuh/install|settings|test|receiver-test` — guarded (same-site header/referer)
+- `POST /api/wazuh/webhook` — Wazuh manager alerts (JSON/list/NDJSON/CEF/syslog), `X-KirraWatch-Token`
+- `POST /api/agent/heartbeat`, `POST /api/agent/events` — KirraWatch Agent direct, `X-KirraWatch-Token`
 
 ## Security
 
@@ -145,7 +160,7 @@ nature — only accept it from your own network.
 
 ## Wazuh (optional advanced SIEM)
 
-KirraWatch is the light everyday view; [Wazuh](https://wazuh.com) adds
+KirraWatch is the plain-English everyday view; [Wazuh](https://wazuh.com) adds
 full SIEM/XDR: agents, file-integrity monitoring, vulnerability
 detection and compliance. The dashboard has a **Wazuh panel** that
 auto-configures the connection — no manual wiring:
@@ -165,6 +180,12 @@ auto-configures the connection — no manual wiring:
    panel with the manager address filled in. **Open Wazuh dashboard**
    links straight to it; status shows not installed / configured /
    running with a health check.
+4. **Receiving Wazuh client data:** agents report to the manager
+   (1514/1515 encrypted — KirraWatch does not speak that protocol);
+   the manager forwards alerts to KirraWatch. Integrations tab has the
+   plain-English setup guide, token generation, integrator script
+   download and test alert. Full guide: [docs/WAZUH.md](docs/WAZUH.md).
+   Direct alternative: KirraWatch Agent in `agent/`.
 
 Warnings, plainly: Wazuh needs **4GB+ RAM** (8GB recommended) and
 `vm.max_map_count=262144` on the host. Generated passwords live in

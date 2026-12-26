@@ -148,3 +148,65 @@ class T8(unittest.TestCase):
             "chartgrid"):
    self.assertIn(x,app.PAGE,x)
   self.assertNotIn("max-width:1500px",app.PAGE)
+
+class T9(unittest.TestCase):
+ def test_wazuh_receiver_parsers(self):
+  vuln=app.parse_line(json.dumps({"rule":{"level":12,"description":"Vuln","groups":["vulnerability-detector"]},
+   "agent":{"name":"KIRRA-HPTV","ip":"192.168.11.50"},
+   "data":{"vulnerability":{"cve":"CVE-2026-1234","severity":"Critical","package":{"name":"openssl","version":"3.0"}}}}))
+  self.assertEqual((vuln["vendor"],vuln["source"],vuln["device"],vuln["category"]),("wazuh","Wazuh","KIRRA-HPTV","vulnerability"))
+  self.assertGreaterEqual(vuln["severity"],8); self.assertIn("CVE-2026-1234",vuln["message"])
+  fim=app.parse_line(json.dumps({"rule":{"level":7,"description":"File modified","groups":["syscheck"]},
+   "agent":{"name":"nas1","ip":"192.168.11.3"},"syscheck":{"path":"/etc/passwd","event":"modified"}}))
+  self.assertEqual(fim["category"],"file-integrity"); self.assertIn("/etc/passwd",fim["message"])
+  auth=app.parse_line(json.dumps({"rule":{"level":10,"description":"sshd brute force","groups":["authentication_failed"]},
+   "agent":{"name":"srv","ip":"192.168.11.9"},"data":{"srcip":"203.0.113.7","srcuser":"root"}}))
+  self.assertEqual((auth["category"],auth["threat"],auth["src_ip"]),("authentication","auth","203.0.113.7"))
+  ossec=app.parse_line("ossec: Alert Level: 7; Rule: 5712 - SSHD brute force; Location: (srv) 192.168.11.9->/var/log/auth.log; srcip: 203.0.113.7")
+  self.assertEqual((ossec["vendor"],ossec["device"]),("wazuh","srv"))
+  cef=app.parse_line("CEF:0|Wazuh|Wazuh Manager|4.9|5712|sshd brute force|7|src=203.0.113.7 act=blocked")
+  self.assertEqual(cef["vendor"],"wazuh")
+ def test_wazuh_webhook_and_agent_ingest(self):
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   n=app.ingest_payload(st,json.dumps({"alerts":[
+     {"rule":{"level":7,"description":"FIM","groups":["syscheck"]},"agent":{"name":"pc1","ip":"192.168.11.60"},"syscheck":{"path":"/etc/hosts","event":"modified"}},
+     {"rule":{"level":5,"description":"login","groups":["authentication_success"]},"agent":{"name":"pc1","ip":"192.168.11.60"}}]}).encode(),"wazuh")
+   self.assertEqual(n,2)
+   n=app.ingest_payload(st,json.dumps({"kirrawatch_agent":1,"kind":"heartbeat","hostname":"Eti-Laptop",
+     "ip":"192.168.11.61","message":"Heartbeat Eti-Laptop",
+     "events":[{"kind":"patch","severity":6,"message":"12 updates pending"}]}).encode(),"agent")
+   self.assertEqual(n,2)
+   s=app.plain_summary(st); labels=[x["label"] for x in s["sources"]]
+   self.assertIn("Wazuh",labels); self.assertIn("KirraWatch Agent",labels)
+   self.assertTrue(any("file" in w["title"].lower() for w in s["warnings"]))
+   guide=app.wazuh_setup_guide(app.DEFAULT_CONFIG,"192.168.11.9")
+   self.assertIn("/api/wazuh/webhook",guide["webhook_url"]); self.assertIn("does not",guide["plain"])
+   self.assertIn("custom-kirrawatch",app.WAZUH_INTEGRATOR)
+   cfg=dict(app.DEFAULT_CONFIG); cfg["wazuh"]={**cfg["wazuh"],"webhook_token":"sekret"}
+   self.assertFalse(app._token_ok(cfg,{"X-KirraWatch-Token":"no"},"wazuh")[0])
+   self.assertTrue(app._token_ok(cfg,{"X-KirraWatch-Token":"sekret"},"wazuh")[0])
+ def test_window_controls_and_named_assets(self):
+  for x in ("decorateCards","winbar","requestFullscreen","localStorage","kirrawatch-card-state",
+            "Expand all","Collapse all","allCards","maximized","collapsed",
+            "Receive Wazuh client data","KirraWatch Agent — direct data","wazuhReceiverTest"):
+   self.assertIn(x,app.PAGE,x)
+  self.assertEqual(app.resolve_hostname("192.168.11.50","KIRRA-HPTV"),"KIRRA-HPTV")
+  self.assertEqual(app.scope("203.0.113.9"),"reserved")  # documentation range, not LAN
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   st.add(app.parse_line(json.dumps({"kirrawatch_agent":1,"kind":"heartbeat","hostname":"Eti-Laptop","ip":"192.168.11.61","message":"hb"})))
+   st.add(app.parse_line('kernel: [LAN-D] SRC=192.168.11.199 DST=8.8.8.8 PROTO=TCP DPT=443'))
+   assets=app.plain_summary(st)["soc"]["assets"]
+   by={a["ip"]:a for a in assets["items"]}
+   self.assertEqual(by["192.168.11.61"]["name"],"Eti-Laptop"); self.assertTrue(by["192.168.11.61"]["known"])
+   self.assertEqual(by["192.168.11.199"]["name"],"Unknown device")
+   self.assertIn("Unknown device",by["192.168.11.199"]["warning"])
+   self.assertEqual(set(assets["audiences"]),{"users","managers","board"})
+ def test_agent_module(self):
+  import importlib.util
+  spec=importlib.util.spec_from_file_location("kwa",os.path.join(os.path.dirname(__file__),"agent","kirrawatch_agent.py"))
+  mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+  payload=mod.collect({"watch_files":[]})
+  self.assertEqual(payload["kirrawatch_agent"],1); self.assertTrue(payload["hostname"])
+  self.assertIn("inventory",payload); self.assertIn("install-windows",mod.INSTALL_PLAN)
