@@ -55,3 +55,25 @@ class T2(unittest.TestCase):
   self.assertEqual(app.parse_netflow_packet(v9,'y')[0]["bytes"],99999)
   ipfix=struct.pack('!HHIII',10,16+4+len(tb)+len(ds),0,0,7)+struct.pack('!HH',2,4+len(tb))+tb+ds
   self.assertEqual(app.parse_netflow_packet(ipfix,'y')[0]["version"],10)
+
+class T3(unittest.TestCase):
+ def test_page_js_and_server_render(self):
+  # Regression: '' inside the single-quoted PAGE literal collapsed to
+  # nothing, producing `${...:}` — a JS syntax error that killed the
+  # whole portal script (stuck "Loading plain-English summary…").
+  import re, shutil, subprocess
+  self.assertNotIn(":}</td>", app.PAGE)
+  self.assertIn("initial-data", app.PAGE)
+  js = re.findall(r"<script>(.*?)</script>", app.PAGE, re.S)[-1]
+  if shutil.which("node"):
+   with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+    f.write(js); path = f.name
+   r = subprocess.run(["node", "--check", path], capture_output=True, text=True)
+   self.assertEqual(r.returncode, 0, r.stderr)
+  with tempfile.TemporaryDirectory() as d:
+   st = app.Store(os.path.join(d, "t.db")); app.seed_demo(st)
+   page = app.render_page(st, app.DEFAULT_CONFIG)
+   self.assertNotIn("__INITIAL_STATS__", page)
+   init = json.loads(re.search(r'id=initial-data[^>]*>(.*?)</script>', page, re.S).group(1))
+   self.assertGreater(init["events_24h"], 600)
+   self.assertTrue(init["summary"]["headline"])
