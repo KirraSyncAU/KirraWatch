@@ -1,7 +1,7 @@
 # KirraWatch feature matrix (research sample, 27 Dec 2026)
 
 Concept/idea/project management — Rasel Mahmud. KirraWatch is the light,
-visual, beginner-first SIEM for home lab / small business. It does not try
+visual, enterprise-grade SIEM / SOC, simplified for modern networks. It does not try
 to clone heavy platforms; it integrates with them.
 
 | Capability | Wazuh | Security Onion | Graylog | Elastic/Splunk | Velociraptor | TheHive/Cortex | MISP | Suricata/Zeek | KirraWatch |

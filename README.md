@@ -2,8 +2,8 @@
 
 ![KirraWatch icon](assets/icon.webp)
 
-Lightweight open-source SIEM dashboard for system and network admins.
-Point your firewall syslog at it and get visibility without a paid SOC:
+Enterprise-grade SIEM / SOC, simplified — open-source security operations for modern networks.
+Point your firewall syslog at it and get visibility with enterprise-grade visibility:
 blocked vs allowed, top talkers, threat events, countries, ports, search,
 and simple alert rules.
 
