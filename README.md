@@ -2,10 +2,17 @@
 
 ![KirraWatch icon](assets/icon.webp)
 
-Enterprise-grade SIEM / SOC, simplified — open-source security operations for modern networks.
-Point your firewall syslog at it and get clear security visibility:
-blocked vs allowed, top talkers, threat events, countries, ports, search,
-and simple alert rules.
+**Enterprise-grade SIEM / SOC, simplified.** KirraWatch turns firewall,
+UniFi, NetFlow/IPFIX, Wazuh and endpoint-agent logs into plain-English
+security answers anyone can act on: traffic-light status, what happened,
+what to do next, Cases, weekly board-ready reports, Network Health and
+ASD Essential Eight standing — with HTTPS, TOTP 2FA, passkey login and
+KirraNAS single sign-on. By Rasel Mahmud / Kirra Sync AU.
+
+> **GitHub About (repo description):** Enterprise-grade SIEM / SOC,
+> simplified — plain-English security, UniFi + NetFlow + Wazuh + endpoint
+> agents, Cases, board reports, Network Health, Essential Eight, HTTPS,
+> 2FA/passkey, KirraNAS SSO. By Kirra Sync AU.
 
 ## Screenshots
 
