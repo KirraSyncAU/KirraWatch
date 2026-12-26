@@ -136,3 +136,15 @@ class T7(unittest.TestCase):
    self.assertGreater(len(pdf),10000)
    self.assertIn('href="/report" target=_blank',app.PAGE)
    self.assertIn('href="/api/report.pdf"',app.PAGE)
+
+class T8(unittest.TestCase):
+ def test_wide_monitor_columns(self):
+  # 27in / wide screens: use full width, summary+sources+E8 in columns,
+  # SOC and charts multi-column; narrow screens stay single column.
+  for x in ("width:min(2560px,100%)","class=dashgrid","d-summary","d-sources","d-e8","d-soc",
+            "@media(min-width:1100px)","@media(min-width:1600px)","@media(min-width:2200px)",
+            "grid-column:span 5","grid-column:span 3","grid-column:span 4",
+            "repeat(3,minmax(0,1fr))","repeat(4,minmax(0,1fr))","repeat(5,minmax(0,1fr))",
+            "chartgrid"):
+   self.assertIn(x,app.PAGE,x)
+  self.assertNotIn("max-width:1500px",app.PAGE)
