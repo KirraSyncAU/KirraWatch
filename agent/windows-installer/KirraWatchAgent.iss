@@ -1,4 +1,4 @@
-; KirraWatch Agent — Inno Setup script (EXE installer)
+; KirraWatch Agent - Inno Setup script (EXE installer)
 ; Build: ISCC.exe KirraWatchAgent.iss   (after PyInstaller, dist\*.exe)
 ; Silent: KirraWatchAgent-Setup-0.1.0.exe /VERYSILENT /SERVER=http://192.168.11.9:8767 /TOKEN=xxxx
 #define MyAppName "KirraWatch Agent"

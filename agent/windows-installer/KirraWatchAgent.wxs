@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- KirraWatch Agent — WiX v4/v5 MSI definition
+<!-- KirraWatch Agent - WiX v4/v5 MSI definition
      Build:  wix build KirraWatchAgent.wxs -o Output\KirraWatchAgent-0.1.0.msi
      Silent: msiexec /i KirraWatchAgent-0.1.0.msi /qn SERVER=http://192.168.11.9:8767 TOKEN=xxxx
      Uninstall: msiexec /x KirraWatchAgent-0.1.0.msi /qn   (removes task + config)
