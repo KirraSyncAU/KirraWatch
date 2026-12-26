@@ -22,3 +22,36 @@ class T(unittest.TestCase):
    self.assertGreater(s["events_24h"],600); self.assertGreaterEqual(s["open_cases"],1)
    self.assertTrue(s["mitre"]); self.assertTrue(app.compute_alerts(st,app.DEFAULT_CONFIG))
 if __name__=="__main__": unittest.main()
+
+class T2(unittest.TestCase):
+ def test_unifi_cef(self):
+  line='Dec 27 UCG CEF:0|Ubiquiti|UniFi Network|11|201|Threat Detected and Blocked|9|proto=TCP spt=28974 dpt=6881 act=blocked UNIFIpolicyName=P2P dst=70.23.138.240 UNIFIsrcClientHostname=KIRRA-HPTV UNIFIdstRegion=US UNIFIipsSignature=GPL P2P BitTorrent transfer msg=blocked'
+  e=app.parse_line(line)
+  self.assertEqual((e["vendor"],e["source"],e["device"],e["dst_port"],e["category"]),
+                   ("unifi","UniFi UDM","KIRRA-HPTV",6881,"p2p"))
+ def test_summary_and_sources(self):
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   line='CEF:0|Ubiquiti|UniFi Network|11|201|Threat Detected and Blocked|9|proto=TCP spt=1 dpt=6881 act=blocked UNIFIpolicyName=P2P dst=70.23.138.240 UNIFIsrcClientHostname=KIRRA-HPTV msg=blocked'
+   st.add(app.parse_line(line)); st.add(app.parse_line(line))  # CEF dedupe
+   st.add(app.netflow_event({"version":10,"src_ip":"192.168.1.50","dst_ip":"8.8.8.8","src_port":51000,"dst_port":443,"protocol_num":6,"bytes":5000000,"packets":4000},"192.168.1.1"))
+   s=app.plain_summary(st)
+   self.assertEqual(s["status"],"amber"); self.assertTrue(s["action_needed"])
+   self.assertTrue(any("torrent" in w["title"].lower() for w in s["warnings"]))
+   labels=[x["label"] for x in s["sources"]]
+   self.assertIn("UniFi UDM",labels); self.assertIn("NetFlow/IPFIX",labels)
+   self.assertEqual(s["top_talkers"][0]["k"],"192.168.1.50")
+   self.assertEqual(st.query("SELECT COUNT(*) c FROM events")[0]["c"],2)
+ def test_netflow_v5_v9_ipfix(self):
+  import struct,socket
+  rec=socket.inet_aton('192.168.1.50')+socket.inet_aton('8.8.8.8')+b'\x00'*4+struct.pack('!HH',0,0)+struct.pack('!II',10,15000)+struct.pack('!II',0,0)+struct.pack('!HH',51000,53)+bytes([0,0,17,0])+b'\x00'*8
+  f=app.parse_netflow_packet(struct.pack('!HHIIIIBBH',5,1,0,0,0,0,0,0,0)+rec,'x')
+  self.assertEqual((f[0]["dst_port"],f[0]["bytes"]), (53,15000))
+  fields=[(8,4),(12,4),(7,2),(11,2),(4,1),(1,4),(2,4)]
+  tb=struct.pack('!HH',256,len(fields))+b''.join(struct.pack('!HH',a,b) for a,b in fields)
+  datarec=socket.inet_aton('192.168.1.60')+socket.inet_aton('1.1.1.1')+struct.pack('!HHBII',52000,443,6,99999,80)
+  ds=struct.pack('!HH',256,4+len(datarec))+datarec
+  v9=struct.pack('!HHIIII',9,2,0,0,0,7)+struct.pack('!HH',0,4+len(tb))+tb+ds
+  self.assertEqual(app.parse_netflow_packet(v9,'y')[0]["bytes"],99999)
+  ipfix=struct.pack('!HHIII',10,16+4+len(tb)+len(ds),0,0,7)+struct.pack('!HH',2,4+len(tb))+tb+ds
+  self.assertEqual(app.parse_netflow_packet(ipfix,'y')[0]["version"],10)

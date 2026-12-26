@@ -9,7 +9,7 @@ First-run setup wizard (/setup): create your own admin login, or
 explicitly continue without login on a trusted LAN only. Do not
 port-forward the dashboard. Behind KirraNAS its gatekeeper is in front.
 """
-import argparse, csv, hashlib, hmac, html, io, ipaddress, json, os, queue, random, re, secrets, shutil, socket, sqlite3, string, subprocess, sys, threading, time
+import argparse, csv, struct, hashlib, hmac, html, io, ipaddress, json, os, queue, random, re, secrets, shutil, socket, sqlite3, string, subprocess, sys, threading, time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,6 +21,7 @@ DEFAULT_CONFIG = {
     "syslog_port": 5514,
     "syslog_udp": True,
     "syslog_tcp": True,
+    "netflow_port": 2055, "netflow_enabled": True, "netflow_flush_seconds": 15,
     "db_path": "kirrawatch.db",
     "retention_days": 30,
     "webhook_url": "",
@@ -117,6 +118,45 @@ def parse_udm(line):
         "threat": threat, "message": descr or tag or line[:300], "raw": line,
     }
 
+
+SOURCE_LABELS={"unifi":"UniFi UDM","udm":"UniFi UDM","sophos":"Sophos","pfsense/opnsense":"pfSense/OPNsense",
+ "suricata":"Suricata","zeek":"Zeek","wazuh":"Wazuh","netflow":"NetFlow/IPFIX","ipfix":"NetFlow/IPFIX",
+ "kirrawatch":"KirraWatch","generic":"Other / unknown source"}
+def _cef_ext(ext):
+    """CEF extension key=value; values may contain spaces (UniFi). Split on known key= starts."""
+    starts=[(m.start(),m.group(1)) for m in re.finditer(r'(?:^|\s)([A-Za-z][A-Za-z0-9]*)=',ext)]
+    out={}
+    for i,(pos,key) in enumerate(starts):
+        vstart=pos+len(key)+(0 if pos==0 else 1)+1
+        vend=starts[i+1][0] if i+1<len(starts) else len(ext)
+        out[key]=ext[vstart:vend].strip()
+    return out
+def parse_cef(line):
+    """CEF:0|Vendor|Product|Version|SigID|Name|Severity|extension (UniFi UDM, Wazuh, others)."""
+    m=re.search(r'CEF:(\d+)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|(\d+)\|(.*)$',line)
+    if not m: return None
+    vendor_raw,product,name=m.group(2).strip(),m.group(3).strip(),m.group(6).strip()
+    f=_cef_ext(m.group(8))
+    low=(vendor_raw+" "+product).lower()
+    if "ubiquiti" in low or "unifi" in low: vendor,source="unifi","UniFi UDM"
+    elif "wazuh" in low: vendor,source="wazuh","Wazuh"
+    elif "sophos" in low: vendor,source="sophos","Sophos"
+    else: vendor,source="generic",(vendor_raw+" "+product).strip() or "CEF source"
+    act=(f.get("act") or "").lower()
+    action="blocked" if any(w in act for w in ("block","drop","deny","reject")) else \
+           "allowed" if any(w in act for w in ("allow","accept","pass")) else _action_from(name+" "+act)
+    threat=""
+    blob=(name+" "+f.get("UNIFIpolicyName","")+" "+f.get("UNIFIipsSignature","")).lower()
+    if any(w in blob for w in ("threat","intrusion","malware","p2p","bittorrent","ips","ids")):
+        threat=f.get("UNIFIipsSignature") or f.get("UNIFIpolicyName") or name
+    device=f.get("UNIFIsrcClientHostname") or f.get("UNIFIsrcClientAlias") or f.get("dhost") or f.get("UNIFIhost","")
+    return {"vendor":vendor,"source":source,"device":device,"action":action,
+      "src_ip":f.get("src",""),"dst_ip":f.get("dst",""),
+      "src_port":_int(f.get("spt")),"dst_port":_int(f.get("dpt")),
+      "protocol":f.get("proto",""),"country":f.get("UNIFIdstRegion") or f.get("dstCountry",""),
+      "threat":threat,"message":f.get("msg") or name or line[:300],"raw":line,
+      "severity_hint":_int(m.group(7)) or 1}
+
 def parse_generic(line):
     ips = IP_RE.findall(line)
     return {
@@ -139,7 +179,7 @@ def parse_line(line):
         return None
     # strip syslog priority/header noise
     line = re.sub(r'^<\d+>', '', line)
-    for parser in (parse_suricata, parse_zeek, parse_pfsense, parse_sophos, parse_udm):
+    for parser in (parse_cef, parse_suricata, parse_zeek, parse_pfsense, parse_sophos, parse_udm):
         try:
             ev = parser(line)
         except Exception:
@@ -150,7 +190,7 @@ def parse_line(line):
 
 
 # ---------------------------------------------------------------- enrichment
-SERVICES={21:"FTP",22:"SSH",23:"Telnet",25:"SMTP",53:"DNS",80:"HTTP",110:"POP3",143:"IMAP",443:"HTTPS",445:"SMB",993:"IMAPS",995:"POP3S",1194:"OpenVPN",1723:"PPTP",3306:"MySQL",3389:"RDP",5060:"SIP",5900:"VNC",6379:"Redis",8080:"HTTP-alt",8443:"HTTPS-alt",9200:"Elasticsearch",27017:"MongoDB",51820:"WireGuard"}
+SERVICES={21:"FTP",22:"SSH",23:"Telnet",25:"SMTP",53:"DNS",80:"HTTP",110:"POP3",143:"IMAP",443:"HTTPS",445:"SMB",993:"IMAPS",995:"POP3S",1194:"OpenVPN",1723:"PPTP",3306:"MySQL",3389:"RDP",5060:"SIP",5900:"VNC",6379:"Redis",8080:"HTTP-alt",8443:"HTTPS-alt",9200:"Elasticsearch",27017:"MongoDB",51820:"WireGuard",6881:"BitTorrent/P2P",51413:"BitTorrent/P2P",1337:"P2P/other"}
 INTEL={"ips":set(),"cidrs":[]}
 def set_intel(cfg):
     t=cfg.get("threat_intel",{}); INTEL["ips"]=set(t.get("ips",[]))
@@ -180,13 +220,18 @@ def enrich(ev):
         cat,mitre,sev="authentication","Credential Access · T1110 Brute Force",6
     elif re.search(r"scan|recon|port.?sweep",blob):
         cat,mitre,sev="recon","Reconnaissance · T1595 Active Scanning",5
+    elif re.search(r"bittorrent|\bp2p\b|peer.to.peer",blob):
+        cat,mitre,sev="p2p","",8 if ev.get("action")=="blocked" else 5
     elif re.search(r"malware|virus|trojan|ransom|exploit|ips|ids|signature",blob):
         cat,mitre,sev="intrusion","Initial Access · T1190 Exploit Public-Facing App",8
     elif ev.get("action")=="blocked":
         cat,sev="firewall-block",3
         if port in (23,445,3389,5900,6379,27017): mitre,sev="Lateral Movement · T1021 Remote Services",6
     elif ev.get("action")=="allowed": cat,sev="firewall-allow",1
-    ev.update(category=cat,mitre=mitre,severity=sev,risk=min(100,sev*10+(10 if ev["src_scope"]=="public" and ev.get("action")=="blocked" else 0)))
+    sev=max(sev,ev.get("severity_hint") or 0) if ev.get("action")=="blocked" else sev
+    ev.setdefault("source",SOURCE_LABELS.get(ev.get("vendor",""),ev.get("vendor","")))
+    ev.setdefault("device",""); ev.setdefault("bytes",0); ev.setdefault("packets",0)
+    ev.update(category=cat,mitre=mitre,severity=min(sev,10),risk=min(100,sev*10+(10 if ev["src_scope"]=="public" and ev.get("action")=="blocked" else 0)))
     return ev
 
 def parse_suricata(line):
@@ -217,9 +262,10 @@ def parse_pfsense(line):
 # ---------------------------------------------------------------- storage
 class Store:
     def __init__(self, path):
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA journal_mode=WAL"); self.db.execute("PRAGMA busy_timeout=5000")
         with self.lock:
             self.db.execute("""CREATE TABLE IF NOT EXISTS events(
                 id INTEGER PRIMARY KEY, ts TEXT NOT NULL, vendor TEXT, action TEXT,
@@ -229,23 +275,43 @@ class Store:
             self.db.execute("CREATE INDEX IF NOT EXISTS idx_src ON events(src_ip)")
             cols=[r[1] for r in self.db.execute("PRAGMA table_info(events)")]
             for col,typ in [("severity","INTEGER DEFAULT 1"),("category","TEXT"),("mitre","TEXT"),
-                            ("service","TEXT"),("src_scope","TEXT"),("risk","INTEGER DEFAULT 10")]:
+                            ("service","TEXT"),("src_scope","TEXT"),("risk","INTEGER DEFAULT 10"),
+                            ("device","TEXT"),("source","TEXT"),("bytes","INTEGER DEFAULT 0"),
+                            ("packets","INTEGER DEFAULT 0")]:
                 if col not in cols: self.db.execute(f"ALTER TABLE events ADD COLUMN {col} {typ}")
             self.db.execute("""CREATE TABLE IF NOT EXISTS cases(
                 id INTEGER PRIMARY KEY, created TEXT, title TEXT, severity TEXT DEFAULT 'medium',
                 status TEXT DEFAULT 'open', assignee TEXT DEFAULT '', notes TEXT DEFAULT '', event_ref TEXT DEFAULT '')""")
             self.db.commit()
-
+            self._backfill_cef()
+    def _backfill_cef(self):
+        """Re-parse old generic CEF rows (UniFi) so vendor/ports/device/source are correct."""
+        with self.lock:
+            rows=self.db.execute("SELECT id,raw FROM events WHERE vendor='generic' AND raw LIKE '%CEF:%'").fetchall()
+            for r in rows:
+                ev=parse_line(r["raw"])
+                if ev and ev["vendor"]!="generic":
+                    self.db.execute("UPDATE events SET vendor=?,action=?,src_ip=?,dst_ip=?,src_port=?,dst_port=?,"
+                      "protocol=?,country=?,threat=?,message=?,severity=?,category=?,mitre=?,service=?,src_scope=?,risk=?,device=?,source=? WHERE id=?",
+                      (ev["vendor"],ev["action"],ev["src_ip"],ev["dst_ip"],ev["src_port"],ev["dst_port"],ev["protocol"],
+                       ev["country"],ev["threat"],ev["message"],ev["severity"],ev["category"],ev["mitre"],ev["service"],
+                       ev["src_scope"],ev["risk"],ev.get("device",""),ev.get("source",""),r["id"]))
+            if rows: self.db.commit()
     def add(self, ev, ts=None):
         ts = ts or datetime.now(timezone.utc).isoformat(timespec="seconds")
         with self.lock:
             if "severity" not in ev: enrich(ev)
+            if "CEF:" in (ev.get("raw") or ""):
+                dup=self.db.execute("SELECT id FROM events WHERE raw=? AND ts>=datetime(?,'-2 minutes')",
+                                    (ev["raw"],ts.replace("T"," ")[:19])).fetchone()
+                if dup: return False
             self.db.execute(
-                "INSERT INTO events(ts,vendor,action,src_ip,dst_ip,src_port,dst_port,protocol,country,threat,message,raw,severity,category,mitre,service,src_scope,risk)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO events(ts,vendor,action,src_ip,dst_ip,src_port,dst_port,protocol,country,threat,message,raw,severity,category,mitre,service,src_scope,risk,device,source,bytes,packets)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (ts, ev["vendor"], ev["action"], ev["src_ip"], ev["dst_ip"], ev["src_port"],
                  ev["dst_port"], ev["protocol"], ev["country"], ev["threat"], ev["message"], ev["raw"],
-                 ev.get("severity",1),ev.get("category",""),ev.get("mitre",""),ev.get("service",""),ev.get("src_scope",""),ev.get("risk",10)))
+                 ev.get("severity",1),ev.get("category",""),ev.get("mitre",""),ev.get("service",""),ev.get("src_scope",""),ev.get("risk",10),
+                 ev.get("device",""),ev.get("source",""),ev.get("bytes",0),ev.get("packets",0)))
             self.db.commit()
         if FORWARDER is not None:
             FORWARDER.enqueue(ev)
@@ -302,8 +368,125 @@ def fire_webhook(url, alerts):
     except Exception as e:
         print("webhook failed:", e, file=sys.stderr)
 
+
+# ---------------------------------------------------------------- plain-English summary (SIEM agent)
+PORT_MEANING={6881:"commonly BitTorrent / peer-to-peer file sharing",51413:"commonly BitTorrent / peer-to-peer file sharing",
+ 1337:"sometimes peer-to-peer or custom apps",23:"Telnet, old remote login — should not be open to internet",
+ 445:"Windows file sharing (SMB) — risky from internet",3389:"Remote Desktop — risky from internet",
+ 22:"SSH remote login",53:"DNS, the internet phone book",80:"normal web",443:"normal secure web",
+ 5900:"VNC remote screen",6379:"Redis database",27017:"MongoDB database"}
+def _fmt_bytes(n):
+    n=float(n or 0)
+    for u in ("B","KB","MB","GB","TB"):
+        if n<1024 or u=="TB": return f"{n:.1f} {u}" if u!="B" else f"{int(n)} B"
+        n/=1024
+def source_breakdown(store, day_ago):
+    rows=store.query("SELECT COALESCE(NULLIF(source,''),vendor) source, vendor, COUNT(*) c,"
+      " SUM(action='blocked') blocked, SUM(COALESCE(bytes,0)) bytes, MAX(ts) last_received"
+      " FROM events WHERE ts>=? GROUP BY source,vendor ORDER BY c DESC",(day_ago,))
+    for r in rows:
+        r["label"]=r["source"] if r["source"] not in SOURCE_LABELS else SOURCE_LABELS[r["source"]]
+        r["bytes_human"]=_fmt_bytes(r["bytes"])
+        dev=store.query("SELECT device,COUNT(*) c FROM events WHERE ts>=? AND COALESCE(NULLIF(source,''),vendor)=? AND device!=''"
+                        " GROUP BY device ORDER BY c DESC LIMIT 3",(day_ago,r["source"]))
+        r["devices"]=[d["device"] for d in dev]
+    return rows
+def plain_summary(store, cfg=None):
+    cfg=cfg or DEFAULT_CONFIG
+    day_ago=(datetime.now(timezone.utc)-timedelta(hours=24)).isoformat(timespec="seconds")
+    def one(sql,args=(day_ago,)):
+        r=store.query(sql,args); return r[0]["c"] if r else 0
+    total=one("SELECT COUNT(*) c FROM events WHERE ts>=?")
+    blocked=one("SELECT COUNT(*) c FROM events WHERE ts>=? AND action='blocked'")
+    allowed=one("SELECT COUNT(*) c FROM events WHERE ts>=? AND action='allowed'")
+    critical=one("SELECT COUNT(*) c FROM events WHERE ts>=? AND severity>=8")
+    crit_allowed=one("SELECT COUNT(*) c FROM events WHERE ts>=? AND severity>=8 AND action='allowed'")
+    intel=one("SELECT COUNT(*) c FROM events WHERE ts>=? AND category='threat-intel'")
+    auth=one("SELECT COUNT(*) c FROM events WHERE ts>=? AND category='authentication'")
+    p2p=one("SELECT COUNT(*) c FROM events WHERE ts>=? AND category='p2p'")
+    sources=source_breakdown(store,day_ago)
+    top_dev=store.query("SELECT device k,COUNT(*) c FROM events WHERE ts>=? AND device!='' GROUP BY device ORDER BY c DESC LIMIT 1",(day_ago,))
+    top_src=store.query("SELECT src_ip k,COUNT(*) c FROM events WHERE ts>=? AND src_ip!='' GROUP BY src_ip ORDER BY c DESC LIMIT 1",(day_ago,))
+    top_dst=store.query("SELECT dst_ip k,country,COUNT(*) c FROM events WHERE ts>=? AND dst_ip!='' GROUP BY dst_ip ORDER BY c DESC LIMIT 1",(day_ago,))
+    top_port=store.query("SELECT dst_port k,service,COUNT(*) c FROM events WHERE ts>=? AND dst_port IS NOT NULL GROUP BY dst_port ORDER BY c DESC LIMIT 1",(day_ago,))
+    talkers=store.query("SELECT src_ip k,SUM(COALESCE(bytes,0)) bytes,SUM(COALESCE(packets,0)) packets,COUNT(*) flows"
+      " FROM events WHERE ts>=? AND vendor IN ('netflow','ipfix') AND src_ip!='' GROUP BY src_ip ORDER BY bytes DESC LIMIT 5",(day_ago,))
+    for t in talkers: t["bytes_human"]=_fmt_bytes(t["bytes"])
+    alerts=compute_alerts(store,cfg)
+    warnings=[]
+    def warn(level,title,detail,action,source=""):
+        warnings.append({"level":level,"title":title,"detail":detail,"action":action,"source":source})
+    src_names=", ".join(x["label"] for x in sources) or "no source yet"
+    if intel: warn("red","Known bad address contacted",
+        f"{intel} event(s) matched your threat-intel list. This can mean a device talked to a known bad server.",
+        "Check the device now, disconnect it from network if unsure, run antivirus scan.",src_names)
+    if crit_allowed: warn("red","Serious traffic was allowed through",
+        f"{crit_allowed} high-severity event(s) were allowed, not blocked.",
+        "Review Events/Hunt for severity 8+, check which device and why it was allowed.",src_names)
+    if auth>=cfg.get("alerts",{}).get("auth_failures",10): warn("red","Many failed logins",
+        f"{auth} failed login event(s) in 24h. Someone or something may be guessing passwords.",
+        "Check the account/device, change password, turn on MFA/2FA.",src_names)
+    if p2p: warn("amber","Peer-to-peer / torrent-type traffic blocked",
+        f"{p2p} P2P event(s) were blocked"+(f", mostly from device {top_dev[0]['k']}" if top_dev else "")+
+        ". Blocked means UniFi stopped it — it did not get through. It usually means a torrent/P2P app is running on that device.",
+        "If you expect torrent/P2P on that device, no action. If not, check that device for torrent apps or malware and remove/scan.",src_names)
+    for a in alerts:
+        if a["rule"] in ("possible-port-scan","high-risk-port","possible-beaconing","block-rate-spike"):
+            warn("amber",a["rule"].replace("-"," ").title(),a["detail"]+
+                 ". In plain words: unusual probing or repeated contact pattern worth a look.",
+                 "Check the source device/IP in Events/Hunt; if unknown, block it in UniFi and scan the device.",src_names)
+    if critical and not p2p and not crit_allowed: warn("amber","Serious attempts were blocked",
+        f"{critical} high-severity event(s), all blocked. Blocked is good — your firewall did its job.",
+        "No urgent action. Glance at top device/source below; act only if the device is unknown.",src_names)
+    if not total: warn("amber","No logs received yet",
+        "KirraWatch has received nothing in 24h, so it cannot protect or explain anything yet.",
+        "Point UniFi/Sophos syslog to this host port 5514, NetFlow to port 2055, then send a test event.","—")
+    order={"red":0,"amber":1,"green":2}; warnings.sort(key=lambda w:order[w["level"]])
+    if any(w["level"]=="red" for w in warnings):
+        status,headline,action_needed="red","Action needed now",True
+    elif warnings:
+        status,headline,action_needed="amber","Protected — please review",True
+    elif total:
+        status,headline,action_needed="green","All good — nothing worrying",False
+    else:
+        status,headline,action_needed="amber","Waiting for logs",True
+    what=[]
+    if total:
+        what.append(f"In last 24 hours KirraWatch received {total} log message(s) from: {src_names}.")
+        what.append(f"{blocked} were blocked (stopped by firewall — good), {allowed} allowed (normal traffic let through), "
+                    f"{total-blocked-allowed} were information only (like test events).")
+        if top_dev: what.append(f"Most events came from device {top_dev[0]['k']} ({top_dev[0]['c']} events).")
+        elif top_src: what.append(f"Most events came from address {top_src[0]['k']} ({top_src[0]['c']} events).")
+        if top_dst: what.append(f"Most contacted outside address: {top_dst[0]['k']}"+(f" ({top_dst[0]['country']})" if top_dst[0].get("country") else "")+f", {top_dst[0]['c']} time(s).")
+        if top_port:
+            pm=PORT_MEANING.get(top_port[0]["k"],"")
+            what.append(f"Most used port: {top_port[0]['k']}"+(f" ({top_port[0].get('service')})" if top_port[0].get("service") else "")+
+                        (f" — {pm}." if pm else "."))
+        if talkers: what.append(f"Biggest talker by data (NetFlow): {talkers[0]['k']} sent/received about {talkers[0]['bytes_human']} (sampled estimate).")
+    else:
+        what.append("No log messages in last 24 hours. Check syslog/NetFlow pointing and send a test event.")
+    suggestions=[]
+    if p2p: suggestions.append("Check the named device for torrent/P2P apps. Expected = ignore; unexpected = remove app + antivirus scan.")
+    if auth: suggestions.append("Turn on MFA/2FA and use a strong unique password where failed logins happened.")
+    if blocked and not warnings: suggestions.append("Keep firewall/IPS on — blocked events show it is working.")
+    if not talkers: suggestions.append("Turn on UniFi NetFlow (collector this host, port 2055) to see top talkers by data volume.")
+    suggestions.append("Review this summary daily; act on red first, amber when you have time, green needs nothing.")
+    numbers=[f"Events = log messages received ({total} in 24h). More events does not mean more danger — one app can retry many times.",
+             f"Blocked = stopped by firewall ({blocked}). Blocked is good; it did not get through.",
+             f"Allowed = let through ({allowed}). Normal browsing/apps are allowed.",
+             f"Critical severity 8-10 = serious type of event ({critical}). Serious + blocked = handled; serious + allowed = check now.",
+             "Port = door number on a device. Example port 443 is secure web, 6881 is commonly torrent/P2P."]
+    return {"status":status,"headline":headline,"action_needed":action_needed,
+      "action_text":("Yes — see warnings below, red first." if status=="red" else
+                     "Review amber warnings below — not an emergency." if status=="amber" and total else
+                     "Yes — set up log sending." if not total else "No action needed."),
+      "what_happened":what,"warnings":warnings,"suggestions":suggestions,
+      "numbers_explained":numbers,"sources":sources,"top_talkers":talkers,
+      "top":{"device":top_dev[0] if top_dev else None,"src":top_src[0] if top_src else None,
+             "dst":top_dst[0] if top_dst else None,"port":top_port[0] if top_port else None}}
+
 # ---------------------------------------------------------------- stats
-def stats(store):
+def stats(store, cfg=None):
     day_ago = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
     def one(sql, args=(day_ago,)):
         r = store.query(sql, args)
@@ -335,6 +518,7 @@ def stats(store):
         "severity": store.query("SELECT severity k,COUNT(*) c FROM events WHERE ts>=? GROUP BY severity ORDER BY severity",(day_ago,)),
         "actions": store.query("SELECT action k,COUNT(*) c FROM events WHERE ts>=? GROUP BY action",(day_ago,)),
         "open_cases": store.query("SELECT COUNT(*) c FROM cases WHERE status!='closed'")[0]["c"],
+        "summary": plain_summary(store, cfg),
     }
 
 # ---------------------------------------------------------------- demo seed
@@ -370,6 +554,10 @@ def seed_demo(store):
     for _ in range(6):
         ev=parse_line('kernel: [WAN_LOCAL-10000-D] DESCR="Block all" SRC=203.0.113.200 DST=192.168.10.10 PROTO=TCP SPT=41000 DPT=443')
         store.add(ev,ts=(now-timedelta(minutes=2)).isoformat(timespec="seconds"))
+    for src,byts in (("192.168.10.50",850_000_000),("192.168.10.51",420_000_000),("192.168.10.52",95_000_000)):
+        store.add(netflow_event({"version":10,"src_ip":src,"dst_ip":"198.51.100.20","src_port":51000,
+          "dst_port":443,"protocol_num":6,"bytes":byts,"packets":byts//1200},"192.168.10.1"),
+          ts=(now-timedelta(minutes=4)).isoformat(timespec="seconds"))
     with store.lock:
         store.db.execute("INSERT INTO cases(created,title,severity,status,assignee,notes) VALUES(?,?,?,?,?,?)",
           (now.isoformat(timespec="seconds"),"Investigate scanner 203.0.113.99","high","open","","Demo case — port scan + auth failures"))
@@ -669,6 +857,92 @@ def save_config(cfg, path):
     return True
 
 # ---------------------------------------------------------------- syslog
+
+# ---------------------------------------------------------------- NetFlow/IPFIX collector
+NF_TEMPLATES={}
+NF_FIELDS={1:"bytes",2:"packets",4:"protocol_num",7:"src_port",8:"src_ip",11:"dst_port",12:"dst_ip",
+ 16:"src_as",17:"dst_as",61:"direction",95:"app_id",96:"app_name"}
+def _nf_ip(b): return socket.inet_ntoa(b) if len(b)==4 else ""
+def parse_netflow_packet(data, addr=""):
+    """NetFlow v5, v9 and IPFIX v10. Returns list of flow dicts. Templates cached per exporter."""
+    if len(data)<4: return []
+    version,count=struct.unpack("!HH",data[:4]); flows=[]
+    if version==5 and len(data)>=24:
+        off=24
+        for _ in range(count):
+            if off+48>len(data): break
+            r=data[off:off+48]; off+=48
+            flows.append({"src_ip":_nf_ip(r[0:4]),"dst_ip":_nf_ip(r[4:8]),
+              "packets":struct.unpack("!I",r[16:20])[0],"bytes":struct.unpack("!I",r[20:24])[0],
+              "src_port":struct.unpack("!H",r[32:34])[0],"dst_port":struct.unpack("!H",r[34:36])[0],
+              "protocol_num":r[38],"version":5})
+        return flows
+    if version in (9,10) and len(data)>=16:
+        hdr=20 if version==9 else 16
+        if version==9: source_id=struct.unpack("!I",data[16:20])[0]
+        else: source_id=struct.unpack("!I",data[12:16])[0]
+        off=hdr
+        while off+4<=len(data):
+            set_id,set_len=struct.unpack("!HH",data[off:off+4])
+            if set_len<4 or off+set_len>len(data)+4: break
+            body=data[off+4:off+set_len]; off+=set_len
+            if set_id in (0,2):  # template set (v9=0, IPFIX=2)
+                pos=0
+                while pos+4<=len(body):
+                    tid,nfields=struct.unpack("!HH",body[pos:pos+4]); pos+=4; fields=[]
+                    for _ in range(nfields):
+                        if pos+4>len(body): break
+                        fid,flen=struct.unpack("!HH",body[pos:pos+4]); pos+=4
+                        if fid & 0x8000: pos+=4  # enterprise number
+                        fields.append((fid & 0x7fff,flen))
+                    NF_TEMPLATES[(addr,source_id,tid)]=fields
+            elif set_id>=256:  # data set
+                fields=NF_TEMPLATES.get((addr,source_id,set_id))
+                if not fields: continue
+                rec_len=sum(fl for _,fl in fields)
+                if not rec_len: continue
+                for start in range(0,len(body)-rec_len+1,rec_len):
+                    rec=body[start:start+rec_len]; pos=0; flow={"version":version}
+                    for fid,flen in fields:
+                        val=rec[pos:pos+flen]; pos+=flen; name=NF_FIELDS.get(fid)
+                        if not name: continue
+                        if name in ("src_ip","dst_ip"): flow[name]=_nf_ip(val)
+                        elif name=="app_name": flow[name]=val.decode("utf-8","replace").strip("\x00")
+                        else: flow[name]=int.from_bytes(val,"big") if val else 0
+                    if flow.get("src_ip") or flow.get("dst_ip"): flows.append(flow)
+    return flows
+def netflow_event(flow, addr=""):
+    proto={6:"TCP",17:"UDP",1:"ICMP"}.get(flow.get("protocol_num"),str(flow.get("protocol_num") or ""))
+    ev={"vendor":"ipfix" if flow.get("version")==10 else "netflow","source":"NetFlow/IPFIX",
+      "device":"","action":"info","src_ip":flow.get("src_ip",""),"dst_ip":flow.get("dst_ip",""),
+      "src_port":flow.get("src_port"),"dst_port":flow.get("dst_port"),"protocol":proto,"country":"",
+      "threat":"","bytes":flow.get("bytes",0),"packets":flow.get("packets",0),
+      "message":f"NetFlow v{flow.get('version')} flow {_fmt_bytes(flow.get('bytes',0))} / {flow.get('packets',0)} packets"
+                +(f" app {flow['app_name']}" if flow.get("app_name") else "")+(f" from exporter {addr}" if addr else ""),
+      "raw":f"netflow v{flow.get('version')} {flow.get('src_ip')}:{flow.get('src_port')} -> {flow.get('dst_ip')}:{flow.get('dst_port')} {proto} bytes={flow.get('bytes',0)} packets={flow.get('packets',0)}"}
+    enrich(ev); ev["category"]="flow"; ev["severity"]=1; ev["risk"]=10
+    return ev
+def netflow_udp(store, port, flush_seconds=15):
+    """Aggregate flows 15s by src/dst/port/proto so sampled NetFlow does not flood the DB."""
+    s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+    s.bind(("0.0.0.0",port)); s.settimeout(1.0)
+    agg={}; last=time.time()
+    while True:
+        try:
+            data,addr=s.recvfrom(65535)
+            for flow in parse_netflow_packet(data,addr[0]):
+                key=(flow.get("src_ip"),flow.get("dst_ip"),flow.get("src_port"),flow.get("dst_port"),
+                     flow.get("protocol_num"),flow.get("version"),addr[0])
+                if key in agg:
+                    agg[key]["bytes"]=agg[key].get("bytes",0)+flow.get("bytes",0)
+                    agg[key]["packets"]=agg[key].get("packets",0)+flow.get("packets",0)
+                else: agg[key]=dict(flow)
+        except socket.timeout: pass
+        except Exception as e: print("netflow error:",e,file=sys.stderr)
+        if time.time()-last>=flush_seconds and agg:
+            for key,flow in agg.items(): store.add(netflow_event(flow,key[-1]))
+            agg={}; last=time.time()
+
 def syslog_udp(store, port):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.bind(("0.0.0.0", port))
@@ -706,7 +980,7 @@ def _tcp_client(store, conn):
         conn.close()
 
 # ---------------------------------------------------------------- web UI
-PAGE = '<!doctype html><html><head><meta charset=utf-8><title>KirraWatch — SIEM</title>\n<link rel=icon href=/icon.webp><meta name=viewport content="width=device-width,initial-scale=1">\n<style>\n*{box-sizing:border-box}body{font-family:system-ui,sans-serif;background:#17102b;color:#f4f1ff;margin:0}\nheader{display:flex;gap:14px;align-items:center;padding:14px 20px;background:linear-gradient(90deg,#241a45,#3b2566);border-bottom:2px solid #f2c14e;position:sticky;top:0;z-index:5}\nheader img{width:46px;height:46px;border-radius:11px}h1{margin:0;color:#f2c14e;font-size:26px}.sub{color:#cbbfff;font-size:13px}\nnav{display:flex;gap:8px;flex-wrap:wrap;padding:12px 20px 0}nav button,.btn{background:#2d1f57;color:#fff;border:1px solid #57439a;border-radius:10px;padding:9px 14px;cursor:pointer}\nnav button.on{background:#f2c14e;color:#241a45;font-weight:700}main{padding:16px 20px 40px;max-width:1500px;margin:auto}\n.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}.card{background:#241a45;border:1px solid #3a2d66;border-radius:14px;padding:15px}\n.card b{font-size:30px;color:#f2c14e}.card.red b{color:#ff8a8e}.card.green b{color:#8ee6a8}\n.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:12px}\ntable{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;text-align:left;border-bottom:1px solid #3a2d66;vertical-align:top}\n.bar{display:flex;align-items:flex-end;gap:2px;height:95px}.bar div{background:#7b5cff;flex:1;min-height:3px;border-radius:3px 3px 0 0}\n.hbar{height:10px;background:#17102b;border-radius:6px;overflow:hidden}.hbar i{display:block;height:100%;background:linear-gradient(90deg,#7b5cff,#f2c14e)}\ninput,select,textarea{background:#17102b;color:#fff;border:1px solid #57439a;border-radius:8px;padding:8px;margin:3px}\n.alert{background:#4a1f2b;border-left:5px solid #e5484d;padding:11px;border-radius:9px;margin:7px 0}.alert.high{border-color:#f2c14e;background:#45351c}\nsmall,.muted{color:#b9aede}.blocked{color:#ff8a8e}.allowed{color:#8ee6a8}.pill{background:#3b2566;border-radius:20px;padding:2px 9px;font-size:12px}\n.tab{display:none}.tab.on{display:block}code{word-break:break-all;color:#ffe9a8}.donut{width:150px;height:150px;border-radius:50%;margin:auto;display:grid;place-items:center}\n.donut span{background:#241a45;width:92px;height:92px;border-radius:50%;display:grid;place-items:center;text-align:center;font-weight:700}\n@media(max-width:700px){main{padding:12px}h1{font-size:21px}}\n</style></head><body>\n<header><img src=/icon.webp><div><h1>KirraWatch</h1><div class=sub>Lightweight SIEM / SOC for home lab &amp; small business · UniFi · Sophos · pfSense · Suricata · Zeek · <span id=mode>LAN only</span></div></div>\n<div style="margin-left:auto"><span class=pill id=clock></span> <a href=/logout style="color:#f2c14e">Logout</a></div></header>\n<nav id=nav></nav><main>\n<section class="tab on" id=t-overview><div id=alerts></div><div class=cards id=cards></div>\n<div class=grid>\n<div class=card><h3>Events per hour (24h)</h3><div class=bar id=timeline></div><small>Hover a bar for count</small></div>\n<div class=card><h3>Action mix</h3><div class=donut id=donut><span id=donutTxt></span></div><div id=actions></div></div>\n<div class=card><h3>MITRE ATT&amp;CK</h3><div id=mitre></div></div>\n<div class=card><h3>Categories</h3><div id=categories></div></div>\n<div class=card><h3>Top source IPs</h3><div id=top_src></div></div>\n<div class=card><h3>Top destinations</h3><div id=top_dst></div></div>\n<div class=card><h3>Top ports / services</h3><div id=top_ports></div></div>\n<div class=card><h3>Top countries</h3><div id=top_countries></div></div>\n<div class=card><h3>Protocols &amp; vendors</h3><div id=proto></div></div>\n<div class=card><h3>Severity (1–10)</h3><div id=severity></div></div>\n</div></section>\n\n<section class=tab id=t-events><div class=card><h3>Event search / threat hunting</h3>\n<input id=q placeholder="text / IP / threat" size=28>\n<select id=action><option value="">all actions</option><option>blocked</option><option>allowed</option><option>info</option></select>\n<select id=vendor><option value="">all vendors</option><option>udm</option><option>sophos</option><option>pfsense/opnsense</option><option>suricata</option><option>zeek</option><option>generic</option></select>\n<select id=minsev><option value=0>any severity</option><option value=5>severity ≥5</option><option value=8>severity ≥8 critical</option></select>\n<input id=country placeholder="country" size=9><input id=port placeholder="port" size=7>\n<button class=btn onclick=loadEvents()>Search</button>\n<a class=btn href="/api/export.csv">Export CSV</a> <a class=btn href="/api/events?limit=1000">Export JSON</a>\n<div style="overflow:auto"><table id=events></table></div></div></section>\n\n<section class=tab id=t-cases><div class=card><h3>Cases / incidents (TheHive-style, built in)</h3>\n<input id=caseTitle placeholder="Case title" size=42>\n<select id=caseSev><option>low</option><option selected>medium</option><option>high</option><option>critical</option></select>\n<input id=caseAssignee placeholder="assignee"><button class=btn onclick=addCase()>Create case</button>\n<table id=cases></table></div></section>\n\n<section class=tab id=t-intel><div class=grid>\n<div class=card><h3>Threat intelligence</h3><p class=muted>Manual / MISP-style indicator list. Matching source or destination raises critical alert + MITRE C2.</p>\n<textarea id=intelIps rows=8 style="width:96%" placeholder="One IP or CIDR per line"></textarea><br>\n<button class=btn onclick=saveIntel()>Save indicators</button> <span id=intelMsg></span></div>\n<div class=card><h3>Detection rules</h3><div id=rules></div><small>Thresholds in Settings. Rules: block spike, port scan, auth brute force, threat-intel hit, possible beaconing, high-risk ports.</small></div>\n</div></section>\n\n<section class=tab id=t-integrations><div class=card><h3>Wazuh SIEM/XDR (optional advanced)</h3>\n<p><small id=wazuh_warn></small></p><p>Status: <b id=wazuh_state>loading…</b> · <span id=wazuh_health></span></p>\n<label>Manager address <input id=w_manager placeholder="192.0.2.50"></label>\n<label><input type=checkbox id=w_forward> Forward events (syslog/CEF)</label>\n<label>Forward to <input id=w_fhost size=14> : <input id=w_fport size=5></label>\n<p><button class=btn onclick=wazuhInstall()>Install Wazuh one-click</button>\n<button class=btn onclick=wazuhSave()>Save</button><button class=btn onclick=wazuhTest()>Test send</button>\n<a id=wazuh_link href=# target=_blank rel=noopener><button class=btn type=button>Open Wazuh dashboard</button></a></p>\n<p><small id=wazuh_msg></small></p>\n<details><summary>Agent install commands</summary><p>Debian:<br><code id=w_agent_deb></code></p><p>Windows:<br><code id=w_agent_win></code></p></details></div>\n<div class=grid id=integrations></div></section>\n\n<section class=tab id=t-settings><div class=grid>\n<div class=card><h3>Configuration GUI</h3>\n<label>Retention days <input id=cfgRetention type=number></label><br>\n<label>Webhook URL <input id=cfgWebhook size=38 placeholder="https://…"></label><br>\n<label>Block spike /min <input id=cfgBlock type=number></label><br>\n<label>Scan distinct ports/hr <input id=cfgScan type=number></label><br>\n<label>Auth failures/hr <input id=cfgAuth type=number></label><br>\n<label>Beacon repeats/hr <input id=cfgBeacon type=number></label><br>\n<button class=btn onclick=saveCfg()>Save settings</button> <span id=cfgMsg></span>\n<p class=muted>Syslog UDP/TCP 5514 · Web 8767 · Native systemd or Docker · KirraNAS app-store ready. Login: set auth password hash in config.json (see README); empty = LAN no-login demo/dev only, never port-forward.</p></div>\n<div class=card><h3>Point devices here</h3><p><b>UniFi UDM:</b> Settings → System → Advanced → Remote Logging, server = this host, port 5514.</p>\n<p><b>Sophos:</b> Log settings → Syslog server, UDP 5514, Firewall/IPS/Auth.</p>\n<p><b>pfSense/OPNsense:</b> remote syslog filterlog to 5514.</p>\n<p><b>Suricata/Zeek:</b> forward EVE JSON / conn JSON lines by syslog or file tail to 5514 TCP.</p></div>\n</div></section>\n</main><script>\nconst esc=s=>String(s??\'\').replace(/[&<>"]/g,c=>({\'&\':\'&amp;\',\'<\':\'&lt;\',\'>\':\'&gt;\',\'"\':\'&quot;\'}[c]));\nconst tabs=[[\'overview\',\'Overview\'],[\'events\',\'Events / Hunt\'],[\'cases\',\'Cases\'],[\'intel\',\'Threat Intel & Rules\'],[\'integrations\',\'Integrations\'],[\'settings\',\'Settings\']];\nnav.innerHTML=tabs.map(t=>`<button data-t=${t[0]} onclick="show(\'${t[0]}\')">${t[1]}</button>`).join(\'\');\nfunction show(id){document.querySelectorAll(\'.tab\').forEach(x=>x.classList.toggle(\'on\',x.id==\'t-\'+id));\n document.querySelectorAll(\'#nav button\').forEach(b=>b.classList.toggle(\'on\',b.dataset.t==id));\n if(id==\'cases\')loadCases(); if(id==\'integrations\'){wazuhLoad();loadIntegrations()} if(id==\'settings\'||id==\'intel\')loadCfg();}\nshow(\'overview\');setInterval(()=>clock.textContent=new Date().toLocaleTimeString(),1000);\nfunction bars(id,data){const m=Math.max(1,...data.map(r=>r.c));\n document.getElementById(id).innerHTML=data.map(r=>`<div style="margin:7px 0"><div style="display:flex;justify-content:space-between"><span>${esc(r.k)}</span><b>${r.c}</b></div><div class=hbar><i style="width:${r.c/m*100}%"></i></div></div>`).join(\'\')||\'<span class=muted>no data yet — point syslog here or run --demo</span>\'}\nasync function load(){const s=await(await fetch(\'/api/stats\')).json();\n cards.innerHTML=[[\'Events 24h\',s.events_24h,\'\'],[\'Blocked\',s.blocked_24h,\'red\'],[\'Allowed\',s.allowed_24h,\'green\'],[\'Threats\',s.threats_24h,\'red\'],[\'Critical ≥8\',s.critical_24h,\'red\'],[\'Auth failures\',s.auth_fail_24h,\'\'],[\'Intel hits\',s.intel_24h,\'red\'],[\'Unique sources\',s.unique_src,\'\'],[\'Open cases\',s.open_cases,\'\']]\n .map(x=>`<div class="card ${x[2]}">${x[0]}<br><b>${x[1]}</b></div>`).join(\'\');\n bars(\'top_src\',s.top_src);bars(\'top_dst\',s.top_dst);bars(\'top_ports\',s.top_dst_ports);bars(\'top_countries\',s.top_countries);\n bars(\'mitre\',s.mitre);bars(\'categories\',s.categories);bars(\'severity\',s.severity);\n bars(\'proto\',[...s.protocols,...s.vendors]);bars(\'actions\',s.actions);\n const tot=Math.max(1,s.events_24h),bp=s.blocked_24h/tot*100,ap=s.allowed_24h/tot*100;\n donut.style.background=`conic-gradient(#e5484d 0 ${bp}%,#3ddc84 ${bp}% ${bp+ap}%,#7b5cff ${bp+ap}% 100%)`;\n donutTxt.innerHTML=`${Math.round(bp)}%<br><small>blocked</small>`;\n const max=Math.max(1,...s.timeline.map(t=>t.c));\n timeline.innerHTML=s.timeline.map(t=>`<div title="${t.h}:00 ${t.c} events, ${t.b||0} blocked" style="height:${Math.max(3,t.c/max*100)}%"></div>`).join(\'\');\n alerts.innerHTML=(s.alerts||[]).map(a=>`<div class="alert ${esc(a.severity)}"><b>${esc(a.rule)}</b> <span class=pill>${esc(a.severity)}</span> ${esc(a.detail)}<br><small>${esc(a.mitre||\'\')}</small></div>`).join(\'\');\n rules.innerHTML=(s.alerts||[]).length?alerts.innerHTML:\'<span class=muted>No active alerts</span>\';loadEvents();}\nasync function loadEvents(){const p=new URLSearchParams({q:q.value,action:action.value,vendor:vendor.value,min_severity:minsev.value,country:country.value,port:port.value,limit:200});\n const ev=await(await fetch(\'/api/events?\'+p)).json();\n events.innerHTML=\'<tr><th>Time</th><th>Sev</th><th>Vendor</th><th>Action</th><th>Source</th><th>Dest</th><th>Port/Service</th><th>Category / MITRE</th><th>Message</th></tr>\'+\n ev.map(e=>`<tr><td>${esc(e.ts)}</td><td><b>${esc(e.severity)}</b></td><td>${esc(e.vendor)}</td><td class=${esc(e.action)}>${esc(e.action)}</td><td>${esc(e.src_ip)}<br><small>${esc(e.src_scope)} ${esc(e.country)}</small></td><td>${esc(e.dst_ip)}</td><td>${esc(e.dst_port??\'\')} ${esc(e.service)}</td><td>${esc(e.category)}<br><small>${esc(e.mitre)}</small></td><td>${esc(e.message)}</td></tr>`).join(\'\');}\nasync function post(path,body){const r=await fetch(path,{method:\'POST\',headers:{\'Content-Type\':\'application/json\',\'X-KirraWatch\':\'1\'},body:JSON.stringify(body||{})});return r.json()}\nasync function loadCases(){const cs=await(await fetch(\'/api/cases\')).json();\n cases.innerHTML=\'<tr><th>#</th><th>Title</th><th>Severity</th><th>Status</th><th>Assignee</th><th>Created</th><th></th></tr>\'+\n cs.map(c=>`<tr><td>${c.id}</td><td>${esc(c.title)}<br><small>${esc(c.notes)}</small></td><td>${esc(c.severity)}</td><td>${esc(c.status)}</td><td>${esc(c.assignee)}</td><td>${esc(c.created)}</td>\n <td><button class=btn onclick="caseStatus(${c.id},\'investigating\')">Investigate</button> <button class=btn onclick="caseStatus(${c.id},\'closed\')">Close</button></td></tr>`).join(\'\');}\nasync function addCase(){await post(\'/api/cases\',{title:caseTitle.value,severity:caseSev.value,assignee:caseAssignee.value});caseTitle.value=\'\';loadCases();load()}\nasync function caseStatus(id,status){await post(\'/api/cases/status\',{id,status});loadCases();load()}\nasync function loadCfg(){const c=await(await fetch(\'/api/config\')).json();\n cfgRetention.value=c.retention_days;cfgWebhook.value=c.webhook_url||\'\';cfgBlock.value=c.alerts.block_rate_per_min;\n cfgScan.value=c.alerts.scan_distinct_ports;cfgAuth.value=c.alerts.auth_failures;cfgBeacon.value=c.alerts.beacon_events;\n intelIps.value=[...(c.threat_intel.ips||[]),...(c.threat_intel.cidrs||[])].join(\'\\n\');\n mode.textContent=c.auth_enabled?\'login enabled · LAN only\':\'LAN only · no login (set password hash)\';}\nasync function saveCfg(){const d=await post(\'/api/config\',{retention_days:+cfgRetention.value,webhook_url:cfgWebhook.value,\n alerts:{block_rate_per_min:+cfgBlock.value,scan_distinct_ports:+cfgScan.value,auth_failures:+cfgAuth.value,beacon_events:+cfgBeacon.value}});\n cfgMsg.textContent=d.message||d.error||\'\';load()}\nasync function saveIntel(){const lines=intelIps.value.split(/\\s+/).filter(Boolean);\n const d=await post(\'/api/config\',{threat_intel:{ips:lines.filter(x=>!x.includes(\'/\')),cidrs:lines.filter(x=>x.includes(\'/\'))}});\n intelMsg.textContent=d.message||d.error||\'\'}\nasync function loadIntegrations(){const c=await(await fetch(\'/api/config\')).json();\n const info={graylog:\'Log search/pipelines (Graylog Open)\',elastic:\'Elastic Security search/detections\',security_onion:\'NSM bundle Suricata+Zeek+Elastic\',velociraptor:\'Endpoint DFIR hunts (VQL)\',thehive:\'Case management (built-in cases also included)\',misp:\'Threat intel indicators/feeds\',suricata:\'IDS EVE JSON parser built in\',zeek:\'Conn JSON parser built in\',splunk:\'HEC/syslog forward target (roadmap)\'};\n integrations.innerHTML=Object.entries(info).map(([k,v])=>`<div class=card><h3>${k}</h3><p class=muted>${v}</p>\n <label><input type=checkbox id=int_${k} ${c.integrations?.[k]?.enabled?\'checked\':\'\'}> enabled</label>\n <input id=inturl_${k} placeholder="https://host" value="${esc(c.integrations?.[k]?.url||\'\')}" size=24>\n <button class=btn onclick="saveInt(\'${k}\')">Save</button>\n ${c.integrations?.[k]?.url?`<a href="${esc(c.integrations[k].url)}" target=_blank rel=noopener style="color:#f2c14e">Open</a>`:\'\'}</div>`).join(\'\');}\nasync function saveInt(k){const c=await(await fetch(\'/api/config\')).json();c.integrations=c.integrations||{};\n c.integrations[k]={enabled:document.getElementById(\'int_\'+k).checked,url:document.getElementById(\'inturl_\'+k).value};\n await post(\'/api/config\',{integrations:c.integrations});loadIntegrations()}\nasync function wazuhLoad(){const w=await(await fetch(\'/api/wazuh\')).json();\n wazuh_state.textContent=w.state+(w.installed?\' · installed\':\'\');wazuh_warn.textContent=w.resource_warning+\' \'+w.password_warning;\n wazuh_health.textContent=w.health?(\'dashboard \'+(w.health.reachable?\'reachable\':\'not reachable\')):\'\';\n w_manager.value=w.manager_host||\'\';w_forward.checked=!!w.forward_enabled;w_fhost.value=w.forward_host||\'127.0.0.1\';w_fport.value=w.forward_port||514;\n wazuh_link.href=w.dashboard_url;w_agent_deb.textContent=w.agent_debian;w_agent_win.textContent=w.agent_windows;}\nasync function wazuhPost(path,body){const d=await post(path,body);wazuh_msg.textContent=d.message||d.error||JSON.stringify(d);wazuhLoad();return d}\nfunction wazuhInstall(){if(confirm(\'Install Wazuh? Needs 4GB+ RAM.\'))wazuhPost(\'/api/wazuh/install\',{manager_host:w_manager.value})}\nfunction wazuhSave(){wazuhPost(\'/api/wazuh/settings\',{manager_host:w_manager.value,forward_enabled:w_forward.checked,forward_host:w_fhost.value,forward_port:parseInt(w_fport.value)||514})}\nfunction wazuhTest(){wazuhPost(\'/api/wazuh/test\',{})}\nload();loadCfg();setInterval(load,30000);\n</script></body></html>\n'
+PAGE = '<!doctype html><html><head><meta charset=utf-8><title>KirraWatch — SIEM</title>\n<link rel=icon href=/icon.webp><meta name=viewport content="width=device-width,initial-scale=1">\n<style>\n*{box-sizing:border-box}body{font-family:system-ui,sans-serif;background:#17102b;color:#f4f1ff;margin:0}\nheader{display:flex;gap:14px;align-items:center;padding:14px 20px;background:linear-gradient(90deg,#241a45,#3b2566);border-bottom:2px solid #f2c14e;position:sticky;top:0;z-index:5}\nheader img{width:46px;height:46px;border-radius:11px}h1{margin:0;color:#f2c14e;font-size:26px}.sub{color:#cbbfff;font-size:13px}\nnav{display:flex;gap:8px;flex-wrap:wrap;padding:12px 20px 0}nav button,.btn{background:#2d1f57;color:#fff;border:1px solid #57439a;border-radius:10px;padding:9px 14px;cursor:pointer}\nnav button.on{background:#f2c14e;color:#241a45;font-weight:700}main{padding:16px 20px 40px;max-width:1500px;margin:auto}\n.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}.card{background:#241a45;border:1px solid #3a2d66;border-radius:14px;padding:15px}\n.card b{font-size:30px;color:#f2c14e}.card.red b{color:#ff8a8e}.card.green b{color:#8ee6a8}\n.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:12px}\ntable{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;text-align:left;border-bottom:1px solid #3a2d66;vertical-align:top}\n.bar{display:flex;align-items:flex-end;gap:2px;height:95px}.bar div{background:#7b5cff;flex:1;min-height:3px;border-radius:3px 3px 0 0}\n.hbar{height:10px;background:#17102b;border-radius:6px;overflow:hidden}.hbar i{display:block;height:100%;background:linear-gradient(90deg,#7b5cff,#f2c14e)}\ninput,select,textarea{background:#17102b;color:#fff;border:1px solid #57439a;border-radius:8px;padding:8px;margin:3px}\n.alert{background:#4a1f2b;border-left:5px solid #e5484d;padding:11px;border-radius:9px;margin:7px 0}.alert.high{border-color:#f2c14e;background:#45351c}\nsmall,.muted{color:#b9aede}.blocked{color:#ff8a8e}.allowed{color:#8ee6a8}.pill{background:#3b2566;border-radius:20px;padding:2px 9px;font-size:12px}\n.tab{display:none}.tab.on{display:block}code{word-break:break-all;color:#ffe9a8}.summary{border:2px solid #57439a;border-radius:16px;padding:16px;margin-bottom:12px;background:linear-gradient(135deg,#241a45,#2d1f57)}\n.light{display:inline-block;width:22px;height:22px;border-radius:50%;vertical-align:middle;margin-right:8px}\n.light.green{background:#3ddc84}.light.amber{background:#f2c14e}.light.red{background:#e5484d}\ndetails.finding{background:#1d1438;border:1px solid #3a2d66;border-radius:10px;padding:10px 12px;margin:7px 0}\ndetails.finding summary{cursor:pointer;font-weight:600}details.finding summary::marker{color:#f2c14e}\n.badge{background:#57439a;border-radius:20px;padding:2px 10px;font-size:12px;margin-left:6px}\n.badge.red{background:#e5484d}.badge.amber{background:#b8860b}.badge.green{background:#1e7a46}\n.srcgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:10px 0}\n.srccard{background:#1d1438;border:1px solid #3a2d66;border-radius:12px;padding:12px}\n.donut{width:150px;height:150px;border-radius:50%;margin:auto;display:grid;place-items:center}\n.donut span{background:#241a45;width:92px;height:92px;border-radius:50%;display:grid;place-items:center;text-align:center;font-weight:700}\n@media(max-width:700px){main{padding:12px}h1{font-size:21px}}\n</style></head><body>\n<header><img src=/icon.webp><div><h1>KirraWatch</h1><div class=sub>Lightweight SIEM / SOC for home lab &amp; small business · UniFi · Sophos · pfSense · Suricata · Zeek · <span id=mode>LAN only</span></div></div>\n<div style="margin-left:auto"><span class=pill id=clock></span> <a href=/logout style="color:#f2c14e">Logout</a></div></header>\n<nav id=nav></nav><main>\n<section class="tab on" id=t-overview><div class=summary id=summary>Loading plain-English summary…</div><h3>Where data came from (sources, last 24h)</h3><div class=srcgrid id=sources></div><div id=alerts></div><div class=cards id=cards></div>\n<div class=grid>\n<div class=card><h3>Events per hour (24h)</h3><div class=bar id=timeline></div><small>Hover a bar for count</small></div>\n<div class=card><h3>Action mix</h3><div class=donut id=donut><span id=donutTxt></span></div><div id=actions></div></div>\n<div class=card><h3>MITRE ATT&amp;CK</h3><div id=mitre></div></div>\n<div class=card><h3>Categories</h3><div id=categories></div></div>\n<div class=card><h3>Top source IPs</h3><div id=top_src></div></div>\n<div class=card><h3>Top destinations</h3><div id=top_dst></div></div>\n<div class=card><h3>Top ports / services</h3><div id=top_ports></div></div>\n<div class=card><h3>Top countries</h3><div id=top_countries></div></div>\n<div class=card><h3>Protocols &amp; vendors</h3><div id=proto></div></div>\n<div class=card><h3>Severity (1–10)</h3><div id=severity></div><small>1 = harmless info, 10 = most serious. Serious + blocked = handled.</small></div><div class=card><h3>Top talkers by data (NetFlow)</h3><div id=talkers></div><small>Sampled estimate from NetFlow/IPFIX port 2055.</small></div>\n</div></section>\n\n<section class=tab id=t-events><div class=card><h3>Event search / threat hunting</h3>\n<input id=q placeholder="text / IP / threat" size=28>\n<select id=action><option value="">all actions</option><option>blocked</option><option>allowed</option><option>info</option></select>\n<select id=vendor><option value="">all sources</option><option value=unifi>UniFi UDM</option><option>udm</option><option value=netflow>NetFlow</option><option value=ipfix>IPFIX</option><option value=wazuh>Wazuh</option><option>sophos</option><option>pfsense/opnsense</option><option>suricata</option><option>zeek</option><option>generic</option></select>\n<select id=minsev><option value=0>any severity</option><option value=5>severity ≥5</option><option value=8>severity ≥8 critical</option></select>\n<input id=country placeholder="country" size=9><input id=port placeholder="port" size=7>\n<button class=btn onclick=loadEvents()>Search</button>\n<a class=btn href="/api/export.csv">Export CSV</a> <a class=btn href="/api/events?limit=1000">Export JSON</a>\n<div style="overflow:auto"><table id=events></table></div></div></section>\n\n<section class=tab id=t-cases><div class=card><h3>Cases / incidents (TheHive-style, built in)</h3>\n<input id=caseTitle placeholder="Case title" size=42>\n<select id=caseSev><option>low</option><option selected>medium</option><option>high</option><option>critical</option></select>\n<input id=caseAssignee placeholder="assignee"><button class=btn onclick=addCase()>Create case</button>\n<table id=cases></table></div></section>\n\n<section class=tab id=t-intel><div class=grid>\n<div class=card><h3>Threat intelligence</h3><p class=muted>Manual / MISP-style indicator list. Matching source or destination raises critical alert + MITRE C2.</p>\n<textarea id=intelIps rows=8 style="width:96%" placeholder="One IP or CIDR per line"></textarea><br>\n<button class=btn onclick=saveIntel()>Save indicators</button> <span id=intelMsg></span></div>\n<div class=card><h3>Detection rules</h3><div id=rules></div><small>Thresholds in Settings. Rules: block spike, port scan, auth brute force, threat-intel hit, possible beaconing, high-risk ports.</small></div>\n</div></section>\n\n<section class=tab id=t-integrations><div class=card><h3>Wazuh SIEM/XDR (optional advanced)</h3>\n<p><small id=wazuh_warn></small></p><p>Status: <b id=wazuh_state>loading…</b> · <span id=wazuh_health></span></p>\n<label>Manager address <input id=w_manager placeholder="192.0.2.50"></label>\n<label><input type=checkbox id=w_forward> Forward events (syslog/CEF)</label>\n<label>Forward to <input id=w_fhost size=14> : <input id=w_fport size=5></label>\n<p><button class=btn onclick=wazuhInstall()>Install Wazuh one-click</button>\n<button class=btn onclick=wazuhSave()>Save</button><button class=btn onclick=wazuhTest()>Test send</button>\n<a id=wazuh_link href=# target=_blank rel=noopener><button class=btn type=button>Open Wazuh dashboard</button></a></p>\n<p><small id=wazuh_msg></small></p>\n<details><summary>Agent install commands</summary><p>Debian:<br><code id=w_agent_deb></code></p><p>Windows:<br><code id=w_agent_win></code></p></details></div>\n<div class=grid id=integrations></div></section>\n\n<section class=tab id=t-settings><div class=grid>\n<div class=card><h3>Configuration GUI</h3>\n<label>Retention days <input id=cfgRetention type=number></label><br>\n<label>Webhook URL <input id=cfgWebhook size=38 placeholder="https://…"></label><br>\n<label>Block spike /min <input id=cfgBlock type=number></label><br>\n<label>Scan distinct ports/hr <input id=cfgScan type=number></label><br>\n<label>Auth failures/hr <input id=cfgAuth type=number></label><br>\n<label>Beacon repeats/hr <input id=cfgBeacon type=number></label><br>\n<button class=btn onclick=saveCfg()>Save settings</button> <span id=cfgMsg></span>\n<p class=muted>Syslog UDP/TCP 5514 · NetFlow/IPFIX UDP 2055 · Web 8767 · Native systemd or Docker · KirraNAS app-store ready. Login: set auth password hash in config.json (see README); empty = LAN no-login demo/dev only, never port-forward.</p></div>\n<div class=card><h3>Point devices here</h3><p><b>UniFi UDM:</b> Settings → System → Advanced → Remote Logging, server = this host, port 5514.</p>\n<p><b>Sophos:</b> Log settings → Syslog server, UDP 5514, Firewall/IPS/Auth.</p>\n<p><b>pfSense/OPNsense:</b> remote syslog filterlog to 5514.</p>\n<p><b>UniFi NetFlow:</b> Settings → CyberSecure → Traffic Logging → NetFlow on, collector = this host, port 2055, version 10 (or 9/5).</p><p><b>Suricata/Zeek:</b> forward EVE JSON / conn JSON lines by syslog or file tail to 5514 TCP.</p></div>\n</div></section>\n</main><script>\nconst esc=s=>String(s??\'\').replace(/[&<>"]/g,c=>({\'&\':\'&amp;\',\'<\':\'&lt;\',\'>\':\'&gt;\',\'"\':\'&quot;\'}[c]));\nconst tabs=[[\'overview\',\'Overview\'],[\'events\',\'Events / Hunt\'],[\'cases\',\'Cases\'],[\'intel\',\'Threat Intel & Rules\'],[\'integrations\',\'Integrations\'],[\'settings\',\'Settings\']];\nnav.innerHTML=tabs.map(t=>`<button data-t=${t[0]} onclick="show(\'${t[0]}\')">${t[1]}</button>`).join(\'\');\nfunction show(id){document.querySelectorAll(\'.tab\').forEach(x=>x.classList.toggle(\'on\',x.id==\'t-\'+id));\n document.querySelectorAll(\'#nav button\').forEach(b=>b.classList.toggle(\'on\',b.dataset.t==id));\n if(id==\'cases\')loadCases(); if(id==\'integrations\'){wazuhLoad();loadIntegrations()} if(id==\'settings\'||id==\'intel\')loadCfg();}\nshow(\'overview\');setInterval(()=>clock.textContent=new Date().toLocaleTimeString(),1000);\nfunction bars(id,data){const m=Math.max(1,...data.map(r=>r.c));\n document.getElementById(id).innerHTML=data.map(r=>`<div style="margin:7px 0"><div style="display:flex;justify-content:space-between"><span>${esc(r.k)}</span><b>${r.c}</b></div><div class=hbar><i style="width:${r.c/m*100}%"></i></div></div>`).join(\'\')||\'<span class=muted>no data yet — point syslog here or run --demo</span>\'}\nasync function load(){const s=await(await fetch(\'/api/stats\')).json();\n const sm=s.summary||{};\n summary.innerHTML=`<h2 style="margin:4px 0"><span class="light ${esc(sm.status)}"></span>${esc(sm.headline)}</h2><p><b>Action needed?</b> <span class="badge ${esc(sm.status)}">${sm.action_needed?"YES":"NO"}</span> ${esc(sm.action_text)}</p><h3>What happened (plain English)</h3><ul>${(sm.what_happened||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul><h3>Warnings — click arrow to expand explanation</h3>${(sm.warnings||[]).length?(sm.warnings||[]).map(w=>`<details class=finding><summary><span class="badge ${esc(w.level)}">${esc(w.level.toUpperCase())}</span> ${esc(w.title)} <span class=badge>${esc(w.source||"")}</span></summary><p>${esc(w.detail)}</p><p><b>Suggested action:</b> ${esc(w.action)}</p></details>`).join(""):"<p class=muted>No warnings. Green means nothing needs your action.</p>"}<details class=finding><summary>Suggested next steps</summary><ul>${(sm.suggestions||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details><details class=finding><summary>What the numbers mean</summary><ul>${(sm.numbers_explained||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details>`;\n sources.innerHTML=(sm.sources||[]).map(x=>`<div class=srccard><span class=badge>${esc(x.label)}</span><p><b>${x.c}</b> events · ${x.blocked} blocked${x.bytes?` · ${esc(x.bytes_human)} data`:""}</p><small>Last received: ${esc(x.last_received)}${x.devices&&x.devices.length?`<br>Devices: ${esc(x.devices.join(", "))}`:""}</small></div>`).join("")||"<div class=srccard>No sources yet — point UniFi syslog 5514 / NetFlow 2055 here.</div>";\n talkers.innerHTML=(sm.top_talkers||[]).map(t=>`<div style="margin:7px 0"><b>${esc(t.k)}</b> — ${esc(t.bytes_human)} <small>(${t.flows} flows, ${t.packets} packets)</small></div>`).join("")||"<span class=muted>No NetFlow yet — enable UniFi NetFlow to this host port 2055.</span>";\n cards.innerHTML=[[\'Events 24h\',s.events_24h,\'\'],[\'Blocked\',s.blocked_24h,\'red\'],[\'Allowed\',s.allowed_24h,\'green\'],[\'Threats\',s.threats_24h,\'red\'],[\'Critical ≥8\',s.critical_24h,\'red\'],[\'Auth failures\',s.auth_fail_24h,\'\'],[\'Intel hits\',s.intel_24h,\'red\'],[\'Unique sources\',s.unique_src,\'\'],[\'Open cases\',s.open_cases,\'\']]\n .map(x=>`<div class="card ${x[2]}">${x[0]}<br><b>${x[1]}</b></div>`).join(\'\');\n bars(\'top_src\',s.top_src);bars(\'top_dst\',s.top_dst);bars(\'top_ports\',s.top_dst_ports);bars(\'top_countries\',s.top_countries);\n bars(\'mitre\',s.mitre);bars(\'categories\',s.categories);bars(\'severity\',s.severity);\n bars(\'proto\',[...s.protocols,...s.vendors]);bars(\'actions\',s.actions);\n const tot=Math.max(1,s.events_24h),bp=s.blocked_24h/tot*100,ap=s.allowed_24h/tot*100;\n donut.style.background=`conic-gradient(#e5484d 0 ${bp}%,#3ddc84 ${bp}% ${bp+ap}%,#7b5cff ${bp+ap}% 100%)`;\n donutTxt.innerHTML=`${Math.round(bp)}%<br><small>blocked</small>`;\n const max=Math.max(1,...s.timeline.map(t=>t.c));\n timeline.innerHTML=s.timeline.map(t=>`<div title="${t.h}:00 ${t.c} events, ${t.b||0} blocked" style="height:${Math.max(3,t.c/max*100)}%"></div>`).join(\'\');\n alerts.innerHTML=(s.alerts||[]).map(a=>`<div class="alert ${esc(a.severity)}"><b>${esc(a.rule)}</b> <span class=pill>${esc(a.severity)}</span> ${esc(a.detail)}<br><small>${esc(a.mitre||\'\')}</small></div>`).join(\'\');\n rules.innerHTML=(s.alerts||[]).length?alerts.innerHTML:\'<span class=muted>No active alerts</span>\';loadEvents();}\nasync function loadEvents(){const p=new URLSearchParams({q:q.value,action:action.value,vendor:vendor.value,min_severity:minsev.value,country:country.value,port:port.value,limit:200});\n const ev=await(await fetch(\'/api/events?\'+p)).json();\n events.innerHTML=\'<tr><th>Time</th><th>Sev</th><th>Source</th><th>Action</th><th>Source</th><th>Dest</th><th>Port/Service</th><th>Category / MITRE</th><th>Message</th></tr>\'+\n ev.map(e=>`<tr><td>${esc(e.ts)}</td><td><b>${esc(e.severity)}</b></td><td><span class=badge>${esc(e.source||e.vendor)}</span>${e.device?`<br><small>${esc(e.device)}</small>`:''}</td><td class=${esc(e.action)}>${esc(e.action)}</td><td>${esc(e.src_ip)}<br><small>${esc(e.src_scope)} ${esc(e.country)}</small></td><td>${esc(e.dst_ip)}</td><td>${esc(e.dst_port??\'\')} ${esc(e.service)}</td><td>${esc(e.category)}<br><small>${esc(e.mitre)}</small></td><td>${esc(e.message)}</td></tr>`).join(\'\');}\nasync function post(path,body){const r=await fetch(path,{method:\'POST\',headers:{\'Content-Type\':\'application/json\',\'X-KirraWatch\':\'1\'},body:JSON.stringify(body||{})});return r.json()}\nasync function loadCases(){const cs=await(await fetch(\'/api/cases\')).json();\n cases.innerHTML=\'<tr><th>#</th><th>Title</th><th>Severity</th><th>Status</th><th>Assignee</th><th>Created</th><th></th></tr>\'+\n cs.map(c=>`<tr><td>${c.id}</td><td>${esc(c.title)}<br><small>${esc(c.notes)}</small></td><td>${esc(c.severity)}</td><td>${esc(c.status)}</td><td>${esc(c.assignee)}</td><td>${esc(c.created)}</td>\n <td><button class=btn onclick="caseStatus(${c.id},\'investigating\')">Investigate</button> <button class=btn onclick="caseStatus(${c.id},\'closed\')">Close</button></td></tr>`).join(\'\');}\nasync function addCase(){await post(\'/api/cases\',{title:caseTitle.value,severity:caseSev.value,assignee:caseAssignee.value});caseTitle.value=\'\';loadCases();load()}\nasync function caseStatus(id,status){await post(\'/api/cases/status\',{id,status});loadCases();load()}\nasync function loadCfg(){const c=await(await fetch(\'/api/config\')).json();\n cfgRetention.value=c.retention_days;cfgWebhook.value=c.webhook_url||\'\';cfgBlock.value=c.alerts.block_rate_per_min;\n cfgScan.value=c.alerts.scan_distinct_ports;cfgAuth.value=c.alerts.auth_failures;cfgBeacon.value=c.alerts.beacon_events;\n intelIps.value=[...(c.threat_intel.ips||[]),...(c.threat_intel.cidrs||[])].join(\'\\n\');\n mode.textContent=c.auth_enabled?\'login enabled · LAN only\':\'LAN only · no login (set password hash)\';}\nasync function saveCfg(){const d=await post(\'/api/config\',{retention_days:+cfgRetention.value,webhook_url:cfgWebhook.value,\n alerts:{block_rate_per_min:+cfgBlock.value,scan_distinct_ports:+cfgScan.value,auth_failures:+cfgAuth.value,beacon_events:+cfgBeacon.value}});\n cfgMsg.textContent=d.message||d.error||\'\';load()}\nasync function saveIntel(){const lines=intelIps.value.split(/\\s+/).filter(Boolean);\n const d=await post(\'/api/config\',{threat_intel:{ips:lines.filter(x=>!x.includes(\'/\')),cidrs:lines.filter(x=>x.includes(\'/\'))}});\n intelMsg.textContent=d.message||d.error||\'\'}\nasync function loadIntegrations(){const c=await(await fetch(\'/api/config\')).json();\n const info={graylog:\'Log search/pipelines (Graylog Open)\',elastic:\'Elastic Security search/detections\',security_onion:\'NSM bundle Suricata+Zeek+Elastic\',velociraptor:\'Endpoint DFIR hunts (VQL)\',thehive:\'Case management (built-in cases also included)\',misp:\'Threat intel indicators/feeds\',suricata:\'IDS EVE JSON parser built in\',zeek:\'Conn JSON parser built in\',splunk:\'HEC/syslog forward target (roadmap)\'};\n integrations.innerHTML=Object.entries(info).map(([k,v])=>`<div class=card><h3>${k}</h3><p class=muted>${v}</p>\n <label><input type=checkbox id=int_${k} ${c.integrations?.[k]?.enabled?\'checked\':\'\'}> enabled</label>\n <input id=inturl_${k} placeholder="https://host" value="${esc(c.integrations?.[k]?.url||\'\')}" size=24>\n <button class=btn onclick="saveInt(\'${k}\')">Save</button>\n ${c.integrations?.[k]?.url?`<a href="${esc(c.integrations[k].url)}" target=_blank rel=noopener style="color:#f2c14e">Open</a>`:\'\'}</div>`).join(\'\');}\nasync function saveInt(k){const c=await(await fetch(\'/api/config\')).json();c.integrations=c.integrations||{};\n c.integrations[k]={enabled:document.getElementById(\'int_\'+k).checked,url:document.getElementById(\'inturl_\'+k).value};\n await post(\'/api/config\',{integrations:c.integrations});loadIntegrations()}\nasync function wazuhLoad(){const w=await(await fetch(\'/api/wazuh\')).json();\n wazuh_state.textContent=w.state+(w.installed?\' · installed\':\'\');wazuh_warn.textContent=w.resource_warning+\' \'+w.password_warning;\n wazuh_health.textContent=w.health?(\'dashboard \'+(w.health.reachable?\'reachable\':\'not reachable\')):\'\';\n w_manager.value=w.manager_host||\'\';w_forward.checked=!!w.forward_enabled;w_fhost.value=w.forward_host||\'127.0.0.1\';w_fport.value=w.forward_port||514;\n wazuh_link.href=w.dashboard_url;w_agent_deb.textContent=w.agent_debian;w_agent_win.textContent=w.agent_windows;}\nasync function wazuhPost(path,body){const d=await post(path,body);wazuh_msg.textContent=d.message||d.error||JSON.stringify(d);wazuhLoad();return d}\nfunction wazuhInstall(){if(confirm(\'Install Wazuh? Needs 4GB+ RAM.\'))wazuhPost(\'/api/wazuh/install\',{manager_host:w_manager.value})}\nfunction wazuhSave(){wazuhPost(\'/api/wazuh/settings\',{manager_host:w_manager.value,forward_enabled:w_forward.checked,forward_host:w_fhost.value,forward_port:parseInt(w_fport.value)||514})}\nfunction wazuhTest(){wazuhPost(\'/api/wazuh/test\',{})}\nload();loadCfg();setInterval(load,30000);\n</script></body></html>\n'
 def hash_password(pw,salt=None):
     salt=salt or secrets.token_hex(16)
     h=hashlib.pbkdf2_hmac("sha256",pw.encode(),bytes.fromhex(salt),200000).hex()
@@ -819,7 +1093,7 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     return self._send(200, open(p, "rb").read(), "image/webp")
                 return self._send(404, {"error": "no icon"})
             if u.path == "/api/stats":
-                s = stats(store)
+                s = stats(store, cfg)
                 s["alerts"] = compute_alerts(store, cfg)
                 return self._send(200, s)
             if u.path == "/api/wazuh":
@@ -844,7 +1118,7 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     where.append("dst_port=?"); args.append(int(q["port"][0]))
                 limit = min(int(q.get("limit", ["100"])[0] or 100), 1000)
                 rows = store.query(
-                    f"SELECT ts,vendor,action,src_ip,dst_ip,src_port,dst_port,protocol,country,threat,message,severity,category,mitre,service,src_scope,risk"
+                    f"SELECT ts,vendor,source,device,action,src_ip,dst_ip,src_port,dst_port,protocol,country,threat,message,severity,category,mitre,service,src_scope,risk,bytes,packets"
                     f" FROM events WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?", args + [limit])
                 return self._send(200, rows)
             if u.path == "/api/cases":
@@ -854,7 +1128,7 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                 safe["auth_enabled"]=bool(cfg.get("auth",{}).get("password_hash")); safe["demo"]=demo
                 return self._send(200,safe)
             if u.path == "/api/export.csv":
-                rows=store.query("SELECT ts,vendor,action,severity,category,mitre,src_ip,dst_ip,dst_port,service,country,message FROM events ORDER BY id DESC LIMIT 5000")
+                rows=store.query("SELECT ts,vendor,source,device,action,severity,category,mitre,src_ip,dst_ip,dst_port,service,country,bytes,packets,message FROM events ORDER BY id DESC LIMIT 5000")
                 out=io.StringIO(); w=csv.DictWriter(out,fieldnames=list(rows[0].keys()) if rows else ["ts"]); w.writeheader(); w.writerows(rows)
                 return self._send(200,out.getvalue(),"text/csv")
             return self._send(404, {"error": "not found"})
@@ -1016,6 +1290,9 @@ def main():
         threading.Thread(target=syslog_udp, args=(store, cfg["syslog_port"]), daemon=True).start()
     if cfg.get("syslog_tcp", True):
         threading.Thread(target=syslog_tcp, args=(store, cfg["syslog_port"]), daemon=True).start()
+    if cfg.get("netflow_enabled", True) and not args.demo:
+        threading.Thread(target=netflow_udp, args=(store, cfg.get("netflow_port",2055),
+                         cfg.get("netflow_flush_seconds",15)), daemon=True).start()
     def housekeeping():
         seen = set()
         while True:
@@ -1031,7 +1308,7 @@ def main():
         FORWARDER = WazuhForwarder(cfg)
         if cfg.get("wazuh", {}).get("forward_enabled"):
             print(f"Wazuh forwarding on -> {cfg['wazuh'].get('forward_host')}:{cfg['wazuh'].get('forward_port')} (syslog/CEF)")
-    print(f"KirraWatch dashboard http://0.0.0.0:{cfg['web_port']}/  syslog udp/tcp :{cfg['syslog_port']}")
+    print(f"KirraWatch dashboard http://0.0.0.0:{cfg['web_port']}/  syslog udp/tcp :{cfg['syslog_port']}  netflow/ipfix udp :{cfg.get('netflow_port',2055)}")
     ThreadingHTTPServer(("0.0.0.0", cfg["web_port"]),
                         make_handler(store, cfg, cfg_path=args.config, demo=args.demo)).serve_forever()
 

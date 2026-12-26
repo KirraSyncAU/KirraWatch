@@ -18,8 +18,19 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
 
 ## Features
 
+- **Plain-English SIEM agent summary** at top of Overview: traffic-light status
+  (green/amber/red), what happened, action needed yes/no, warnings ranked with
+  click-arrow expandable explanations and suggested actions, numbers explained
+  in plain words — no jargon needed
+- **Source breakdown**: where data came from (UniFi UDM, Sophos, Wazuh,
+  NetFlow/IPFIX, Suricata, Zeek…), events/blocked per source, last received,
+  devices; source badge on every finding and event
 - Syslog listener, UDP + TCP (default port **5514**, configurable)
-- Parsers: **UniFi UDM**, **Sophos XG/XGS**, **pfSense/OPNsense filterlog**,
+- **NetFlow/IPFIX collector UDP 2055** (v5, v9, IPFIX v10, template-based,
+  15s aggregation): top talkers by data volume, flows in summary/sources.
+  UniFi: CyberSecure → Traffic Logging → NetFlow on, collector = KirraWatch
+  host, port 2055, version 10
+- Parsers: **UniFi UDM (iptables + CEF)**, **Sophos XG/XGS**, **pfSense/OPNsense filterlog**,
   **Suricata EVE JSON**, **Zeek conn JSON**, generic syslog fallback
 - Enrichment: severity 1–10, risk, category, **MITRE ATT&CK mapping**,
   service name, public/private scope, threat-intel IP/CIDR matching
