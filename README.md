@@ -52,8 +52,10 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   **KirraWatch Agent** direct events, generic syslog fallback
 - Enrichment: severity 1–10, risk, category, **MITRE ATT&CK mapping**,
   service name, public/private scope, threat-intel IP/CIDR matching
-- Visual KirraNAS-style tabs: Overview, Events/Hunt, Cases, Threat Intel,
-  Integrations, Settings — cards, donut, timeline, bar charts
+- Visual KirraNAS-style tabs: Overview, Events/Hunt, Cases, **Report**
+  (weekly report in a new tab, PDF, text, Network Health and Essential
+  Eight summaries), Threat Intel, Integrations, Settings — cards, donut,
+  timeline, bar charts
 - Cases/incidents built in; CSV/JSON export; config GUI for thresholds,
   retention, webhook, indicators and integration links
 - Optional login: `python3 app.py --hash-password '...'` then put hash in

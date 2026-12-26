@@ -1,0 +1,84 @@
+; KirraWatch Agent — Inno Setup script (EXE installer)
+; Build: ISCC.exe KirraWatchAgent.iss   (after PyInstaller, dist\*.exe)
+; Silent: KirraWatchAgent-Setup-0.1.0.exe /VERYSILENT /SERVER=http://192.168.11.9:8767 /TOKEN=xxxx
+#define MyAppName "KirraWatch Agent"
+#define MyAppVersion "0.1.0"
+#define MyAppPublisher "KirraSync AU"
+
+[Setup]
+AppId={{8F3A2C41-6B7D-4E9A-A1C2-KIRRAWATCH01}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+AppPublisherURL=https://kirrasync.au
+DefaultDirName={autopf}\KirraWatchAgent
+DefaultGroupName=KirraWatch
+DisableProgramGroupPage=yes
+PrivilegesRequired=admin
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputDir=Output
+OutputBaseFilename=KirraWatchAgent-Setup-{#MyAppVersion}
+SetupIconFile=assets\kirrawatch.ico
+WizardImageFile=assets\wizard.bmp
+WizardSmallImageFile=assets\banner.bmp
+Compression=lzma2
+SolidCompression=yes
+UninstallDisplayIcon={app}\KirraWatchAgent.exe
+; Code signing: uncomment + set SignTool in Inno IDE / ISCC /S"signtool=..."
+; SignTool=signtool
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Files]
+Source: "dist\KirraWatchAgent.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\KirraWatchAgentSetup.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "assets\kirrawatch.ico"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{group}\KirraWatch Agent Setup"; Filename: "{app}\KirraWatchAgentSetup.exe"
+Name: "{group}\KirraWatch Agent Status"; Filename: "{app}\KirraWatchAgent.exe"; Parameters: "--status"
+Name: "{group}\Uninstall KirraWatch Agent"; Filename: "{uninstallexe}"
+
+[Run]
+; Configure from wizard page / silent params, register + start task
+Filename: "{app}\KirraWatchAgentSetup.exe"; Parameters: "--server ""{code:GetServer}"" --token ""{code:GetToken}"""; Flags: runhidden waituntilterminated; Check: HasServerToken
+; No params given: open GUI setup after install
+Filename: "{app}\KirraWatchAgentSetup.exe"; Description: "Configure KirraWatch Agent (server + token)"; Flags: postinstall nowait skipifsilent; Check: NoServerToken
+
+[UninstallRun]
+Filename: "schtasks.exe"; Parameters: "/End /TN ""KirraWatch Agent"""; Flags: runhidden; RunOnceId: "StopTask"
+Filename: "schtasks.exe"; Parameters: "/Delete /TN ""KirraWatch Agent"" /F"; Flags: runhidden; RunOnceId: "DeleteTask"
+
+[UninstallDelete]
+Type: files; Name: "{app}\kirrawatch-agent-state.json"
+; kirrawatch-agent.json (contains token) is removed on uninstall:
+Type: files; Name: "{app}\kirrawatch-agent.json"
+
+[Code]
+var ServerPage: TInputQueryWizardPage;
+function ParamValue(Name: String): String;
+var I: Integer; P: String;
+begin
+  Result := '';
+  for I := 1 to ParamCount do begin
+    P := ParamStr(I);
+    if Pos('/' + Name + '=', UpperCase(P)) = 1 then
+      Result := Copy(P, Length(Name) + 3, MaxInt);
+  end;
+end;
+procedure InitializeWizard;
+begin
+  ServerPage := CreateInputQueryPage(wpSelectDir, 'KirraWatch connection',
+    'Where should this agent send its data?',
+    'Server address and agent token from KirraWatch portal -> Integrations -> KirraWatch Agent. Leave blank to configure later.');
+  ServerPage.Add('KirraWatch server address:', False);
+  ServerPage.Add('Agent token:', True);
+  ServerPage.Values[0] := ParamValue('SERVER');
+  if ServerPage.Values[0] = '' then ServerPage.Values[0] := 'http://192.168.11.9:8767';
+  ServerPage.Values[1] := ParamValue('TOKEN');
+end;
+function GetServer(Param: String): String; begin Result := ServerPage.Values[0]; end;
+function GetToken(Param: String): String; begin Result := ServerPage.Values[1]; end;
+function HasServerToken: Boolean; begin Result := (GetServer('') <> '') and (GetToken('') <> ''); end;
+function NoServerToken: Boolean; begin Result := not HasServerToken; end;

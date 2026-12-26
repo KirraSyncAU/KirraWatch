@@ -1,0 +1,27 @@
+name: Build KirraWatch Windows Agent (EXE + MSI)
+on:
+  workflow_dispatch:
+  push:
+    paths: ["agent/**", ".github/workflows/build-windows-agent.yml"]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install Inno Setup + WiX
+        run: |
+          choco install innosetup -y --no-progress
+          dotnet tool install --global wix
+      - name: Build EXE + installers (unsigned unless signing secrets set)
+        shell: pwsh
+        working-directory: agent/windows-installer
+        env:
+          KIRRA_SIGN_CERT: ${{ secrets.KIRRA_SIGN_CERT_PATH }}
+          KIRRA_SIGN_PASS: ${{ secrets.KIRRA_SIGN_PASS }}
+        run: .\build-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KirraWatchAgent-windows
+          path: agent/windows-installer/Output/*

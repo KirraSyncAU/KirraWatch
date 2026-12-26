@@ -137,6 +137,12 @@ class T7(unittest.TestCase):
    self.assertGreater(len(pdf),10000)
    self.assertIn('href="/report" target=_blank',app.PAGE)
    self.assertIn('href="/api/report.pdf"',app.PAGE)
+   # Report menu/tab: weekly new tab + PDF + text + network health + E8
+   for x in ("['report','Report']","id=t-report","Open weekly report (new tab)",
+             'href="/api/report.txt"',"id=report-network","id=report-e8",
+             "report-weekly-plain","Network health — did the network drop?",
+             "Essential Eight (ASD) — where you stand"):
+    self.assertIn(x,app.PAGE,x)
 
 class T8(unittest.TestCase):
  def test_wide_monitor_columns(self):
