@@ -5,9 +5,11 @@ Python standard library only. Ingests syslog (UDP+TCP) from UniFi UDM,
 Sophos XG/XGS and generic sources, stores events in SQLite, and serves a
 dashboard with stats, search and simple alert rules.
 
-LAN-only by design: no login in v1. Do not port-forward the dashboard.
+First-run setup wizard (/setup): create your own admin login, or
+explicitly continue without login on a trusted LAN only. Do not
+port-forward the dashboard. Behind KirraNAS its gatekeeper is in front.
 """
-import argparse, csv, hashlib, hmac, io, ipaddress, json, os, queue, random, re, secrets, shutil, socket, sqlite3, string, subprocess, sys, threading, time
+import argparse, csv, hashlib, hmac, html, io, ipaddress, json, os, queue, random, re, secrets, shutil, socket, sqlite3, string, subprocess, sys, threading, time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -705,7 +707,6 @@ def _tcp_client(store, conn):
 
 # ---------------------------------------------------------------- web UI
 PAGE = '<!doctype html><html><head><meta charset=utf-8><title>KirraWatch — SIEM</title>\n<link rel=icon href=/icon.webp><meta name=viewport content="width=device-width,initial-scale=1">\n<style>\n*{box-sizing:border-box}body{font-family:system-ui,sans-serif;background:#17102b;color:#f4f1ff;margin:0}\nheader{display:flex;gap:14px;align-items:center;padding:14px 20px;background:linear-gradient(90deg,#241a45,#3b2566);border-bottom:2px solid #f2c14e;position:sticky;top:0;z-index:5}\nheader img{width:46px;height:46px;border-radius:11px}h1{margin:0;color:#f2c14e;font-size:26px}.sub{color:#cbbfff;font-size:13px}\nnav{display:flex;gap:8px;flex-wrap:wrap;padding:12px 20px 0}nav button,.btn{background:#2d1f57;color:#fff;border:1px solid #57439a;border-radius:10px;padding:9px 14px;cursor:pointer}\nnav button.on{background:#f2c14e;color:#241a45;font-weight:700}main{padding:16px 20px 40px;max-width:1500px;margin:auto}\n.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}.card{background:#241a45;border:1px solid #3a2d66;border-radius:14px;padding:15px}\n.card b{font-size:30px;color:#f2c14e}.card.red b{color:#ff8a8e}.card.green b{color:#8ee6a8}\n.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:12px}\ntable{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;text-align:left;border-bottom:1px solid #3a2d66;vertical-align:top}\n.bar{display:flex;align-items:flex-end;gap:2px;height:95px}.bar div{background:#7b5cff;flex:1;min-height:3px;border-radius:3px 3px 0 0}\n.hbar{height:10px;background:#17102b;border-radius:6px;overflow:hidden}.hbar i{display:block;height:100%;background:linear-gradient(90deg,#7b5cff,#f2c14e)}\ninput,select,textarea{background:#17102b;color:#fff;border:1px solid #57439a;border-radius:8px;padding:8px;margin:3px}\n.alert{background:#4a1f2b;border-left:5px solid #e5484d;padding:11px;border-radius:9px;margin:7px 0}.alert.high{border-color:#f2c14e;background:#45351c}\nsmall,.muted{color:#b9aede}.blocked{color:#ff8a8e}.allowed{color:#8ee6a8}.pill{background:#3b2566;border-radius:20px;padding:2px 9px;font-size:12px}\n.tab{display:none}.tab.on{display:block}code{word-break:break-all;color:#ffe9a8}.donut{width:150px;height:150px;border-radius:50%;margin:auto;display:grid;place-items:center}\n.donut span{background:#241a45;width:92px;height:92px;border-radius:50%;display:grid;place-items:center;text-align:center;font-weight:700}\n@media(max-width:700px){main{padding:12px}h1{font-size:21px}}\n</style></head><body>\n<header><img src=/icon.webp><div><h1>KirraWatch</h1><div class=sub>Lightweight SIEM / SOC for home lab &amp; small business · UniFi · Sophos · pfSense · Suricata · Zeek · <span id=mode>LAN only</span></div></div>\n<div style="margin-left:auto"><span class=pill id=clock></span> <a href=/logout style="color:#f2c14e">Logout</a></div></header>\n<nav id=nav></nav><main>\n<section class="tab on" id=t-overview><div id=alerts></div><div class=cards id=cards></div>\n<div class=grid>\n<div class=card><h3>Events per hour (24h)</h3><div class=bar id=timeline></div><small>Hover a bar for count</small></div>\n<div class=card><h3>Action mix</h3><div class=donut id=donut><span id=donutTxt></span></div><div id=actions></div></div>\n<div class=card><h3>MITRE ATT&amp;CK</h3><div id=mitre></div></div>\n<div class=card><h3>Categories</h3><div id=categories></div></div>\n<div class=card><h3>Top source IPs</h3><div id=top_src></div></div>\n<div class=card><h3>Top destinations</h3><div id=top_dst></div></div>\n<div class=card><h3>Top ports / services</h3><div id=top_ports></div></div>\n<div class=card><h3>Top countries</h3><div id=top_countries></div></div>\n<div class=card><h3>Protocols &amp; vendors</h3><div id=proto></div></div>\n<div class=card><h3>Severity (1–10)</h3><div id=severity></div></div>\n</div></section>\n\n<section class=tab id=t-events><div class=card><h3>Event search / threat hunting</h3>\n<input id=q placeholder="text / IP / threat" size=28>\n<select id=action><option value="">all actions</option><option>blocked</option><option>allowed</option><option>info</option></select>\n<select id=vendor><option value="">all vendors</option><option>udm</option><option>sophos</option><option>pfsense/opnsense</option><option>suricata</option><option>zeek</option><option>generic</option></select>\n<select id=minsev><option value=0>any severity</option><option value=5>severity ≥5</option><option value=8>severity ≥8 critical</option></select>\n<input id=country placeholder="country" size=9><input id=port placeholder="port" size=7>\n<button class=btn onclick=loadEvents()>Search</button>\n<a class=btn href="/api/export.csv">Export CSV</a> <a class=btn href="/api/events?limit=1000">Export JSON</a>\n<div style="overflow:auto"><table id=events></table></div></div></section>\n\n<section class=tab id=t-cases><div class=card><h3>Cases / incidents (TheHive-style, built in)</h3>\n<input id=caseTitle placeholder="Case title" size=42>\n<select id=caseSev><option>low</option><option selected>medium</option><option>high</option><option>critical</option></select>\n<input id=caseAssignee placeholder="assignee"><button class=btn onclick=addCase()>Create case</button>\n<table id=cases></table></div></section>\n\n<section class=tab id=t-intel><div class=grid>\n<div class=card><h3>Threat intelligence</h3><p class=muted>Manual / MISP-style indicator list. Matching source or destination raises critical alert + MITRE C2.</p>\n<textarea id=intelIps rows=8 style="width:96%" placeholder="One IP or CIDR per line"></textarea><br>\n<button class=btn onclick=saveIntel()>Save indicators</button> <span id=intelMsg></span></div>\n<div class=card><h3>Detection rules</h3><div id=rules></div><small>Thresholds in Settings. Rules: block spike, port scan, auth brute force, threat-intel hit, possible beaconing, high-risk ports.</small></div>\n</div></section>\n\n<section class=tab id=t-integrations><div class=card><h3>Wazuh SIEM/XDR (optional advanced)</h3>\n<p><small id=wazuh_warn></small></p><p>Status: <b id=wazuh_state>loading…</b> · <span id=wazuh_health></span></p>\n<label>Manager address <input id=w_manager placeholder="192.0.2.50"></label>\n<label><input type=checkbox id=w_forward> Forward events (syslog/CEF)</label>\n<label>Forward to <input id=w_fhost size=14> : <input id=w_fport size=5></label>\n<p><button class=btn onclick=wazuhInstall()>Install Wazuh one-click</button>\n<button class=btn onclick=wazuhSave()>Save</button><button class=btn onclick=wazuhTest()>Test send</button>\n<a id=wazuh_link href=# target=_blank rel=noopener><button class=btn type=button>Open Wazuh dashboard</button></a></p>\n<p><small id=wazuh_msg></small></p>\n<details><summary>Agent install commands</summary><p>Debian:<br><code id=w_agent_deb></code></p><p>Windows:<br><code id=w_agent_win></code></p></details></div>\n<div class=grid id=integrations></div></section>\n\n<section class=tab id=t-settings><div class=grid>\n<div class=card><h3>Configuration GUI</h3>\n<label>Retention days <input id=cfgRetention type=number></label><br>\n<label>Webhook URL <input id=cfgWebhook size=38 placeholder="https://…"></label><br>\n<label>Block spike /min <input id=cfgBlock type=number></label><br>\n<label>Scan distinct ports/hr <input id=cfgScan type=number></label><br>\n<label>Auth failures/hr <input id=cfgAuth type=number></label><br>\n<label>Beacon repeats/hr <input id=cfgBeacon type=number></label><br>\n<button class=btn onclick=saveCfg()>Save settings</button> <span id=cfgMsg></span>\n<p class=muted>Syslog UDP/TCP 5514 · Web 8767 · Native systemd or Docker · KirraNAS app-store ready. Login: set auth password hash in config.json (see README); empty = LAN no-login demo/dev only, never port-forward.</p></div>\n<div class=card><h3>Point devices here</h3><p><b>UniFi UDM:</b> Settings → System → Advanced → Remote Logging, server = this host, port 5514.</p>\n<p><b>Sophos:</b> Log settings → Syslog server, UDP 5514, Firewall/IPS/Auth.</p>\n<p><b>pfSense/OPNsense:</b> remote syslog filterlog to 5514.</p>\n<p><b>Suricata/Zeek:</b> forward EVE JSON / conn JSON lines by syslog or file tail to 5514 TCP.</p></div>\n</div></section>\n</main><script>\nconst esc=s=>String(s??\'\').replace(/[&<>"]/g,c=>({\'&\':\'&amp;\',\'<\':\'&lt;\',\'>\':\'&gt;\',\'"\':\'&quot;\'}[c]));\nconst tabs=[[\'overview\',\'Overview\'],[\'events\',\'Events / Hunt\'],[\'cases\',\'Cases\'],[\'intel\',\'Threat Intel & Rules\'],[\'integrations\',\'Integrations\'],[\'settings\',\'Settings\']];\nnav.innerHTML=tabs.map(t=>`<button data-t=${t[0]} onclick="show(\'${t[0]}\')">${t[1]}</button>`).join(\'\');\nfunction show(id){document.querySelectorAll(\'.tab\').forEach(x=>x.classList.toggle(\'on\',x.id==\'t-\'+id));\n document.querySelectorAll(\'#nav button\').forEach(b=>b.classList.toggle(\'on\',b.dataset.t==id));\n if(id==\'cases\')loadCases(); if(id==\'integrations\'){wazuhLoad();loadIntegrations()} if(id==\'settings\'||id==\'intel\')loadCfg();}\nshow(\'overview\');setInterval(()=>clock.textContent=new Date().toLocaleTimeString(),1000);\nfunction bars(id,data){const m=Math.max(1,...data.map(r=>r.c));\n document.getElementById(id).innerHTML=data.map(r=>`<div style="margin:7px 0"><div style="display:flex;justify-content:space-between"><span>${esc(r.k)}</span><b>${r.c}</b></div><div class=hbar><i style="width:${r.c/m*100}%"></i></div></div>`).join(\'\')||\'<span class=muted>no data yet — point syslog here or run --demo</span>\'}\nasync function load(){const s=await(await fetch(\'/api/stats\')).json();\n cards.innerHTML=[[\'Events 24h\',s.events_24h,\'\'],[\'Blocked\',s.blocked_24h,\'red\'],[\'Allowed\',s.allowed_24h,\'green\'],[\'Threats\',s.threats_24h,\'red\'],[\'Critical ≥8\',s.critical_24h,\'red\'],[\'Auth failures\',s.auth_fail_24h,\'\'],[\'Intel hits\',s.intel_24h,\'red\'],[\'Unique sources\',s.unique_src,\'\'],[\'Open cases\',s.open_cases,\'\']]\n .map(x=>`<div class="card ${x[2]}">${x[0]}<br><b>${x[1]}</b></div>`).join(\'\');\n bars(\'top_src\',s.top_src);bars(\'top_dst\',s.top_dst);bars(\'top_ports\',s.top_dst_ports);bars(\'top_countries\',s.top_countries);\n bars(\'mitre\',s.mitre);bars(\'categories\',s.categories);bars(\'severity\',s.severity);\n bars(\'proto\',[...s.protocols,...s.vendors]);bars(\'actions\',s.actions);\n const tot=Math.max(1,s.events_24h),bp=s.blocked_24h/tot*100,ap=s.allowed_24h/tot*100;\n donut.style.background=`conic-gradient(#e5484d 0 ${bp}%,#3ddc84 ${bp}% ${bp+ap}%,#7b5cff ${bp+ap}% 100%)`;\n donutTxt.innerHTML=`${Math.round(bp)}%<br><small>blocked</small>`;\n const max=Math.max(1,...s.timeline.map(t=>t.c));\n timeline.innerHTML=s.timeline.map(t=>`<div title="${t.h}:00 ${t.c} events, ${t.b||0} blocked" style="height:${Math.max(3,t.c/max*100)}%"></div>`).join(\'\');\n alerts.innerHTML=(s.alerts||[]).map(a=>`<div class="alert ${esc(a.severity)}"><b>${esc(a.rule)}</b> <span class=pill>${esc(a.severity)}</span> ${esc(a.detail)}<br><small>${esc(a.mitre||\'\')}</small></div>`).join(\'\');\n rules.innerHTML=(s.alerts||[]).length?alerts.innerHTML:\'<span class=muted>No active alerts</span>\';loadEvents();}\nasync function loadEvents(){const p=new URLSearchParams({q:q.value,action:action.value,vendor:vendor.value,min_severity:minsev.value,country:country.value,port:port.value,limit:200});\n const ev=await(await fetch(\'/api/events?\'+p)).json();\n events.innerHTML=\'<tr><th>Time</th><th>Sev</th><th>Vendor</th><th>Action</th><th>Source</th><th>Dest</th><th>Port/Service</th><th>Category / MITRE</th><th>Message</th></tr>\'+\n ev.map(e=>`<tr><td>${esc(e.ts)}</td><td><b>${esc(e.severity)}</b></td><td>${esc(e.vendor)}</td><td class=${esc(e.action)}>${esc(e.action)}</td><td>${esc(e.src_ip)}<br><small>${esc(e.src_scope)} ${esc(e.country)}</small></td><td>${esc(e.dst_ip)}</td><td>${esc(e.dst_port??\'\')} ${esc(e.service)}</td><td>${esc(e.category)}<br><small>${esc(e.mitre)}</small></td><td>${esc(e.message)}</td></tr>`).join(\'\');}\nasync function post(path,body){const r=await fetch(path,{method:\'POST\',headers:{\'Content-Type\':\'application/json\',\'X-KirraWatch\':\'1\'},body:JSON.stringify(body||{})});return r.json()}\nasync function loadCases(){const cs=await(await fetch(\'/api/cases\')).json();\n cases.innerHTML=\'<tr><th>#</th><th>Title</th><th>Severity</th><th>Status</th><th>Assignee</th><th>Created</th><th></th></tr>\'+\n cs.map(c=>`<tr><td>${c.id}</td><td>${esc(c.title)}<br><small>${esc(c.notes)}</small></td><td>${esc(c.severity)}</td><td>${esc(c.status)}</td><td>${esc(c.assignee)}</td><td>${esc(c.created)}</td>\n <td><button class=btn onclick="caseStatus(${c.id},\'investigating\')">Investigate</button> <button class=btn onclick="caseStatus(${c.id},\'closed\')">Close</button></td></tr>`).join(\'\');}\nasync function addCase(){await post(\'/api/cases\',{title:caseTitle.value,severity:caseSev.value,assignee:caseAssignee.value});caseTitle.value=\'\';loadCases();load()}\nasync function caseStatus(id,status){await post(\'/api/cases/status\',{id,status});loadCases();load()}\nasync function loadCfg(){const c=await(await fetch(\'/api/config\')).json();\n cfgRetention.value=c.retention_days;cfgWebhook.value=c.webhook_url||\'\';cfgBlock.value=c.alerts.block_rate_per_min;\n cfgScan.value=c.alerts.scan_distinct_ports;cfgAuth.value=c.alerts.auth_failures;cfgBeacon.value=c.alerts.beacon_events;\n intelIps.value=[...(c.threat_intel.ips||[]),...(c.threat_intel.cidrs||[])].join(\'\\n\');\n mode.textContent=c.auth_enabled?\'login enabled · LAN only\':\'LAN only · no login (set password hash)\';}\nasync function saveCfg(){const d=await post(\'/api/config\',{retention_days:+cfgRetention.value,webhook_url:cfgWebhook.value,\n alerts:{block_rate_per_min:+cfgBlock.value,scan_distinct_ports:+cfgScan.value,auth_failures:+cfgAuth.value,beacon_events:+cfgBeacon.value}});\n cfgMsg.textContent=d.message||d.error||\'\';load()}\nasync function saveIntel(){const lines=intelIps.value.split(/\\s+/).filter(Boolean);\n const d=await post(\'/api/config\',{threat_intel:{ips:lines.filter(x=>!x.includes(\'/\')),cidrs:lines.filter(x=>x.includes(\'/\'))}});\n intelMsg.textContent=d.message||d.error||\'\'}\nasync function loadIntegrations(){const c=await(await fetch(\'/api/config\')).json();\n const info={graylog:\'Log search/pipelines (Graylog Open)\',elastic:\'Elastic Security search/detections\',security_onion:\'NSM bundle Suricata+Zeek+Elastic\',velociraptor:\'Endpoint DFIR hunts (VQL)\',thehive:\'Case management (built-in cases also included)\',misp:\'Threat intel indicators/feeds\',suricata:\'IDS EVE JSON parser built in\',zeek:\'Conn JSON parser built in\',splunk:\'HEC/syslog forward target (roadmap)\'};\n integrations.innerHTML=Object.entries(info).map(([k,v])=>`<div class=card><h3>${k}</h3><p class=muted>${v}</p>\n <label><input type=checkbox id=int_${k} ${c.integrations?.[k]?.enabled?\'checked\':\'\'}> enabled</label>\n <input id=inturl_${k} placeholder="https://host" value="${esc(c.integrations?.[k]?.url||\'\')}" size=24>\n <button class=btn onclick="saveInt(\'${k}\')">Save</button>\n ${c.integrations?.[k]?.url?`<a href="${esc(c.integrations[k].url)}" target=_blank rel=noopener style="color:#f2c14e">Open</a>`:\'\'}</div>`).join(\'\');}\nasync function saveInt(k){const c=await(await fetch(\'/api/config\')).json();c.integrations=c.integrations||{};\n c.integrations[k]={enabled:document.getElementById(\'int_\'+k).checked,url:document.getElementById(\'inturl_\'+k).value};\n await post(\'/api/config\',{integrations:c.integrations});loadIntegrations()}\nasync function wazuhLoad(){const w=await(await fetch(\'/api/wazuh\')).json();\n wazuh_state.textContent=w.state+(w.installed?\' · installed\':\'\');wazuh_warn.textContent=w.resource_warning+\' \'+w.password_warning;\n wazuh_health.textContent=w.health?(\'dashboard \'+(w.health.reachable?\'reachable\':\'not reachable\')):\'\';\n w_manager.value=w.manager_host||\'\';w_forward.checked=!!w.forward_enabled;w_fhost.value=w.forward_host||\'127.0.0.1\';w_fport.value=w.forward_port||514;\n wazuh_link.href=w.dashboard_url;w_agent_deb.textContent=w.agent_debian;w_agent_win.textContent=w.agent_windows;}\nasync function wazuhPost(path,body){const d=await post(path,body);wazuh_msg.textContent=d.message||d.error||JSON.stringify(d);wazuhLoad();return d}\nfunction wazuhInstall(){if(confirm(\'Install Wazuh? Needs 4GB+ RAM.\'))wazuhPost(\'/api/wazuh/install\',{manager_host:w_manager.value})}\nfunction wazuhSave(){wazuhPost(\'/api/wazuh/settings\',{manager_host:w_manager.value,forward_enabled:w_forward.checked,forward_host:w_fhost.value,forward_port:parseInt(w_fport.value)||514})}\nfunction wazuhTest(){wazuhPost(\'/api/wazuh/test\',{})}\nload();loadCfg();setInterval(load,30000);\n</script></body></html>\n'
-SESSIONS=set()
 def hash_password(pw,salt=None):
     salt=salt or secrets.token_hex(16)
     h=hashlib.pbkdf2_hmac("sha256",pw.encode(),bytes.fromhex(salt),200000).hex()
@@ -714,33 +715,102 @@ def check_password(pw,stored):
     try:
         _,salt,h=stored.split("$"); return hmac.compare_digest(hash_password(pw,salt).split("$")[2],h)
     except Exception: return False
+SESSIONS = {}
+def _hash_pw(pw, salt=None):
+    salt=salt or secrets.token_hex(16)
+    return {"salt":salt,"hash":hashlib.pbkdf2_hmac(
+        "sha256",pw.encode(),bytes.fromhex(salt),200_000).hex()}
+def _check_pw(pw, rec):
+    try: return hmac.compare_digest(_hash_pw(pw,rec["salt"])["hash"],rec["hash"])
+    except Exception: return False
+def setup_state(cfg):
+    has_admin=bool((cfg.get("admin") or {}).get("hash"))
+    return {"needs_setup": not has_admin and not cfg.get("setup_done"),
+            "has_admin": has_admin}
+def create_own_admin(cfg, cfg_path, username, password, confirm):
+    username=(username or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._-]{2,32}",username):
+        return {"ok":False,"error":"Username: 2-32 letters, numbers, . _ or -"}
+    if len(password or "")<8:
+        return {"ok":False,"error":"Password must be at least 8 characters."}
+    if password!=confirm:
+        return {"ok":False,"error":"Passwords do not match — type the same password twice."}
+    cfg["admin"]={"username":username, **_hash_pw(password)}
+    cfg["setup_done"]=True
+    if cfg_path: save_config(cfg, cfg_path)
+    return {"ok":True,"username":username}
+def auth_page(title, err="", setup=False):
+    form=('<form method=POST action=/setup><input name=username placeholder=Username required>'
+          '<input name=password type=password placeholder="Password (8+ characters)" required>'
+          '<input name=confirm type=password placeholder="Repeat password" required>'
+          '<button>Create admin &amp; open KirraWatch</button></form>'
+          '<form method=POST action=/setup/skip><button style="background:#4a3a7a;color:#fff">'
+          'Continue without login (trusted LAN only)</button></form>'
+          '<p class=muted>Behind KirraNAS? Its login already guards this app; '
+          'an own account adds a second lock for direct access.</p>'
+          if setup else
+          '<form method=POST action=/login><input name=username placeholder=Username required>'
+          '<input name=password type=password placeholder=Password required>'
+          '<button>Login</button></form>')
+    return ('<!doctype html><html><head><meta charset=utf-8>'
+      '<meta name=viewport content="width=device-width,initial-scale=1">'
+      f'<title>{title}</title><style>body{{font-family:system-ui;background:#17102b;'
+      'color:#fff;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px}'
+      '.card{background:#241a45;padding:28px;border-radius:16px;max-width:440px;width:100%}'
+      'input,button{display:block;margin:10px 0;padding:11px;width:100%;border-radius:8px;box-sizing:border-box}'
+      'button{background:#e8b64c;border:0;font-weight:700;cursor:pointer}'
+      '.muted{color:#cbbcff;font-size:13px}.err{color:#ff9d9d}</style></head>'
+      f'<body><div class=card><h1>👁️ KirraWatch</h1><p>{title}</p>'
+      f'<p class=err>{html.escape(err)}</p>{form}</div></body></html>')
+
 def make_handler(store, cfg, cfg_path=None, demo=False):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
-        def _send(self, code, body, ctype="application/json"):
+        def _send(self, code, body, ctype="application/json", headers=None):
             if isinstance(body, (dict, list)):
                 body = json.dumps(body).encode()
             elif isinstance(body, str):
                 body = body.encode()
             self.send_response(code)
             self.send_header("Content-Type", ctype)
+            for k,v in (headers or {}).items(): self.send_header(k,v)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        def _session(self):
+            m=re.search(r"kirrawatch=([A-Za-z0-9_-]+)", self.headers.get("Cookie",""))
+            return SESSIONS.get(m.group(1)) if m else None
         def _authed(self):
-            if demo or not cfg.get("auth",{}).get("password_hash"): return True
-            cookie=self.headers.get("Cookie","")
-            return any(x.strip().startswith("kw_session=") and x.strip()[11:] in SESSIONS for x in cookie.split(";"))
+            return demo or not setup_state(cfg)["has_admin"] or bool(self._session())
+        def _redirect(self, loc, cookie=None):
+            h={"Location":loc}
+            if cookie: h["Set-Cookie"]=cookie
+            return self._send(302,"","text/html",headers=h)
         def do_GET(self):
             u = urlparse(self.path)
+            if u.path == "/setup":
+                if demo or not setup_state(cfg)["needs_setup"]:
+                    return self._redirect("/" if self._authed() else "/login")
+                return self._send(200, auth_page(
+                    "Setup wizard — first time here? Create your own admin, "
+                    "or continue without login.", setup=True),
+                    "text/html; charset=utf-8")
             if u.path == "/login":
-                return self._send(200,"<title>KirraWatch login</title><body style='font-family:system-ui;background:#17102b;color:#eee;padding:40px'><h1 style='color:#f2c14e'>KirraWatch</h1><form method=POST action=/login><input name=username placeholder=admin> <input name=password type=password placeholder=password> <button>Sign in</button></form><p>LAN only</p></body>","text/html")
+                if setup_state(cfg)["needs_setup"] and not demo:
+                    return self._redirect("/setup")
+                if self._authed(): return self._redirect("/")
+                return self._send(200, auth_page(
+                    "Sign in with your KirraWatch account."),
+                    "text/html; charset=utf-8")
             if u.path == "/logout":
-                self.send_response(302);self.send_header("Location","/login");self.send_header("Set-Cookie","kw_session=; Max-Age=0; Path=/; HttpOnly");self.end_headers();return
+                return self._redirect("/login","kirrawatch=; Max-Age=0; Path=/")
             if not self._authed():
-                if u.path.startswith("/api/"): return self._send(401,{"error":"login required"})
-                self.send_response(302);self.send_header("Location","/login");self.end_headers();return
+                if u.path.startswith("/api/"):
+                    return self._send(401, {"error":"login required"})
+                return self._redirect("/login")
+            if u.path == "/" and setup_state(cfg)["needs_setup"] and not demo:
+                return self._redirect("/setup")
             if u.path == "/":
                 return self._send(200, PAGE, "text/html; charset=utf-8")
             if u.path == "/icon.webp":
@@ -797,15 +867,42 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
             return bool(host) and urlparse(ref).netloc == host
         def do_POST(self):
             u = urlparse(self.path)
-            if u.path == "/login":
+            if u.path in ("/setup","/setup/skip","/login"):
                 length=int(self.headers.get("Content-Length") or 0)
-                form=parse_qs(self.rfile.read(length).decode())
-                a=cfg.get("auth",{})
-                if form.get("username",[""])[0]==a.get("username","admin") and check_password(form.get("password",[""])[0],a.get("password_hash","")):
-                    tok=secrets.token_urlsafe(32); SESSIONS.add(tok)
-                    self.send_response(302);self.send_header("Location","/");self.send_header("Set-Cookie",f"kw_session={tok}; Path=/; HttpOnly; SameSite=Lax");self.end_headers();return
-                return self._send(401,"login failed","text/plain")
-            if not self._authed(): return self._send(401,{"error":"login required"})
+                form={k:v[0] for k,v in parse_qs(
+                    self.rfile.read(length).decode(errors="replace")).items()}
+                if u.path=="/setup/skip":
+                    if setup_state(cfg)["needs_setup"]:
+                        cfg["setup_done"]=True
+                        if cfg_path: save_config(cfg,cfg_path)
+                    return self._redirect("/")
+                if u.path=="/setup":
+                    if demo or not setup_state(cfg)["needs_setup"]:
+                        return self._send(409, auth_page(
+                            "Setup is already done — please sign in."),
+                            "text/html; charset=utf-8")
+                    r=create_own_admin(cfg,cfg_path,form.get("username",""),
+                                       form.get("password",""),form.get("confirm",""))
+                    if not r["ok"]:
+                        return self._send(400, auth_page("Setup wizard",r["error"],
+                                          setup=True),"text/html; charset=utf-8")
+                    token=secrets.token_urlsafe(24)
+                    SESSIONS[token]={"username":r["username"]}
+                    return self._redirect("/",
+                        f"kirrawatch={token}; HttpOnly; Path=/; SameSite=Lax")
+                rec=cfg.get("admin") or {}
+                if form.get("username")==rec.get("username") and \
+                        _check_pw(form.get("password",""),rec):
+                    token=secrets.token_urlsafe(24)
+                    SESSIONS[token]={"username":rec["username"]}
+                    return self._redirect("/",
+                        f"kirrawatch={token}; HttpOnly; Path=/; SameSite=Lax")
+                return self._send(401, auth_page(
+                    "Sign in with your KirraWatch account.",
+                    "Login failed — check username/password."),
+                    "text/html; charset=utf-8")
+            if not self._authed():
+                return self._send(401, {"error":"login required"})
             if not (u.path.startswith("/api/wazuh/") or u.path in ("/api/cases","/api/cases/status","/api/config")):
                 return self._send(404, {"error": "not found"})
             if not self._guard():

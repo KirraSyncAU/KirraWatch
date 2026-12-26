@@ -71,7 +71,7 @@ cp config.example.json config.json   # edit as needed
 python3 app.py                       # http://localhost:8767/
 ```
 
-> LAN only — never port-forward 8767/5514. Set a login password hash for real use.
+> LAN only — never port-forward 8767/5514. First run: setup wizard at `/setup` (own admin login, or continue without login on a trusted LAN). Behind KirraNAS, its gatekeeper login is in front.
 
 ## Quick start
 
@@ -120,7 +120,7 @@ path, retention days, webhook URL, alert thresholds.
 
 ## Security
 
-**LAN only.** With no password hash set, anyone who can reach port 8767 can see
+**LAN only.** First run opens the setup wizard (`/setup`): create your own admin login (recommended), or continue without login — then anyone who can reach port 8767 can see
 your firewall logs. Do not port-forward it. Add a reverse proxy with
 authentication before any wider exposure. Syslog is unauthenticated by
 nature — only accept it from your own network.
@@ -165,3 +165,7 @@ saved searches, Splunk HEC / Graylog GELF forwarding, Sigma rule import.
 ## License
 
 MIT © Rasel Mahmud
+
+## Copyright
+
+Copyright and takedown notices: see [COPYRIGHT.md](COPYRIGHT.md) — contact **KirraSyncAU@gmail.com**.
