@@ -132,7 +132,8 @@ class T7(unittest.TestCase):
              "Essential Eight","Where the data came from","/api/report.pdf"):
     self.assertIn(x,h)
    pdf=app.report_pdf(st)
-   self.assertTrue(pdf.startswith(b"%PDF-1.4")); self.assertIn(b"KirraSyncAU",pdf)
+   self.assertTrue(pdf.startswith(b"%PDF-1.4")); self.assertIn(b"KirraSyncAU",pdf); self.assertIn(b"/ImWatch",pdf); self.assertIn(b"/ImSync",pdf); self.assertIn(b"DCTDecode",pdf)
+   self.assertIn("/kirrasync-logo.png",h); self.assertIn("KirraWatch logo",h); self.assertIn("/kirrasync-logo.png",app.PAGE)
    self.assertGreater(len(pdf),10000)
    self.assertIn('href="/report" target=_blank',app.PAGE)
    self.assertIn('href="/api/report.pdf"',app.PAGE)
