@@ -77,3 +77,18 @@ class T3(unittest.TestCase):
    init = json.loads(re.search(r'id=initial-data[^>]*>(.*?)</script>', page, re.S).group(1))
    self.assertGreater(init["events_24h"], 600)
    self.assertTrue(init["summary"]["headline"])
+
+class T4(unittest.TestCase):
+ def test_essential_eight_and_soc_panels(self):
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db")); app.seed_demo(st); s=app.plain_summary(st)
+   e=s["essential_eight"]
+   self.assertEqual(len(e["controls"]),8)
+   self.assertIn("NOT a formal audit",e["overall"])
+   self.assertTrue(all(c["evidence"] and c["gap"] and c["action"] and c["source"] for c in e["controls"]))
+   soc=s["soc"]
+   for k in ("assets","identity","patch","backup","weekly","playbooks","hooks"):
+    self.assertIn(k,soc)
+   self.assertTrue(soc["assets"]["items"]); self.assertTrue(soc["playbooks"])
+   self.assertEqual({h["key"] for h in soc["hooks"]},{"unifi_api","wazuh","kirrabackup"})
+   self.assertIn("Essential Eight",app.PAGE); self.assertIn("/api/report.txt",app.PAGE)

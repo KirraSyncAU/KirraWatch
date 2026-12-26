@@ -22,6 +22,12 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   (green/amber/red), what happened, action needed yes/no, warnings ranked with
   click-arrow expandable explanations and suggested actions, numbers explained
   in plain words — no jargon needed
+- **Essential Eight (ASD) panel**: where you stand on all 8 controls in plain
+  English — evidence from your sources, gaps, actions, expandable arrows.
+  Indicative guide from logs only, **not a formal audit or maturity claim**
+- **SOC panels**: asset inventory (devices seen), identity/MFA, patch &
+  vulnerability, backup health, weekly plain-English report (`/api/report.txt`),
+  response playbooks, UniFi API / Wazuh / KirraBackup integration hooks
 - **Source breakdown**: where data came from (UniFi UDM, Sophos, Wazuh,
   NetFlow/IPFIX, Suricata, Zeek…), events/blocked per source, last received,
   devices; source badge on every finding and event
