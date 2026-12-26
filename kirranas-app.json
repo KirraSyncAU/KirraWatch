@@ -26,6 +26,21 @@
   "docker": {
     "compose": "docker-compose.yml"
   },
-  "sso": "KirraNAS login gate + app password hash; OIDC roadmap",
-  "health": "/api/stats"
+  "sso": {
+    "mode": "kirranas-gatekeeper-signed-headers",
+    "landing_login": true,
+    "app_login_fallback": true,
+    "local_2fa": "totp",
+    "local_passkey": "webauthn-es256",
+    "docs": "docs/SECURITY-SSO.md",
+    "headers": [
+      "X-KirraNAS-User",
+      "X-KirraNAS-Groups",
+      "X-KirraNAS-Timestamp",
+      "X-KirraNAS-Signature"
+    ]
+  },
+  "health": "/kirrawatch-ca.crt",
+  "https_port": 9443,
+  "ca_download": "/kirrawatch-ca.crt"
 }

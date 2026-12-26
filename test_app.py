@@ -342,3 +342,73 @@ class T14(unittest.TestCase):
   self.assertIn("<details class=finding><summary>Receive Wazuh client data",app.PAGE)
   self.assertNotIn("<details class=finding open><summary>Receive Wazuh client data",app.PAGE)
   self.assertIn("<details><summary>Wazuh agent install commands",app.PAGE)
+
+class T15(unittest.TestCase):
+ def test_https_totp_passkey_sso(self):
+  import copy, hashlib, hmac as hmac_mod, struct, subprocess, time
+  # TOTP RFC-style deterministic + recovery one-time
+  self.assertEqual(app.totp_code("JBSWY3DPEHPK3PXP",1234567890),"742275")
+  self.assertTrue(app.verify_totp("JBSWY3DPEHPK3PXP","742275",1234567890))
+  rec={"totp_enabled":True,"totp_secret":"JBSWY3DPEHPK3PXP",
+       "recovery_code_hashes":[app._recovery_hash("ABCD-1234")]}
+  self.assertEqual(app.check_second_factor(rec,"ABCD1234"),(True,True))
+  self.assertEqual(app.check_second_factor(rec,"ABCD1234"),(False,False))
+  # TLS CA + server cert SANs
+  with tempfile.TemporaryDirectory() as d:
+   cfg=copy.deepcopy(app.DEFAULT_CONFIG); cfg["tls"]["cert_dir"]=os.path.join(d,"tls")
+   cfg["tls"]["extra_sans"]=["192.168.11.29","kirrawatch.mahmud.au"]
+   info=app.ensure_tls(cfg,os.path.join(d,"config.json"))
+   self.assertTrue(open(info["ca"],"rb").read().startswith(b"-----BEGIN CERTIFICATE-----"))
+   out=subprocess.run(["openssl","x509","-in",info["cert"],"-noout","-ext","subjectAltName"],
+                      capture_output=True,text=True).stdout
+   for x in ("kirrawatch.local","192.168.11.29","kirrawatch.mahmud.au"): self.assertIn(x,out)
+   self.assertEqual(oct(os.stat(info["key"]).st_mode)[-3:],"600")
+  # KirraNAS signed SSO: trusted proxy + HMAC only
+  cfg=copy.deepcopy(app.DEFAULT_CONFIG)
+  cfg["admin"]={"username":"rasel","salt":"00","hash":"00"}
+  cfg["kirranas_sso"].update({"enabled":True,"shared_secret":"test-secret","trusted_proxies":["127.0.0.1"]})
+  ts=str(int(time.time())); user="rasel"; groups="admin,family"
+  sig=hmac_mod.new(b"test-secret",f"{ts}.{user}.{groups}".encode(),hashlib.sha256).hexdigest()
+  headers={"X-KirraNAS-User":user,"X-KirraNAS-Groups":groups,"X-KirraNAS-Timestamp":ts,"X-KirraNAS-Signature":sig}
+  sess=app.sso_session(cfg,headers,"127.0.0.1")
+  self.assertTrue(sess["sso_admin"]); self.assertEqual(sess["via"],"kirranas-sso")
+  self.assertIsNone(app.sso_session(cfg,headers,"192.168.11.50"))
+  bad=dict(headers); bad["X-KirraNAS-Signature"]="0"*64
+  self.assertIsNone(app.sso_session(cfg,bad,"127.0.0.1"))
+  # Synthetic ES256 passkey registration + login (attestation none)
+  def cbor(v):
+   if isinstance(v,int):
+    return bytes([v]) if 0<=v<24 else b"\x18"+bytes([v]) if 24<=v<256 else bytes([0x20+(-1-v)]) if -24<=v<0 else b"\x38"+bytes([-1-v])
+   if isinstance(v,bytes): return (bytes([0x40+len(v)]) if len(v)<24 else b"\x58"+bytes([len(v)]))+v
+   if isinstance(v,str): b=v.encode(); return (bytes([0x60+len(b)]) if len(b)<24 else b"\x78"+bytes([len(b)]))+b
+   if isinstance(v,dict): return bytes([0xa0+len(v)])+b"".join(cbor(k)+cbor(x) for k,x in v.items())
+   raise TypeError(v)
+  d=0x123456789abcdef123456789abcdef123456789abcdef123456789abcdef1234
+  x,y=app._pmul(d,(app._Gx,app._Gy)); cred=b"cred-1234567890"
+  cose={1:2,3:-7,-1:1,-2:x.to_bytes(32,"big"),-3:y.to_bytes(32,"big")}
+  rp="kirrawatch.local"; cfg["admin"]={"username":"rasel","salt":"00","hash":"00","passkeys":[]}
+  ch=app._challenge("register","rasel")
+  cd=json.dumps({"type":"webauthn.create","challenge":ch,"origin":"https://kirrawatch.local:9443"}).encode()
+  ad=hashlib.sha256(rp.encode()).digest()+bytes([0x45])+struct.pack(">I",1)+b"\x00"*16+struct.pack(">H",len(cred))+cred+cbor(cose)
+  att=cbor({"fmt":"none","attStmt":{},"authData":ad})
+  pk=app.passkey_register_verify(cfg,rp+":9443","https",
+    {"id":app._b64u(cred),"response":{"clientDataJSON":app._b64u(cd),"attestationObject":app._b64u(att)}},"Test")
+  self.assertEqual(pk["name"],"Test")
+  ch=app._challenge("login","rasel")
+  cd=json.dumps({"type":"webauthn.get","challenge":ch,"origin":"https://kirrawatch.local:9443"}).encode()
+  ad=hashlib.sha256(rp.encode()).digest()+bytes([0x05])+struct.pack(">I",2)
+  msg=ad+hashlib.sha256(cd).digest(); z=int.from_bytes(hashlib.sha256(msg).digest(),"big")
+  k=0xfedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+  r=app._pmul(k,(app._Gx,app._Gy))[0]%app._N; s=(pow(k,app._N-2,app._N)*(z+r*d))%app._N
+  def derint(v):
+   b=v.to_bytes((v.bit_length()+7)//8,"big"); return b"\x02"+bytes([len(b)+(b[0]>=128)])+(b"\x00" if b[0]>=128 else b"")+b
+  body=derint(r)+derint(s); sig=b"\x30"+bytes([len(body)])+body
+  self.assertEqual(app.passkey_login_verify(cfg,rp+":9443","https",
+    {"id":app._b64u(cred),"response":{"clientDataJSON":app._b64u(cd),
+     "authenticatorData":app._b64u(ad),"signature":app._b64u(sig)}}),"rasel")
+  with self.assertRaises(Exception):
+   app.passkey_login_verify(cfg,"192.168.11.29:9443","https",{"id":app._b64u(cred),"response":{}})
+  # UI/help/manifest hooks
+  for x in ("Download KirraWatch CA certificate","Register passkey","Set up 2FA","KirraNAS SSO"):
+   self.assertIn(x,app.PAGE)
+  self.assertIn("Login with passkey",app.auth_page("Sign in",cfg=cfg))

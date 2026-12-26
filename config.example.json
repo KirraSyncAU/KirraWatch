@@ -95,5 +95,32 @@
   "agent": {
     "token": "",
     "heartbeat_minutes": 5
+  },
+  "tls": {
+    "enabled": true,
+    "https_port": 9443,
+    "hostname": "kirrawatch.local",
+    "cert_dir": "tls",
+    "extra_sans": []
+  },
+  "security": {
+    "session_hours": 12,
+    "require_2fa": false
+  },
+  "kirranas_sso": {
+    "enabled": false,
+    "trusted_proxies": [
+      "127.0.0.1",
+      "::1"
+    ],
+    "shared_secret": "",
+    "user_header": "X-KirraNAS-User",
+    "groups_header": "X-KirraNAS-Groups",
+    "admin_groups": [
+      "admin",
+      "admins"
+    ],
+    "login_url": "",
+    "require_sso": false
   }
 }

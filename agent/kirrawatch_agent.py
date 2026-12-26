@@ -148,7 +148,7 @@ def send(cfg, payload):
     url = cfg["server"].rstrip("/") + "/api/agent/heartbeat"
     if url.startswith("http://"):
         print("WARNING: http (no TLS) — trusted LAN only. Use https via KirraNAS/TLS proxy off-LAN.", file=sys.stderr)
-    ctx = ssl.create_default_context() if cfg.get("verify_tls", True) else ssl._create_unverified_context()
+    ctx = ssl.create_default_context(cafile=cfg.get("ca_bundle") or None) if cfg.get("verify_tls", True) else ssl._create_unverified_context()
     req = urllib.request.Request(url, data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json",
                  "X-KirraWatch-Token": cfg.get("token", "")})

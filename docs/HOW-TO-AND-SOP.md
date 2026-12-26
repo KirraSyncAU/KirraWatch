@@ -172,3 +172,8 @@ Finish**; verify Windows hostname in Overview source card + Assets.
 - Test a backup restore. Review assets and unknown devices.
 - Patch agents/endpoints. Rotate tokens if staff change.
 - Review alert thresholds and threat-intel list.
+
+
+## Security — HTTPS, 2FA, passkey, KirraNAS SSO
+
+See [SECURITY-SSO.md](SECURITY-SSO.md): download/trust KirraWatch CA, use HTTPS hostname (passkeys need hostname, not IP), enable TOTP 2FA + recovery codes, register passkey, KirraNAS landing-page SSO with local app-login fallback.

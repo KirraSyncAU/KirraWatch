@@ -39,7 +39,7 @@ Options:
   -h, --help      This help
 
 Environment: KIRRA_INSTALL_DIR, KIRRA_SERVICE_USER, KIRRA_BRANCH
-Dashboard:   http://<host>:$PORT/  (LAN only - do not port-forward)
+Dashboard:   https://kirrawatch.local:9443/ (own CA; http://<host>:$PORT/ redirects + agent ingest)
 EOF
 }
 
@@ -99,7 +99,7 @@ log "Installing packages (python3 $EXTRA_PKGS)"
 export DEBIAN_FRONTEND=noninteractive
 run apt-get update -qq
 # shellcheck disable=SC2086
-run apt-get install -y -qq python3 ca-certificates curl tar $EXTRA_PKGS
+run apt-get install -y -qq python3 ca-certificates curl tar openssl $EXTRA_PKGS
 
 if [ "$WITH_DOCKER" = 1 ]; then
   if command -v docker >/dev/null 2>&1; then
@@ -214,12 +214,13 @@ IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 cat <<EOF
 
 $APP_NAME installed.
-  Dashboard : http://$IP:$PORT/
+  Dashboard : https://kirrawatch.local:9443/  (add hostname in DNS/hosts -> $IP)
+  CA cert   : http://$IP:$PORT/kirrawatch-ca.crt  (download + trust once per device)
   Service   : systemctl status $APP
   Logs      : journalctl -u $APP -f
   Update    : re-run this installer (config/state are preserved)
   Uninstall : sudo bash install.sh --uninstall
 
-WARNING: LAN only. The dashboard has no login in v1 - never
-port-forward port $PORT. Add login/SSL before any wider exposure.
+WARNING: LAN only - never port-forward $PORT/9443/5514/2055.
+First run: create admin, then Settings > Security: trust CA, enable 2FA/passkey.
 EOF

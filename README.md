@@ -15,6 +15,8 @@ Feature research/matrix: [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md)
 
 How-to + SOP (Cases workflow, Help Centre, ? help buttons): [docs/HOW-TO-AND-SOP.md](docs/HOW-TO-AND-SOP.md) — also in portal **Help ?** tab and `/api/help.pdf`.
 
+Security (HTTPS own CA, TOTP 2FA, passkey, KirraNAS SSO): [docs/SECURITY-SSO.md](docs/SECURITY-SSO.md)
+
 Part of the Kirra family (KirraEncode, KirraBackup, KirraWatch) by
 Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
 
@@ -60,8 +62,14 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   timeline, bar charts
 - Cases/incidents built in; CSV/JSON export; config GUI for thresholds,
   retention, webhook, indicators and integration links
-- Optional login: `python3 app.py --hash-password '...'` then put hash in
-  `config.json` `auth.password_hash` (empty = LAN no-login demo/dev only)
+- **HTTPS with own CA**: portal `https://kirrawatch.local:9443/`, CA download
+  `/kirrawatch-ca.crt` (trust once per device; check SHA-256 fingerprint in
+  Settings → Security). HTTP 8767 redirects browsers, agent ingest stays
+- **Login hardening**: admin password (PBKDF2, lockout, expiring Secure
+  session) + **TOTP 2FA** with recovery codes + **passkey/WebAuthn ES256**
+  (hostname + HTTPS required, browsers reject passkeys on IPs)
+- **KirraNAS SSO**: landing-page login (KirraNAS 2FA/passkey) → gatekeeper
+  signed headers → KirraWatch signed in; local login remains app fallback
 - KirraNAS app-store manifest: `kirranas-app.json` (native + Docker)
 - SQLite storage with retention pruning (default 30 days)
 - Dashboard on port **8767**: events/blocked/allowed/threats (24h),
@@ -88,7 +96,7 @@ One command, CasaOS-style — installs Python, downloads KirraWatch to
 curl -fsSL https://raw.githubusercontent.com/KirraSyncAU/KirraWatch/main/install.sh | sudo bash
 ```
 
-Then open `http://<host>:8767/` on your LAN.
+Then open `https://kirrawatch.local:9443/` (add hostname in DNS/hosts → host IP; download/trust CA from `http://<host>:8767/kirrawatch-ca.crt` first).
 
 Add `--with-docker` for the one-click Docker installs in the dashboard:
 
@@ -107,10 +115,10 @@ Manual install:
 git clone https://github.com/KirraSyncAU/KirraWatch.git
 cd kirrawatch
 cp config.example.json config.json   # edit as needed
-python3 app.py                       # http://localhost:8767/
+python3 app.py                       # https://kirrawatch.local:9443/ + http://localhost:8767/ redirect
 ```
 
-> LAN only — never port-forward 8767/5514. First run: setup wizard at `/setup` (own admin login, or continue without login on a trusted LAN). Behind KirraNAS, its gatekeeper login is in front.
+> LAN only — never port-forward 8767/9443/5514/2055. First run: setup wizard at `/setup`, then Settings → Security: trust CA, enable 2FA/passkey. Behind KirraNAS, landing-page login + signed SSO headers sign you in; local login is fallback.
 
 ## Quick start
 
@@ -119,7 +127,7 @@ python3 app.py --demo     # try it with sample data
 python3 app.py            # real use; copy config.example.json to config.json first
 ```
 
-Open `http://<host>:8767/`.
+Open `https://kirrawatch.local:9443/` (CA trusted, hostname in DNS/hosts).
 
 ## Point your firewall at it
 
