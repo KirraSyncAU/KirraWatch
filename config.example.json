@@ -9,7 +9,17 @@
   "alerts": {
     "block_rate_per_min": 100,
     "scan_distinct_ports": 15,
-    "auth_failures": 10
+    "auth_failures": 10,
+    "beacon_events": 30,
+    "new_country": true,
+    "high_risk_ports": [
+      23,
+      445,
+      3389,
+      5900,
+      6379,
+      27017
+    ]
   },
   "wazuh": {
     "installed": false,
@@ -20,5 +30,52 @@
     "forward_host": "127.0.0.1",
     "forward_port": 514,
     "passwords": {}
+  },
+  "auth": {
+    "username": "admin",
+    "password_hash": ""
+  },
+  "threat_intel": {
+    "ips": [],
+    "cidrs": [],
+    "source": "manual"
+  },
+  "integrations": {
+    "graylog": {
+      "enabled": false,
+      "url": ""
+    },
+    "elastic": {
+      "enabled": false,
+      "url": ""
+    },
+    "security_onion": {
+      "enabled": false,
+      "url": ""
+    },
+    "velociraptor": {
+      "enabled": false,
+      "url": ""
+    },
+    "thehive": {
+      "enabled": false,
+      "url": ""
+    },
+    "misp": {
+      "enabled": false,
+      "url": ""
+    },
+    "suricata": {
+      "enabled": false,
+      "url": ""
+    },
+    "zeek": {
+      "enabled": false,
+      "url": ""
+    },
+    "splunk": {
+      "enabled": false,
+      "url": ""
+    }
   }
 }

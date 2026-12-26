@@ -9,7 +9,9 @@ and simple alert rules.
 
 ## Screenshot
 
-![KirraWatch dashboard (demo data)](docs/screenshot-dashboard.png)
+![KirraWatch v2 sample (demo data)](docs/screenshot-v2-sample.png)
+
+Feature research/matrix: [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md)
 
 Part of the Kirra family (KirraEncode, KirraBackup, KirraWatch) by
 Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
@@ -17,14 +19,23 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
 ## Features
 
 - Syslog listener, UDP + TCP (default port **5514**, configurable)
-- Parsers: **UniFi UDM** (iptables/CEF-style), **Sophos XG/XGS**
-  (key=value), generic syslog fallback
+- Parsers: **UniFi UDM**, **Sophos XG/XGS**, **pfSense/OPNsense filterlog**,
+  **Suricata EVE JSON**, **Zeek conn JSON**, generic syslog fallback
+- Enrichment: severity 1–10, risk, category, **MITRE ATT&CK mapping**,
+  service name, public/private scope, threat-intel IP/CIDR matching
+- Visual KirraNAS-style tabs: Overview, Events/Hunt, Cases, Threat Intel,
+  Integrations, Settings — cards, donut, timeline, bar charts
+- Cases/incidents built in; CSV/JSON export; config GUI for thresholds,
+  retention, webhook, indicators and integration links
+- Optional login: `python3 app.py --hash-password '...'` then put hash in
+  `config.json` `auth.password_hash` (empty = LAN no-login demo/dev only)
+- KirraNAS app-store manifest: `kirranas-app.json` (native + Docker)
 - SQLite storage with retention pruning (default 30 days)
 - Dashboard on port **8767**: events/blocked/allowed/threats (24h),
   top source IPs, top destination ports, top countries, hourly timeline,
   recent events with text/action/vendor search
-- Alert rules v1: block-rate spike, possible port scan (many distinct
-  destination ports from one IP), repeated authentication failures —
+- Alert rules v1: block-rate spike, port scan, auth brute force, threat-intel hit,
+  possible beaconing, high-risk ports —
   shown in the dashboard, optional webhook POST
 - Demo mode with realistic sample UDM + Sophos events
 - Optional **Wazuh** auto-configuration: one-click install, CEF event forwarding, agent commands (see below)
@@ -60,7 +71,7 @@ cp config.example.json config.json   # edit as needed
 python3 app.py                       # http://localhost:8767/
 ```
 
-> LAN only: no login in v1 — never port-forward port 8767.
+> LAN only — never port-forward 8767/5514. Set a login password hash for real use.
 
 ## Quick start
 
@@ -109,7 +120,7 @@ path, retention days, webhook URL, alert thresholds.
 
 ## Security
 
-**LAN only.** v1 has no login: anyone who can reach port 8767 can see
+**LAN only.** With no password hash set, anyone who can reach port 8767 can see
 your firewall logs. Do not port-forward it. Add a reverse proxy with
 authentication before any wider exposure. Syslog is unauthenticated by
 nature — only accept it from your own network.
@@ -148,8 +159,8 @@ syslog. Demo mode shows the panel with sample status and sends nothing.
 
 ## Roadmap
 
-pfSense/OPNsense parser, file import, email alerts, login, geo lookup
-for IPs without country fields, saved searches.
+OIDC/KirraNAS SSO, MISP feed sync, file import, email alerts, geo lookup,
+saved searches, Splunk HEC / Graylog GELF forwarding, Sigma rule import.
 
 ## License
 
