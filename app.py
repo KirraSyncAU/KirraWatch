@@ -101,9 +101,9 @@ def parse_udm(line):
         tag = m.group(1)
     descr = f.get("descr", "")
     blob = (tag + " " + descr + " " + f.get("act", "")).lower()
-    if tag.endswith("-d") or "drop" in blob or "block" in blob or "deny" in blob:
+    if tag.lower().endswith("-d") or "drop" in blob or "block" in blob or "deny" in blob:
         action = "blocked"
-    elif tag.endswith("-a") or "accept" in blob or "allow" in blob:
+    elif tag.lower().endswith("-a") or "accept" in blob or "allow" in blob:
         action = "allowed"
     else:
         action = _action_from(blob)
