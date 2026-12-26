@@ -70,12 +70,12 @@ function Find-Python {
     $cmd = Get-Command $name -ErrorAction SilentlyContinue
     if (-not $cmd) { continue }
     if ($cmd.Source -like "*\WindowsApps\*") { continue }
-    $args = @()
-    if ($name -like "py*") { $args = @("-3") }
+    $argList = @()
+    if ($name -like "py*") { $argList = @("-3") }
     try {
-      $ver = & $cmd.Source @args --version 2>&1
+      $ver = & $cmd.Source @argList --version 2>&1
       if ($LASTEXITCODE -eq 0 -and "$ver" -match "Python 3\.(9|10|11|12|13|14)") {
-        return @{ Exe = $cmd.Source; Args = $args; Version = "$ver".Trim() }
+        return @{ Exe = $cmd.Source; Args = $argList; Version = "$ver".Trim() }
       }
     } catch { }
   }
