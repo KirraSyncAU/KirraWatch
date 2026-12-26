@@ -92,3 +92,19 @@ class T4(unittest.TestCase):
    self.assertTrue(soc["assets"]["items"]); self.assertTrue(soc["playbooks"])
    self.assertEqual({h["key"] for h in soc["hooks"]},{"unifi_api","wazuh","kirrabackup"})
    self.assertIn("Essential Eight",app.PAGE); self.assertIn("/api/report.txt",app.PAGE)
+
+class T5(unittest.TestCase):
+ def test_glossary_and_source_data_types(self):
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   line='CEF:0|Ubiquiti|UniFi Network|11|201|Threat Detected and Blocked|9|proto=TCP spt=1 dpt=6881 act=blocked UNIFIpolicyName=P2P dst=70.23.138.240 UNIFIsrcClientHostname=KIRRA-HPTV msg=blocked'
+   st.add(app.parse_line(line))
+   st.add(app.netflow_event({"version":10,"src_ip":"192.168.1.50","dst_ip":"8.8.8.8","src_port":51000,"dst_port":443,"protocol_num":6,"bytes":5000,"packets":4},"192.168.1.1"))
+   s=app.plain_summary(st)
+   by={x["label"]:x for x in s["sources"]}
+   self.assertEqual(by["UniFi UDM"]["data_type"],"Syslog CEF")
+   self.assertIn("security diary",by["UniFi UDM"]["meaning"].lower())
+   self.assertIn("NetFlow/IPFIX",by["NetFlow/IPFIX"]["data_type"])
+   terms={g["term"] for g in s["glossary"]}
+   self.assertTrue(any("NetFlow" in t for t in terms)); self.assertTrue(any("CEF"==t for t in terms))
+   self.assertGreaterEqual(app.PAGE.count("What is this?"),12)
