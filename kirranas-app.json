@@ -42,5 +42,32 @@
   },
   "health": "/kirrawatch-ca.crt",
   "https_port": 9443,
-  "ca_download": "/kirrawatch-ca.crt"
+  "ca_download": "/kirrawatch-ca.crt",
+  "security": {
+    "standard": "docs/SECURITY-ESSENTIAL-EIGHT.md",
+    "essential_eight_aligned": true,
+    "https": {
+      "own_ca": true,
+      "ca_download": "/kirrawatch-ca.crt",
+      "port": 9443
+    },
+    "mfa": {
+      "totp": true,
+      "passkey": "webauthn-es256",
+      "recovery_codes": true
+    },
+    "sso": "kirranas-gatekeeper-signed-headers",
+    "least_privilege": true,
+    "audit_log": true,
+    "patch_reporting": true,
+    "backup": "PBS/KirraNAS",
+    "app_control": "signed-installer-roadmap",
+    "macro_settings": "no-macros-executed",
+    "hardening": [
+      "security-headers",
+      "same-origin-post-guard",
+      "login-lockout",
+      "no-default-password"
+    ]
+  }
 }

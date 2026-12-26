@@ -236,3 +236,5 @@ MIT © Rasel Mahmud
 ## Copyright
 
 Copyright and takedown notices: see [COPYRIGHT.md](COPYRIGHT.md) — contact **KirraSyncAU@gmail.com**.
+
+Security standard (all Kirra apps, Essential Eight): [docs/SECURITY-ESSENTIAL-EIGHT.md](docs/SECURITY-ESSENTIAL-EIGHT.md)
