@@ -21,6 +21,10 @@
 #   $env:KIRRA_SIGN_PASS = password, or use Azure Trusted Signing.
 param([switch]$SkipDependencies, [string]$Version = "0.2.0")
 $ErrorActionPreference = "Stop"; Set-Location $PSScriptRoot
+# Native tools (python/pip/wix/iscc) report via exit codes we check
+# ourselves; do not let pwsh turn their stderr into terminating errors.
+$PSNativeCommandUseErrorActionPreference = $false
+Write-Host "Build host: PowerShell $($PSVersionTable.PSVersion), OS $([Environment]::OSVersion.VersionString)"
 if (-not (Test-Path ..\kirrawatch_agent.py) -and -not (Test-Path .\kirrawatch_agent.py)) { throw "kirrawatch_agent.py not found - unzip the full kit so kirrawatch_agent.py sits beside the windows-installer folder" }
 
 function Refresh-Path {

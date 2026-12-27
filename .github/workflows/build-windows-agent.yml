@@ -28,7 +28,13 @@ jobs:
         env:
           KIRRA_SIGN_CERT: ${{ secrets.KIRRA_SIGN_CERT_PATH }}
           KIRRA_SIGN_PASS: ${{ secrets.KIRRA_SIGN_PASS }}
-        run: .\build-windows.ps1 -SkipDependencies
+        run: |
+          Write-Host "python: $(Get-Command python.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)"
+          python --version
+          Write-Host "iscc: $(Get-Command iscc.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)"
+          Write-Host "wix: $(Get-Command wix.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)"
+          try { .\build-windows.ps1 -SkipDependencies }
+          catch { Write-Host "::error::build-windows.ps1 failed: $($_.Exception.Message)"; Write-Host $_.ScriptStackTrace; exit 1 }
       - name: Verify EXE + MSI outputs (fail if either missing)
         shell: pwsh
         run: |
