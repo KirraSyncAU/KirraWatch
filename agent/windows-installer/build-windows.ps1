@@ -19,7 +19,7 @@
 #   -SkipDependencies   do not install anything, use what is already present
 # Signing (optional): set $env:KIRRA_SIGN_CERT = path to .pfx,
 #   $env:KIRRA_SIGN_PASS = password, or use Azure Trusted Signing.
-param([switch]$SkipDependencies)
+param([switch]$SkipDependencies, [string]$Version = "0.2.0")
 $ErrorActionPreference = "Stop"; Set-Location $PSScriptRoot
 if (-not (Test-Path ..\kirrawatch_agent.py) -and -not (Test-Path .\kirrawatch_agent.py)) { throw "kirrawatch_agent.py not found - unzip the full kit so kirrawatch_agent.py sits beside the windows-installer folder" }
 
@@ -213,7 +213,7 @@ Sign-File dist\KirraWatchAgent.exe; Sign-File dist\KirraWatchAgentSetup.exe
 if ($iscc) {
   & $iscc KirraWatchAgent.iss
   if ($LASTEXITCODE -ne 0) { throw "Inno Setup compile failed (exit $LASTEXITCODE)" }
-  Sign-File Output\KirraWatchAgent-Setup-0.1.0.exe
+  Sign-File Output\KirraWatchAgent-Setup-$Version.exe
 } else { Write-Warning "Inno Setup not found - EXE installer skipped. Manual install: winget install JRSoftware.InnoSetup" }
 
 if ($wix) {
@@ -227,17 +227,37 @@ if ($wix) {
       Write-Warning "WiX UI extension install failed (exit $LASTEXITCODE). Manual fix: wix extension add -g $WixUiExtension"
     }
   }
-  & $wix build KirraWatchAgent.wxs -ext WixToolset.UI.wixext -o Output\KirraWatchAgent-0.1.0.msi
+  & $wix build KirraWatchAgent.wxs -ext WixToolset.UI.wixext -o Output\KirraWatchAgent-$Version.msi
   if ($LASTEXITCODE -ne 0) {
     # Do not throw: the EXE installer above already succeeded and should
     # still be listed below. MSI failure is reported as a warning.
     Write-Warning "WiX MSI build failed (exit $LASTEXITCODE) - EXE installer in Output is still usable. Check WiX version is $WixPinnedVersion (wix --version) and extension is installed (wix extension list -g)."
   } else {
-    Sign-File Output\KirraWatchAgent-0.1.0.msi
+    Sign-File Output\KirraWatchAgent-$Version.msi
   }
 } else { Write-Warning "WiX $WixPinnedVersion not available - MSI skipped (EXE installer still built). Manual install: winget install Microsoft.DotNet.SDK.8, then dotnet tool install --global wix --version $WixPinnedVersion, then wix extension add -g $WixUiExtension" }
 
 Write-Host ""
-Write-Host "Build finished. Installers in Output folder:" -ForegroundColor Green
-Get-ChildItem Output | ForEach-Object {
-  "{0}  {1:N0} bytes  SHA256 {2}" -f $_.Name, $_.Length, (Get-FileHash $_.FullName).Hash }
+$expected = @("Output\KirraWatchAgent-Setup-$Version.exe", "Output\KirraWatchAgent-$Version.msi")
+$missing = @($expected | Where-Object { -not (Test-Path $_) })
+if ($missing.Count -gt 0) {
+  Write-Warning "BUILD INCOMPLETE - missing: $($missing -join ', ')"
+  Write-Warning "Check messages above (Inno Setup / WiX 5.0.2). Re-run: .\build-windows.ps1"
+  throw "Missing installer output(s): $($missing -join ', ')"
+}
+Write-Host "Build finished. Installers (version $Version):" -ForegroundColor Green
+foreach ($f in $expected) {
+  $item = Get-Item $f
+  Write-Host ("  {0}  {1:N0} bytes  SHA256 {2}" -f $item.FullName, $item.Length, (Get-FileHash $item.FullName).Hash)
+}
+Write-Host ""
+Write-Host "Next steps (test on HomeHUB or a test PC first):" -ForegroundColor Cyan
+Write-Host "  1. Install/upgrade: run KirraWatchAgent-Setup-$Version.exe (or the .msi)."
+Write-Host "     Upgrade keeps your existing server + token - no need to paste the token again."
+Write-Host "  2. SmartScreen may warn because the build is unsigned: More info -> Run anyway"
+Write-Host "     (only for this trusted KirraWatch build you just made)."
+Write-Host "  3. Verify: portal Overview shows KirraWatch Agent - <hostname> reporting;"
+Write-Host "     scheduled tasks 'KirraWatch Agent' + 'KirraWatch Patch Executor' exist."
+Write-Host "  4. Uninstall test: Settings -> Apps -> KirraWatch Agent -> Uninstall;"
+Write-Host "     choose Yes to delete settings/token (complete removal) or No to keep for reinstall."
+Write-Host "     MSI silent complete removal: msiexec /x KirraWatchAgent-$Version.msi /qn KIRRA_DELETE_DATA=1"

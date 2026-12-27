@@ -89,8 +89,13 @@ class PatchExecutor:
 
     def run(self, job, now=None):
         p = self.verify(job, now=now)
+        if p.get("action", "").startswith(("windows_", "winget_")):
+            validate_windows_packages(p["action"], p.get("packages") or [])
         self.seen.add(p["nonce"])  # consume before running: no retry-replay
-        return self.runner.run(p)
+        runner = self.runner
+        if p.get("action", "").startswith(("windows_", "winget_")) and isinstance(runner, MockAptExecutor):
+            runner = MockWindowsExecutor()
+        return runner.run(p)
 
 
 def parse_apt_simulation(text):
@@ -160,3 +165,129 @@ class AptExecutor:
                 "reboot_required": os.path.exists("/var/run/reboot-required"),
                 "reboot_done": False,
                 "message": (r.stdout or r.stderr or "")[-2000:]}
+
+
+# ---------------------------------------------------------------- Windows
+# Windows Update security/all + winget app updates (separate 'apps' scope).
+# Same split: reporter low-privilege, executor SYSTEM, signed allowlisted
+# jobs only. No arbitrary PowerShell/shell from the portal: the Windows
+# Update script below is a FIXED built-in constant; the portal can only
+# supply validated KB numbers / winget ids inside a signed job.
+ALLOWED_ACTIONS.update({
+    "windows_security_update": "security",
+    "windows_all_update": "all",
+    "winget_app_update": "apps",
+})
+KB_RE = re.compile(r"^KB\d{6,8}$", re.I)
+WINGET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._-]*(\.[A-Za-z0-9][A-Za-z0-9+._-]*)+$")
+
+def validate_windows_packages(action, packages):
+    pkgs = [str(x) for x in (packages or [])]
+    if action in ("windows_security_update", "windows_all_update"):
+        bad = [x for x in pkgs if not KB_RE.match(x)]
+    elif action == "winget_app_update":
+        bad = [x for x in pkgs if not WINGET_RE.match(x)]
+    else:
+        return pkgs
+    if bad:
+        raise JobRejected(f"invalid Windows update id(s): {bad!r}")
+    return pkgs
+
+# Fixed script (never portal-supplied): search, download, install ONLY the
+# KBs passed as validated arguments; create restore point first where
+# System Protection is on; report reboot-required. Exit codes plain-mapped.
+WINDOWS_UPDATE_SCRIPT = r"""
+param([Parameter(Mandatory=$true)][string[]]$Kb)
+$ErrorActionPreference='Stop'
+try { Checkpoint-Computer -Description 'KirraWatch pre-patch restore point' -RestorePointType MODIFY_SETTINGS } catch { Write-Output "restore point skipped: $($_.Exception.Message)" }
+$session = New-Object -ComObject Microsoft.Update.Session
+$searcher = $session.CreateUpdateSearcher()
+$result = $searcher.Search("IsInstalled=0 and IsHidden=0")
+$want = @($result.Updates | Where-Object { $u=$_; @($u.KBArticleIDs | ForEach-Object { "KB$_" }) | Where-Object { $Kb -contains $_ } })
+if (-not $want) { Write-Output 'no matching updates found (already installed?)'; exit 2 }
+$coll = New-Object -ComObject Microsoft.Update.UpdateColl
+$want | ForEach-Object { [void]$coll.Add($_) }
+$dl = $session.CreateUpdateDownloader(); $dl.Updates = $coll; [void]$dl.Download()
+$inst = $session.CreateUpdateInstaller(); $inst.Updates = $coll
+$r = $inst.Install()
+Write-Output ("result=" + $r.ResultCode + " reboot=" + $r.RebootRequired)
+if ($r.ResultCode -in 2,3) { exit 0 } else { exit 1 }
+"""
+
+def windows_argv(action, packages):
+    """Exact argv lists only — never a shell string from the portal."""
+    pkgs = validate_windows_packages(action, packages)
+    if action == "winget_app_update":
+        # one argv per app id, exact-id match, silent, agreements pre-accepted
+        return [["winget", "upgrade", "--id", x, "--exact", "--silent",
+                 "--accept-source-agreements", "--accept-package-agreements",
+                 "--disable-interactivity"] for x in pkgs]
+    if action in ("windows_security_update", "windows_all_update"):
+        return [["powershell.exe", "-NoProfile", "-NonInteractive",
+                 "-ExecutionPolicy", "Bypass", "-Command",
+                 WINDOWS_UPDATE_SCRIPT, "-Kb"] + pkgs]
+    raise JobRejected(f"action not allowlisted: {action!r}")
+
+def parse_winget_upgrade(text):
+    """Parse `winget upgrade` table -> [{id,name,version,available}]."""
+    out = []
+    for line in str(text or "").splitlines():
+        m = re.match(r"^(.+?)\s{2,}([A-Za-z0-9][\w+.-]*\.[A-Za-z0-9][\w+.-]*)\s+(\S+)\s+(\S+)\s*$", line.strip())
+        if m and WINGET_RE.match(m.group(2)):
+            out.append({"name": m.group(1).strip(), "id": m.group(2),
+                        "version": m.group(3), "available": m.group(4)})
+    return out
+
+def windows_disk_precheck(free_gb, download_mb, headroom_gb=2.0):
+    required = round(download_mb/1024 + headroom_gb, 2)
+    ok = float(free_gb) >= required
+    return {"ok": ok, "warn_low": ok and float(free_gb) < 15,
+            "free_gb": float(free_gb), "required_gb": required,
+            "plain": (f"{float(free_gb):.1f} GB free on system drive, needs about "
+                      f"{required:.1f} GB. " +
+                      ("BLOCKED — free space / bigger drive first." if not ok else
+                       "Low space — proceed carefully, free space soon." if float(free_gb) < 15
+                       else "Enough free space."))}
+
+class MockWindowsExecutor:
+    """SAMPLE Windows executor: simulates, patches/reboots NOTHING."""
+    sample = True
+    def run(self, payload):
+        action = payload.get("action")
+        pkgs = validate_windows_packages(action, payload.get("packages") or [])
+        updates = payload.get("updates") or []
+        reboot = any(u.get("reboot") for u in updates)
+        return {"ok": True, "sample": True, "patched": pkgs,
+                "reboot_required": reboot, "reboot_done": False,
+                "restore_point": "sample — real run creates a restore point first where System Protection is on",
+                "message": (f"SAMPLE: simulated Windows {payload.get('scope')} update of "
+                            f"{len(pkgs)} item(s) ({', '.join(pkgs)}); nothing was changed."),
+                "rollback_note": "Sample — no rollback needed. Real: restore point + update history; no automatic rollback promise."}
+
+class WindowsExecutor:
+    """Real Windows executor — disabled in sample, two explicit opt-ins."""
+    sample = False
+    def __init__(self, allow_real=False):
+        self.allow_real = bool(allow_real)
+    def run(self, payload):
+        if not self.allow_real or os.environ.get("KIRRAWATCH_PATCH_REAL") != "1":
+            raise JobRejected("real Windows patching disabled (sample) — enable only "
+                              "on a named test device with Rasel's approval")
+        if payload.get("action") == "reboot_device":
+            raise JobRejected("real reboot disabled (sample) — separate confirmation on a named test device only")
+        import subprocess
+        results = []
+        for argv in windows_argv(payload["action"], payload.get("packages") or []):
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=3600)
+            results.append({"argv0": argv[0], "code": r.returncode,
+                            "out": (r.stdout or r.stderr or "")[-1000:]})
+            if r.returncode != 0:
+                return {"ok": False, "sample": False, "patched": [],
+                        "reboot_required": False, "reboot_done": False,
+                        "message": "Windows update failed (plain English: an update did not install; "
+                                   "check free disk space, Windows Update service, and update history, then retry).",
+                        "detail": results}
+        reboot = any("reboot=True" in x["out"] for x in results)
+        return {"ok": True, "sample": False, "patched": payload.get("packages") or [],
+                "reboot_required": reboot, "reboot_done": False, "detail": results,
+                "message": "Windows updates installed; reboot " + ("required — confirm separately." if reboot else "not required.")}

@@ -74,6 +74,18 @@ Consent is **per device**, revocable anytime, and must be re-confirmed every
 
 ![Sample screenshot: Patch now consent card for KirraWatch Agent — ashi-VM-mint with once/always choices and ask-before-reboot ticked](screenshots/03-patch-consent.png)
 
+### Windows devices (HomeHUB)
+
+Same flow, Windows words: dry-run shows **KB number, title, size and
+reboot need** for Windows Update; **app updates (winget)** are a separate
+consent. A **disk-space precheck** warns when C: is low (HomeHUB sample:
+7.2 GB free) and **blocks** below the limit — free space or a bigger
+drive first. A **restore point** is created before real patching where
+System Protection is on. Reboot still waits in Action Needed for your
+separate confirmation. Sample only: nothing is patched yet.
+
+![Sample screenshot: Windows KB dry-run for KirraWatch Agent — HomeHUB with disk precheck low-space warning, restore point note, numbered callouts](screenshots/13-windows-patch.png)
+
 ## 4. Confirm it's you
 
 Privileged tasks (patch, always-consent, reboot) ask you to confirm it's

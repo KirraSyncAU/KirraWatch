@@ -52,6 +52,28 @@ one source of truth, refreshed every 30s and on tab change.
 - [ ] Reboot confirmed separately if required; verify again after
 - [ ] Auto-close only if all guards pass; otherwise owner + next step + due date
 
+### Windows patching + desktop build (0.2.0)
+
+- Scopes: `security`/`all` = Windows Update KBs; `apps` = winget app
+  updates, **separate consent** (`always_apps`); `always_all` does not
+  cover apps. Signed allowlisted actions only
+  (`windows_security_update`, `windows_all_update`, `winget_app_update`);
+  KB/winget ids validated; fixed built-in update script — **no arbitrary
+  PowerShell/shell from the portal**. SYSTEM executor task split from
+  reporter task; mock/sample until named test device enables real.
+- Dry-run: KB/title/size/reboot + **disk precheck** (download + 2 GB
+  headroom; warn <15 GB free, block below required — HomeHUB C: lesson)
+  + restore-point note. Failure = plain English, case stays open,
+  Agent Actions/weekly record platform, updates, disk, restore point.
+- Build on desktop: `agent\windows-installer\Build-KirraWatchAgent.cmd`
+  (one command; winget deps Python/Inno/.NET/WiX 5.0.2 pinned; verifies
+  EXE+MSI sizes/SHA256). See `agent/windows-installer/README-BUILD-WINDOWS.md`.
+  Upgrade preserves config/token; uninstall asks optional data delete
+  (MSI: `KIRRA_DELETE_DATA=1`). Unsigned: SmartScreen More info → Run anyway.
+
+![Sample screenshot: Windows patch SOP dry-run KB/size/reboot with disk precheck and restore point](screenshots/13-windows-patch.png)
+![Sample screenshot: one-command desktop build EXE+MSI outputs verified with SHA256](screenshots/14-build-windows.png)
+
 ## 2. Roles (RACI)
 
 | Activity | End user | Tech/admin | Device owner | KirraWatch Agent (device) |

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- KirraWatch Agent - WiX v4/v5 MSI definition
-     Build:  wix build KirraWatchAgent.wxs -o Output\KirraWatchAgent-0.1.0.msi
-     Silent: msiexec /i KirraWatchAgent-0.1.0.msi /qn SERVER=http://192.168.11.9:8767 TOKEN=xxxx
-     Uninstall: msiexec /x KirraWatchAgent-0.1.0.msi /qn   (removes task + config)
+     Build:  wix build KirraWatchAgent.wxs -o Output\KirraWatchAgent-0.2.0.msi
+     Silent: msiexec /i KirraWatchAgent-0.2.0.msi /qn SERVER=http://192.168.11.9:8767 TOKEN=xxxx
+     Uninstall: msiexec /x KirraWatchAgent-0.2.0.msi /qn   (removes tasks; add KIRRA_DELETE_DATA=1 to also delete config/token)
      Group Policy / Intune / SCCM friendly. Unsigned unless signed after build. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="KirraWatch Agent" Manufacturer="KirraSync AU" Version="0.1.0"
+  <Package Name="KirraWatch Agent" Manufacturer="KirraSync AU" Version="0.2.0"
            UpgradeCode="8f3a2c41-6b7d-4e9a-a1c2-4b5d6e7f8091" Scope="perMachine">
     <MajorUpgrade DowngradeErrorMessage="A newer KirraWatch Agent is already installed." />
     <MediaTemplate EmbedCab="yes" />
@@ -13,6 +13,9 @@
     <Property Id="ARPPRODUCTICON" Value="KirraWatch.ico" />
     <Property Id="ARPHELPLINK" Value="https://kirrasync.au" />
     <Property Id="SERVER" Secure="yes" />
+    <!-- Optional data delete on uninstall: msiexec /x ... KIRRA_DELETE_DATA=1
+         Default keeps config/token for upgrade/clean reinstall. -->
+    <Property Id="KIRRA_DELETE_DATA" Secure="yes" />
     <Property Id="TOKEN" Secure="yes" Hidden="yes" />
     <WixVariable Id="WixUIBannerBmp" Value="assets\banner.bmp" />
     <WixVariable Id="WixUIDialogBmp" Value="assets\wizard.bmp" />
@@ -31,8 +34,13 @@
         </Component>
         <Component Id="IconFile" Guid="a1b2c3d4-1111-4000-8000-000000000003">
           <File Source="assets\kirrawatch.ico" KeyPath="yes" />
+        </Component>
+        <Component Id="DeleteData" Guid="a1b2c3d4-1111-4000-8000-000000000004">
+          <Condition>REMOVE="ALL" AND KIRRA_DELETE_DATA="1"</Condition>
           <RemoveFile Id="RemoveConfig" Name="kirrawatch-agent.json" On="uninstall" />
           <RemoveFile Id="RemoveState" Name="kirrawatch-agent-state.json" On="uninstall" />
+          <RegistryValue Root="HKLM" Key="Software\KirraSyncAU\KirraWatchAgent"
+                         Name="DeleteDataMarker" Type="integer" Value="1" KeyPath="yes" />
         </Component>
       </Directory>
     </StandardDirectory>
@@ -45,15 +53,20 @@
     <CustomAction Id="RemoveTask" Directory="INSTALLFOLDER" Execute="deferred"
                   Impersonate="no" Return="ignore"
                   ExeCommand="schtasks.exe /Delete /TN &quot;KirraWatch Agent&quot; /F" />
+    <CustomAction Id="RemoveExecutorTask" Directory="INSTALLFOLDER" Execute="deferred"
+                  Impersonate="no" Return="ignore"
+                  ExeCommand="schtasks.exe /Delete /TN &quot;KirraWatch Patch Executor&quot; /F" />
     <InstallExecuteSequence>
       <Custom Action="ConfigureAgent" After="InstallFiles"
               Condition="NOT Installed AND SERVER AND TOKEN" />
       <Custom Action="RemoveTask" Before="RemoveFiles"
               Condition="Installed AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RemoveExecutorTask" Before="RemoveFiles"
+              Condition="Installed AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
 
     <Feature Id="Main" Title="KirraWatch Agent" Level="1">
-      <ComponentRef Id="AgentExe" /><ComponentRef Id="SetupExe" /><ComponentRef Id="IconFile" />
+      <ComponentRef Id="AgentExe" /><ComponentRef Id="SetupExe" /><ComponentRef Id="IconFile" /><ComponentRef Id="DeleteData" />
     </Feature>
   </Package>
 </Wix>

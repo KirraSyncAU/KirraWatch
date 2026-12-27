@@ -1,8 +1,8 @@
 ; KirraWatch Agent - Inno Setup script (EXE installer)
 ; Build: ISCC.exe KirraWatchAgent.iss   (after PyInstaller, dist\*.exe)
-; Silent: KirraWatchAgent-Setup-0.1.0.exe /VERYSILENT /SERVER=http://192.168.11.9:8767 /TOKEN=xxxx
+; Silent: KirraWatchAgent-Setup-0.2.0.exe /VERYSILENT /SERVER=http://192.168.11.9:8767 /TOKEN=xxxx
 #define MyAppName "KirraWatch Agent"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "0.2.0"
 #define MyAppPublisher "KirraSync AU"
 
 [Setup]
@@ -49,11 +49,13 @@ Filename: "{app}\KirraWatchAgentSetup.exe"; Description: "Configure KirraWatch A
 [UninstallRun]
 Filename: "schtasks.exe"; Parameters: "/End /TN ""KirraWatch Agent"""; Flags: runhidden; RunOnceId: "StopTask"
 Filename: "schtasks.exe"; Parameters: "/Delete /TN ""KirraWatch Agent"" /F"; Flags: runhidden; RunOnceId: "DeleteTask"
+Filename: "schtasks.exe"; Parameters: "/Delete /TN ""KirraWatch Patch Executor"" /F"; Flags: runhidden; RunOnceId: "DeleteExecutorTask"
 
+; Config/token/state are NOT deleted automatically: uninstall asks
+; (optional data delete). Silent uninstall keeps data unless /DELETEDATA.
 [UninstallDelete]
-Type: files; Name: "{app}\kirrawatch-agent-state.json"
-; kirrawatch-agent.json (contains token) is removed on uninstall:
-Type: files; Name: "{app}\kirrawatch-agent.json"
+Type: files; Name: "{app}\kirrawatch-agent-state.json"; Check: DeleteData
+Type: files; Name: "{app}\kirrawatch-agent.json"; Check: DeleteData
 
 [Code]
 var ServerPage: TInputQueryWizardPage;
@@ -81,4 +83,14 @@ end;
 function GetServer(Param: String): String; begin Result := ServerPage.Values[0]; end;
 function GetToken(Param: String): String; begin Result := ServerPage.Values[1]; end;
 function HasServerToken: Boolean; begin Result := (GetServer('') <> '') and (GetToken('') <> ''); end;
-function NoServerToken: Boolean; begin Result := not HasServerToken; end;
+function ConfigExists: Boolean; begin Result := FileExists(ExpandConstant('{app}\kirrawatch-agent.json')); end;
+{ Upgrade with existing config/token: do not re-open setup, keep settings. }
+function NoServerToken: Boolean; begin Result := (not HasServerToken) and (not ConfigExists); end;
+function DeleteData: Boolean;
+begin
+  if ParamValue('DELETEDATA') = '1' then Result := True
+  else if UninstallSilent then Result := False
+  else Result := MsgBox('Delete KirraWatch Agent settings and token as well?' + #13#10 +
+    'Yes = complete removal. No = keep settings for a clean reinstall/upgrade.',
+    mbConfirmation, MB_YESNO) = IDYES;
+end;

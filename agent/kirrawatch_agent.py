@@ -46,7 +46,7 @@ def inventory():
             "arch": platform.machine(), "python": platform.python_version(),
             "user": getpass.getuser(), "ip": local_ip(),
             "disk_total_gb": round(total/1e9, 1), "disk_free_gb": round(free/1e9, 1),
-            "memory": mem, "agent_version": "0.1.0"}
+            "memory": mem, "agent_version": "0.2.0"}
 
 def patch_status():
     """Best-effort pending-update count. Honest: 'unknown' when the OS tool
@@ -192,7 +192,20 @@ def main():
     ap.add_argument("--once", action="store_true"); ap.add_argument("--loop", action="store_true")
     ap.add_argument("--status", action="store_true"); ap.add_argument("--tray", action="store_true")
     ap.add_argument("--install-plan", action="store_true")
+    ap.add_argument("--version", action="store_true")
+    ap.add_argument("--windows-patch-plan", action="store_true",
+                    help="print SAMPLE Windows Update/winget dry-run plan (mock, patches nothing)")
     a = ap.parse_args()
+    if a.version:
+        print("KirraWatch Agent 0.2.0"); return
+    if a.windows_patch_plan:
+        total, used, free = shutil.disk_usage(os.path.abspath(os.sep))
+        print(json.dumps({"sample": True, "device": socket.gethostname(),
+          "agent": f"KirraWatch Agent — {socket.gethostname()}",
+          "disk_free_gb": round(free/1e9, 1),
+          "note": "SAMPLE plan only — signed allowlisted jobs, SYSTEM executor split from reporter, restore point first, reboot separate. Nothing patched.",
+          "scopes": {"security": "Windows Update security KBs", "all": "Windows Update all",
+                     "apps": "winget app updates (separate consent)"}}, indent=2)); return
     if a.install_plan:
         print(INSTALL_PLAN); return
     cfg = {}

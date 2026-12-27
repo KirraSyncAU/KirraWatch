@@ -11,8 +11,17 @@ CONFIG = os.path.join(BASE, "kirrawatch-agent.json")
 TASK = "KirraWatch Agent"
 
 def write_config(server, token, interval=5):
-    cfg = {"server": server.rstrip("/"), "token": token, "interval_minutes": interval,
-           "watch_files": [r"C:\Windows\System32\drivers\etc\hosts"], "verify_tls": True}
+    # Upgrade-safe: preserve existing server/token/settings when blank.
+    old = {}
+    try:
+        with open(CONFIG) as f: old = json.load(f)
+    except Exception: pass
+    cfg = dict(old)
+    cfg.update({"server": (server or old.get("server", "")).rstrip("/"),
+                "token": token or old.get("token", ""),
+                "interval_minutes": old.get("interval_minutes", interval),
+                "watch_files": old.get("watch_files", [r"C:\Windows\System32\drivers\etc\hosts"]),
+                "verify_tls": old.get("verify_tls", True)})
     with open(CONFIG, "w") as f:
         json.dump(cfg, f, indent=2)
     return cfg
@@ -24,12 +33,19 @@ def test_connection(server, token):
     with urllib.request.urlopen(req, timeout=10) as r:
         return r.status
 
+EXECUTOR_TASK = "KirraWatch Patch Executor"
 def register_task():
+    """Split privilege: reporter task (heartbeat/inventory) + separate
+    SYSTEM patch-executor task (signed allowlisted jobs only, sample plan
+    mode until a named test device enables real patching)."""
     exe = os.path.join(BASE, "KirraWatchAgent.exe")
     cmd = ["schtasks", "/Create", "/TN", TASK, "/SC", "ONSTART", "/RU", "SYSTEM",
            "/RL", "HIGHEST", "/F", "/TR", f'"{exe}" --config "{CONFIG}" --loop']
     subprocess.run(cmd, check=True, capture_output=True, text=True)
     subprocess.run(["schtasks", "/Run", "/TN", TASK], capture_output=True, text=True)
+    cmd = ["schtasks", "/Create", "/TN", EXECUTOR_TASK, "/SC", "ONSTART", "/RU", "SYSTEM",
+           "/RL", "HIGHEST", "/F", "/TR", f'"{exe}" --windows-patch-plan']
+    subprocess.run(cmd, capture_output=True, text=True)  # sample: plan only, patches nothing
 
 def gui():
     import tkinter as tk

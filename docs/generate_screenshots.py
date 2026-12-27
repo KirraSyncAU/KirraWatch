@@ -290,4 +290,40 @@ s.callout(1, mx, my); s.callout(2, 1048, 548); s.callout(3, 1048, 594)
 s.text(40, 688, "1  Action Needed first in menu, count badge (greyed at 0).   2  Action button jumps to pending list.   3  Top after scrolling; Menu from anywhere, Esc/outside closes.", 15, True, GOLD, 112)
 s.save("12-floating-menu.png", "floating dock menu, Action Needed first")
 
+# 13 windows patch dry-run
+s = Shot("Cases", "Windows patch — dry-run first (sample)")
+y = s.card(40, 116, 1160, 520, "Auto-patch — KirraWatch Agent — HomeHUB (192.168.11.160)")
+x = s.badge(64, y, "SAMPLE — patches nothing yet", AMBER)
+x = s.badge(x, y, "Windows Update security"); y += 52
+for kb, title, size, reboot in [
+    ("KB5034441", "2026-01 Cumulative Update for Windows 11 (security)", "420 MB", "reboot"),
+    ("KB5034123", "Security Update for Microsoft Defender Antivirus", "180 MB", "no reboot")]:
+    y = s.text(64, y, f"{kb} — {title} · {size} · {reboot}", 17, True, INK, 94); y += 6
+y = s.text(64, y + 6, "Disk precheck: 7.2 GB free on C:, needs about 2.6 GB. Low free space — patch can proceed, free space soon / bigger drive recommended. Below the limit it BLOCKS.", 16, True, GOLD, 94)
+y = s.text(64, y + 8, "Restore point created first where System Protection is on. Consent: once / always security / always all; winget app updates are a separate consent. Signed allowlisted job only — no arbitrary PowerShell from the portal. SYSTEM executor split from reporter.", 16, False, MUTED, 94)
+x = 64; y += 16
+x = s.button(x, y, "Save consent & Patch now (sample)", True); s.button(x, y, "Cancel")
+s.callout(1, 40, 116); s.callout(2, 64, y)
+s.text(40, 688, "1  Check KB list + disk warning for THIS device.   2  Confirm it's you, then patch; reboot stays separate in Action Needed.", 15, True, GOLD, 112)
+s.save("13-windows-patch.png", "Windows KB dry-run, disk precheck, restore point")
+
+# 14 desktop build
+s = Shot("Build", "Build-KirraWatchAgent.cmd — one command")
+y = s.card(40, 116, 1160, 520, "PowerShell — agent\\windows-installer")
+lines = [
+    (".\\Build-KirraWatchAgent.cmd", True, GOLD),
+    ("Python: Python 3.12.x  ·  Inno Setup 6  ·  WiX 5.0.2 (pinned)", False, INK),
+    ("Building KirraWatchAgent.exe + KirraWatchAgentSetup.exe ...", False, MUTED),
+    ("Build finished. Installers (version 0.2.0):", True, INK),
+    ("  Output\\KirraWatchAgent-Setup-0.2.0.exe  25,xxx,xxx bytes  SHA256 AB12...", False, INK),
+    ("  Output\\KirraWatchAgent-0.2.0.msi        24,xxx,xxx bytes  SHA256 CD34...", False, INK),
+    ("Next: install/upgrade (keeps server+token), verify in portal,", False, MUTED),
+    ("SmartScreen unsigned: More info -> Run anyway (trusted build only).", False, GOLD),
+]
+for text, bold, color in lines:
+    y = s.text(64, y, text, 17, bold, color, 96); y += 10
+s.callout(1, 40, 116)
+s.text(40, 688, "1  One command installs deps via winget, builds EXE+MSI, verifies sizes + SHA256. No token/password in script.", 15, True, GOLD, 112)
+s.save("14-build-windows.png", "one-command desktop EXE+MSI build")
+
 print("done", len(os.listdir(OUT)))

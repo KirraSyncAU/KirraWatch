@@ -323,7 +323,7 @@ class T13(unittest.TestCase):
   self.assertEqual(len(topic),1)
   joined=" ".join(topic[0]["steps"])
   for x in ("Show existing agent token","Copy token","192.168.11.29:8767",
-            "KirraWatchAgent-Setup-0.1.0.exe","KirraWatchAgent-0.1.0.msi",
+            "KirraWatchAgent-Setup-0.2.0.exe","KirraWatchAgent-0.2.0.msi",
             "More info","Do not generate"):
    self.assertIn(x,joined+topic[0]["plain"])
   h=app.help_html()
@@ -977,3 +977,62 @@ class T21(unittest.TestCase):
    txt=open(os.path.join(base,rel)).read()
    self.assertIn('12-floating-menu.png',txt)
    self.assertIn('Action Needed (0)',txt)
+
+class T22(unittest.TestCase):
+ def test_windows_patch_sample_and_build_kit(self):
+  import sys
+  sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(app.__file__)),"agent"))
+  import patch_executor as pe
+  # dry-run KB/title/size/reboot + disk warn/block + restore note
+  d=app.patch_dry_run("HomeHUB","security","windows")
+  self.assertEqual(d["packages"],["KB5034441","KB5034123"])
+  self.assertTrue(d["updates"][0]["reboot"]); self.assertTrue(d["disk_precheck"]["warn_low"])
+  self.assertIn("restore point",d["plain"])
+  self.assertFalse(app.patch_dry_run("HomeHUB","apps","windows",1.0)["disk_precheck"]["ok"])
+  # winget separate consent
+  self.assertFalse(app.consent_covers({"scope":"always_all"},"apps")[0])
+  self.assertTrue(app.consent_covers({"scope":"always_apps"},"apps")[0])
+  self.assertFalse(app.consent_covers({"scope":"always_apps"},"security")[0])
+  # executor allowlist/validation/argv, no portal shell
+  self.assertEqual(pe.ALLOWED_ACTIONS["winget_app_update"],"apps")
+  self.assertEqual(pe.windows_argv("winget_app_update",["Google.Chrome"])[0][:4],
+                   ["winget","upgrade","--id","Google.Chrome"])
+  with self.assertRaises(pe.JobRejected):
+   pe.validate_windows_packages("windows_security_update",["KB1;evil"])
+  with self.assertRaises(pe.JobRejected):
+   pe.WindowsExecutor().run({"action":"windows_security_update","packages":["KB5034441"]})
+  mock=pe.MockWindowsExecutor().run({"action":"windows_security_update","scope":"security",
+    "packages":["KB5034441"],"updates":[{"reboot":True}]})
+  self.assertTrue(mock["sample"] and mock["reboot_required"] and not mock["reboot_done"])
+  self.assertEqual(pe.parse_winget_upgrade("Google Chrome  Google.Chrome  120.0  121.0")[0]["id"],"Google.Chrome")
+  self.assertFalse(pe.windows_disk_precheck(1.0,600)["ok"])
+  # portal run: windows security -> reboot pending; disk block -> blocked, case open
+  with tempfile.TemporaryDirectory() as td:
+   st=app.Store(os.path.join(td,"t.db")); cfg={}
+   r=app.run_patch_sample(st,cfg,"HomeHUB","security","Rasel",platform="windows")
+   self.assertTrue(r["ok"] and r["reboot_required"] and r["pending_action"])
+   self.assertEqual(r["platform"],"windows")
+   r2=app.run_patch_sample(st,cfg,"HomeHUB","apps","Rasel",platform="windows",disk_free_gb=0.5)
+   self.assertFalse(r2["ok"]); self.assertIn("Disk precheck",r2["error"])
+  # version + build kit + installer preserve/optional-delete + workflow verify
+  base=os.path.dirname(os.path.abspath(app.__file__))
+  def read(rel): return open(os.path.join(base,rel),errors="ignore").read()
+  self.assertIn('"agent_version": "0.2.0"',read("agent/kirrawatch_agent.py"))
+  cmd=read("agent/windows-installer/Build-KirraWatchAgent.cmd")
+  self.assertIn("build-windows.ps1",cmd); self.assertIn("ExecutionPolicy Bypass",cmd)
+  self.assertNotIn("TOKEN=",cmd.replace("No token",""))
+  build=read("agent/windows-installer/build-windows.ps1")
+  for frag in ['"0.2.0"',"WiX 5.0.2","SHA256","BUILD INCOMPLETE","SmartScreen","keeps your existing server"]:
+   self.assertIn(frag,build)
+  self.assertIn("ConfigExists",read("agent/windows-installer/KirraWatchAgent.iss"))
+  self.assertIn("DeleteData",read("agent/windows-installer/KirraWatchAgent.iss"))
+  self.assertIn("KIRRA_DELETE_DATA",read("agent/windows-installer/KirraWatchAgent.wxs"))
+  self.assertIn("KirraWatch Patch Executor",read("agent/windows-installer/kirrawatch_setup.py"))
+  wf=read(".github/workflows/build-windows-agent.yml")
+  self.assertIn("workflow_dispatch",wf); self.assertIn('tags: ["v*"]',wf)
+  self.assertIn("if-no-files-found: error",wf); self.assertIn("Verify EXE + MSI",wf)
+  self.assertIn("help-13-windows-patch.png",app.help_html())
+  self.assertIn("help-14-build-windows.png",app.help_html())
+  for rel in ["assets/help-13-windows-patch.png","assets/help-14-build-windows.png",
+              "agent/windows-installer/README-BUILD-WINDOWS.md"]:
+   self.assertTrue(os.path.getsize(os.path.join(base,rel))>1000,rel)

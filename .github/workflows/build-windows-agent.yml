@@ -3,6 +3,11 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
+permissions:
+  contents: read
+concurrency:
+  group: build-windows-agent
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: windows-latest
@@ -24,7 +29,18 @@ jobs:
           KIRRA_SIGN_CERT: ${{ secrets.KIRRA_SIGN_CERT_PATH }}
           KIRRA_SIGN_PASS: ${{ secrets.KIRRA_SIGN_PASS }}
         run: .\build-windows.ps1 -SkipDependencies
+      - name: Verify EXE + MSI outputs (fail if either missing)
+        shell: pwsh
+        run: |
+          $exe = "agent/windows-installer/Output/KirraWatchAgent-Setup-0.2.0.exe"
+          $msi = "agent/windows-installer/Output/KirraWatchAgent-0.2.0.msi"
+          foreach ($f in @($exe, $msi)) {
+            if (-not (Test-Path $f)) { throw "Missing build output: $f" }
+            $h = (Get-FileHash $f -Algorithm SHA256).Hash
+            "$f  $((Get-Item $f).Length) bytes  SHA256 $h" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }
       - uses: actions/upload-artifact@v4
         with:
-          name: KirraWatchAgent-windows
+          name: KirraWatchAgent-windows-0.2.0
           path: agent/windows-installer/Output/*
+          if-no-files-found: error

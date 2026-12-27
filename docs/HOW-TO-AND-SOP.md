@@ -143,8 +143,8 @@ IP/port/firewall, then send a test event.
 
 ![Windows EXE/MSI agent install — sample screenshot, token masked](screenshot-windows-agent-install.png)
 
-Windows EXE/MSI: run `KirraWatchAgent-Setup-0.1.0.exe` or
-`KirraWatchAgent-0.1.0.msi`; SmartScreen unsigned warning → **More info →
+Windows EXE/MSI: run `KirraWatchAgent-Setup-0.2.0.exe` or
+`KirraWatchAgent-0.2.0.msi`; SmartScreen unsigned warning → **More info →
 Run anyway** only for your trusted build; server
 `http://192.168.11.29:8767`; paste existing token; **Next → Install →
 Finish**; verify Windows hostname in Overview source card + Assets.

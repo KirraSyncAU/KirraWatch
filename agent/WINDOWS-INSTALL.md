@@ -16,8 +16,8 @@ Defender/firewall, login and watched-file evidence directly to KirraWatch.
 
 ![Windows EXE/MSI install — sample screenshot, token masked](../docs/screenshot-windows-agent-install.png)
 
-EXE/MSI install: run `KirraWatchAgent-Setup-0.1.0.exe` or
-`KirraWatchAgent-0.1.0.msi`; SmartScreen unsigned warning → **More info →
+EXE/MSI install: run `KirraWatchAgent-Setup-0.2.0.exe` or
+`KirraWatchAgent-0.2.0.msi`; SmartScreen unsigned warning → **More info →
 Run anyway** only for your trusted build; server
 `http://192.168.11.29:8767`; paste existing token; **Next → Install →
 Finish**; verify Windows hostname in KirraWatch Overview + Assets.
