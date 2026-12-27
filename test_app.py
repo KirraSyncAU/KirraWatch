@@ -665,3 +665,38 @@ class T18(unittest.TestCase):
      self.assertIn(a, acts)
    finally:
     srv.shutdown(); srv.server_close(); app.SESSIONS.pop(token, None)
+ def test_agent_actions_log_and_weekly_report(self):
+  import copy, threading, time, urllib.request, urllib.error
+  from http.server import ThreadingHTTPServer
+  self.assertIn("Agent Actions log", app.PAGE); self.assertIn("loadAgentActions", app.PAGE)
+  self.assertIn("esc(a.headline)", app.PAGE)  # XSS escape
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db")); cfg=copy.deepcopy(app.DEFAULT_CONFIG); cfg["tls"]={"enabled":False}
+   app.create_own_admin(cfg,None,"Rasel","CorrectHorse9","CorrectHorse9")
+   app.log_agent_action(st,"<script>x</script>","patch","blocked","Patch blocked on <b>dev</b>: no consent",actor="Rasel",detail={"error":"no consent"})
+   r=app.run_patch_sample(st,cfg,"ashi-VM-mint","security","Rasel")
+   self.assertTrue(r["ok"])
+   rows=app.agent_actions_list(st)
+   self.assertGreaterEqual(len(rows),2)
+   self.assertTrue(any("Patched 3 security" in x["headline"] for x in rows))
+   wk=app.agent_actions_weekly(st)
+   self.assertEqual(wk["patched_per_device"].get("ashi-VM-mint"),3)
+   self.assertGreaterEqual(wk["failures"],1); self.assertIn("Agents did",wk["plain"])
+   html=app.report_html(st,cfg)
+   self.assertIn("Agent actions",html); self.assertIn("Patched 3 security",html)
+   self.assertNotIn("<script>x</script>",html)  # escaped in report
+   pdf=app.report_pdf(st,cfg); self.assertTrue(pdf.startswith(b"%PDF"))
+   srv=ThreadingHTTPServer(("127.0.0.1",0),app.make_handler(st,cfg))
+   th=threading.Thread(target=srv.serve_forever,daemon=True); th.start()
+   base=f"http://127.0.0.1:{srv.server_address[1]}"
+   try:
+    try:
+     urllib.request.urlopen(base+"/api/agent-actions",timeout=5); self.fail("unauth should 401")
+    except urllib.error.HTTPError as e: self.assertEqual(e.code,401)
+    token="test-session-aa"; app.SESSIONS[token]={"username":"Rasel","via":"password","exp":time.time()+3600}
+    req=urllib.request.Request(base+"/api/agent-actions?status=blocked",headers={"Cookie":f"kirrawatch={token}"})
+    data=json.loads(urllib.request.urlopen(req,timeout=5).read())
+    self.assertTrue(data["actions"]); self.assertTrue(all(a["status"]=="blocked" for a in data["actions"]))
+    app.SESSIONS.pop(token,None)
+   finally:
+    srv.shutdown(); srv.server_close()
