@@ -412,3 +412,23 @@ class T15(unittest.TestCase):
   for x in ("Download KirraWatch CA certificate","Register passkey","Set up 2FA","KirraNAS SSO"):
    self.assertIn(x,app.PAGE)
   self.assertIn("Login with passkey",app.auth_page("Sign in",cfg=cfg))
+
+class T16(unittest.TestCase):
+ def test_clickable_alert_investigation(self):
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   line='CEF:0|Ubiquiti|UniFi Network|11|201|Threat Detected and Blocked|9|proto=TCP spt=1 dpt=6881 act=blocked UNIFIpolicyName=P2P src=192.168.11.50 dst=70.23.138.240 UNIFIsrcClientHostname=KIRRA-HPTV msg=blocked'
+   st.add(app.parse_line(line))
+   sm=app.plain_summary(st)
+   w=[x for x in sm["warnings"] if x["kind"]=="p2p"][0]
+   inv=app.investigate(st,kind=w["kind"],params=w["params"])
+   self.assertEqual(inv["count"],1); self.assertEqual(inv["blocked"],1)
+   self.assertEqual(inv["devices"][0]["hostname"],"KIRRA-HPTV")
+   self.assertEqual(inv["destinations"][0]["k"],"70.23.138.240")
+   self.assertEqual(inv["ports"][0]["k"],6881)
+   self.assertTrue(inv["evidence"] and inv["timeline"] and inv["actions"])
+   # injection-safe params
+   inv2=app.investigate(st,kind="p2p",params={"src_ip":"' OR 1=1 --"})
+   self.assertEqual(inv2["count"],0)
+   for x in ("Investigate — devices, IPs, timeline, evidence","/api/investigate","renderInvestigation","Create Case from this"):
+    self.assertIn(x,app.PAGE)

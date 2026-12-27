@@ -38,7 +38,10 @@ function Refresh-Path {
     "$env:LOCALAPPDATA\Programs\Inno Setup 6",
     "$env:ProgramFiles\dotnet"
   )
-  $parts = @($machine, $user) + $extra
+  # Keep the current PATH first: CI (actions/setup-python) and other
+  # launchers add tools via the process PATH, not the registry, and
+  # rebuilding from Machine+User alone would lose Python there.
+  $parts = @($env:Path, $machine, $user) + $extra
   $env:Path = (($parts -join ";") -split ";" | Where-Object { $_ } |
     Select-Object -Unique) -join ";"
 }

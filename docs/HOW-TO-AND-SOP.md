@@ -16,8 +16,9 @@ Download the same guide as PDF from **Help ? → Download How-to + SOP PDF**
 2. Read the traffic light: **green** = no action, **amber** = review,
    **red** = act now.
 3. Click the arrow on a warning to expand the explanation and suggested action.
-4. Check **Where data came from** — source, data type, last received.
-5. If action is needed, open a **Case** so the work is tracked.
+4. Click **🔎 Investigate** on any warning/alert for the full investigative report: devices (name + IP), destinations, ports, timeline, related activity, evidence events, verdict and next actions. From there: **Open in Events/Hunt**, **Create Case from this** (prefilled), or **Copy investigation summary** — no manual searching.
+5. Check **Where data came from** — source, data type, last received.
+6. If action is needed, open a **Case** so the work is tracked.
 
 ## 2. Cases — what they are and how to use them
 

@@ -2,7 +2,7 @@ name: Build KirraWatch Windows Agent (EXE + MSI)
 on:
   workflow_dispatch:
   push:
-    paths: ["agent/**", ".github/workflows/build-windows-agent.yml"]
+    tags: ["v*"]
 jobs:
   build:
     runs-on: windows-latest
@@ -11,9 +11,12 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - name: Install Inno Setup + WiX
+        shell: pwsh
         run: |
-          choco install innosetup -y --no-progress
-          dotnet tool install --global wix --version 5.0.2
+          if (-not (Get-Command iscc.exe -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
+          dotnet tool update --global wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { dotnet tool install --global wix --version 5.0.2 }
+          "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Build EXE + installers (unsigned unless signing secrets set)
         shell: pwsh
         working-directory: agent/windows-installer

@@ -77,6 +77,7 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   (weekly report in a new tab, PDF, text, Network Health and Essential
   Eight summaries), Threat Intel, Integrations, Settings — cards, donut,
   timeline, bar charts
+- **Clickable alert investigation**: every summary warning/alert has 🔎 Investigate — devices (name + IP), destinations, ports, countries, timeline, related activity, latest 100 evidence events, verdict + next actions, one-click Events/Hunt, Create Case prefilled, copy summary. No manual hunting.
 - Cases/incidents built in; CSV/JSON export; config GUI for thresholds,
   retention, webhook, indicators and integration links
 - **HTTPS with own CA**: portal `https://kirrawatch.local:9443/`, CA download
