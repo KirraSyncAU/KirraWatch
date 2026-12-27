@@ -635,8 +635,11 @@ class T18(unittest.TestCase):
     code, body = post("/api/patch/dry-run", {"device": dev, "scope": "security"}, cookie)
     self.assertEqual(code, 200); self.assertIn("openssl", body["packages"]); self.assertTrue(body["sample"])
     # step-up token flow
-    code, body = post("/api/patch/stepup", {"password": "CorrectHorse9"}, cookie)
+    # no MFA enrolled: password alone is NOT enough — full credentials required
+    self.assertEqual(post("/api/patch/stepup", {"password": "CorrectHorse9"}, cookie)[0], 401)
+    code, body = post("/api/patch/stepup", {"username": "RASEL", "password": "CorrectHorse9"}, cookie)
     self.assertEqual(code, 200); elev = body["elevation_token"]
+    self.assertEqual(body["method"], "credentials_fallback"); self.assertIn("set up TOTP or a passkey", body["warning"])
     code, body = post("/api/patch/consent", {"device": dev, "scope": "always_security",
                       "ask_reboot": True, "maintenance_window": "Sun 2-4am", "elevation_token": elev}, cookie)
     self.assertEqual(code, 200)
@@ -831,12 +834,106 @@ class T19(unittest.TestCase):
     code,body=req("/api/patch/reboot-snooze",{"job_id":r3["id"],"choice":"tonight"},cookie)
     self.assertEqual(code,200); self.assertTrue(body["snooze_until"])
     code,body=req("/api/patch/reboot-consent",
-                  {"job_id":r3["id"],"password":"CorrectHorse9"},cookie)
+                  {"job_id":r3["id"],"username":"RASEL","password":"CorrectHorse9"},cookie)
     self.assertEqual(code,200); self.assertTrue(body["auto_closed"])
     self.assertEqual(req("/api/action-needed",cookie=cookie)[1]["count"],1)
     # help screenshot loads in portal
-    q=urllib.request.Request(base_url+"/help-08-reboot-popup.png",headers={"Cookie":cookie})
+    q=urllib.request.Request(base_url+"/help-11-no-mfa-fallback.png",headers={"Cookie":cookie})
     with urllib.request.urlopen(q,timeout=5) as resp:
      self.assertEqual(resp.status,200); self.assertTrue(resp.read().startswith(b"\x89PNG"))
+   finally:
+    srv.shutdown(); srv.server_close(); app.SESSIONS.pop(token,None)
+
+class T20(unittest.TestCase):
+ def test_stepup_ladder_policy_lockout(self):
+  import copy, threading, time, urllib.request, urllib.error
+  from http.server import ThreadingHTTPServer
+  for kw in ("patchUser","rebootUser","patchStepupWarn","rebootStepupWarn","stepupPasskey","requireMfa","Require MFA for privileged actions"):
+   self.assertIn(kw, app.PAGE)
+  self.assertIn("help-11-no-mfa-fallback.png", app.help_html())
+  for p in ("docs/screenshots/11-no-mfa-fallback.png","assets/help-11-no-mfa-fallback.png"):
+   self.assertTrue(os.path.exists(p), p)
+  for p in ("docs/END-USER-GUIDE.md","docs/TECH-SOP.md","README.md"):
+   t=open(p).read(); self.assertIn("Require MFA for privileged actions", t, p)
+   self.assertIn("master password", t, p)
+  self.assertIn("11-no-mfa-fallback.png", open("docs/END-USER-GUIDE.md").read())
+  self.assertIn("11-no-mfa-fallback.png", open("docs/TECH-SOP.md").read())
+  cfg=copy.deepcopy(app.DEFAULT_CONFIG); cfg["tls"]={"enabled":False}
+  app.create_own_admin(cfg,None,"Rasel","CorrectHorse9","CorrectHorse9")
+  app.STEPUP_FAILS.clear()
+  st=app.stepup_status(cfg)
+  self.assertEqual(st["method"],"credentials_fallback"); self.assertFalse(st["mfa_enrolled"])
+  self.assertFalse(st["require_mfa_privileged"])  # sample default off
+  self.assertIn("set up TOTP or a passkey", st["warning"])
+  ok,err,m,w=app.verify_stepup(cfg,"Rasel","CorrectHorse9",client_ip="10.0.0.1")
+  self.assertFalse(ok); self.assertIn("full login credentials",err)
+  ok,err,m,w=app.verify_stepup(cfg,"Rasel","correcthorse9",typed_username="rasel",client_ip="10.0.0.1")
+  self.assertFalse(ok)  # password case-sensitive
+  ok,err,m,w=app.verify_stepup(cfg,"Rasel","CorrectHorse9",typed_username="RASEL",client_ip="10.0.0.1")
+  self.assertTrue(ok); self.assertEqual(m,"credentials_fallback"); self.assertTrue(w)
+  for _ in range(5):
+   app.verify_stepup(cfg,"Rasel","wrong",typed_username="Rasel",client_ip="10.0.0.2")
+  ok,err,m,w=app.verify_stepup(cfg,"Rasel","CorrectHorse9",typed_username="Rasel",client_ip="10.0.0.2")
+  self.assertFalse(ok); self.assertIn("locked",err)
+  secret="JBSWY3DPEHPK3PXP"
+  cfg["admin"].update({"totp_enabled":True,"totp_secret":secret})
+  self.assertEqual(app.stepup_status(cfg)["method"],"password_totp")
+  ok,err,m,w=app.verify_stepup(cfg,"Rasel","CorrectHorse9",client_ip="10.0.0.3")
+  self.assertFalse(ok); self.assertIn("authenticator code",err)
+  ok,err,m,w=app.verify_stepup(cfg,"Rasel","CorrectHorse9",totp=app.totp_code(secret),client_ip="10.0.0.3")
+  self.assertTrue(ok); self.assertEqual(m,"password_totp")
+  cfg["admin"].update({"totp_enabled":False,"passkeys":[{"id":"abc","name":"k","x":"AA","y":"AA"}]})
+  self.assertEqual(app.stepup_status(cfg)["method"],"passkey")
+  ok,err,m,w=app.verify_stepup(cfg,"Rasel","CorrectHorse9",client_ip="10.0.0.4")
+  self.assertFalse(ok); self.assertIn("passkey",err)
+  cfg2=copy.deepcopy(app.DEFAULT_CONFIG); cfg2["tls"]={"enabled":False}
+  app.create_own_admin(cfg2,None,"Rasel","CorrectHorse9","CorrectHorse9")
+  cfg2["security"]["require_mfa_privileged"]=True
+  self.assertIn("blocked",app.mfa_policy_block(cfg2,"credentials_fallback","always_consent"))
+  self.assertIn("blocked",app.mfa_policy_block(cfg2,"credentials_fallback","reboot"))
+  self.assertEqual(app.mfa_policy_block(cfg2,"credentials_fallback","once_patch"),"")
+  cfg2["admin"]["totp_enabled"]=True
+  self.assertEqual(app.mfa_policy_block(cfg2,"password_totp","reboot"),"")
+  cfg3=copy.deepcopy(app.DEFAULT_CONFIG); cfg3["tls"]={"enabled":False}
+  app.create_own_admin(cfg3,None,"Rasel","CorrectHorse9","CorrectHorse9")
+  app.STEPUP_FAILS.clear()
+  with tempfile.TemporaryDirectory() as d:
+   st3=app.Store(os.path.join(d,"t.db"))
+   srv=ThreadingHTTPServer(("127.0.0.1",0),app.make_handler(st3,cfg3))
+   threading.Thread(target=srv.serve_forever,daemon=True).start()
+   base=f"http://127.0.0.1:{srv.server_address[1]}"
+   def post(path,body,cookie=None):
+    h={"Content-Type":"application/json","X-KirraWatch":"1"}
+    if cookie: h["Cookie"]=cookie
+    req=urllib.request.Request(base+path,data=json.dumps(body).encode(),method="POST",headers=h)
+    try:
+     with urllib.request.urlopen(req,timeout=5) as r: return r.status,json.loads(r.read())
+    except urllib.error.HTTPError as e: return e.code,json.loads(e.read())
+   def get(path,cookie):
+    req=urllib.request.Request(base+path,headers={"Cookie":cookie})
+    with urllib.request.urlopen(req,timeout=5) as r: return r.status,json.loads(r.read())
+   token="test-session-t20"; app.SESSIONS[token]={"username":"Rasel","via":"password","exp":time.time()+3600}
+   cookie=f"kirrawatch={token}"; cred={"username":"rasel","password":"CorrectHorse9"}
+   try:
+    self.assertEqual(post("/api/security/policy",{"require_mfa_privileged":True},cookie)[0],401)
+    code,body=post("/api/security/policy",dict(cred,require_mfa_privileged=True),cookie)
+    self.assertEqual(code,200); self.assertTrue(body["require_mfa_privileged"])
+    code,body=get("/api/security/status",cookie)
+    self.assertEqual(body["stepup"]["method"],"credentials_fallback")
+    self.assertTrue(body["stepup"]["require_mfa_privileged"])
+    code,body=post("/api/patch/consent",dict(cred,device="ashi-VM-mint",scope="always_security"),cookie)
+    self.assertEqual(code,403); self.assertIn("Require MFA",body["error"])
+    code,body=post("/api/patch/consent",dict(cred,device="ashi-VM-mint",scope="once"),cookie)
+    self.assertEqual(code,200); self.assertEqual(body["method"],"credentials_fallback")
+    code,body=post("/api/patch/run",dict(cred,device="ashi-VM-mint",scope="security"),cookie)
+    self.assertEqual(code,200); self.assertTrue(body["reboot_required"]); jid=body["id"]
+    code,body=post("/api/patch/reboot-consent",dict(cred,job_id=jid),cookie)
+    self.assertEqual(code,403); self.assertIn("Reboot now is blocked",body["error"])
+    self.assertEqual(post("/api/security/passkey/stepup/options",{},cookie)[0],404)
+    self.assertIn(post("/api/security/policy",{"require_mfa_privileged":False})[0],(401,403))
+    acts=[(r["action"],r["detail"]) for r in st3.query("SELECT action,detail FROM audit_log")]
+    self.assertTrue(any(a=="patch.mfa_policy.blocked" for a,_ in acts))
+    self.assertTrue(any(a=="patch.stepup.ok" and "credentials_fallback" in det for a,det in acts))
+    self.assertTrue(any(a=="security.policy.require_mfa_privileged" for a,_ in acts))
    finally:
     srv.shutdown(); srv.server_close(); app.SESSIONS.pop(token,None)

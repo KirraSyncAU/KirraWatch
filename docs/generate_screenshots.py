@@ -137,7 +137,7 @@ for label in ["KirraWatch password  ••••••••", "Authenticator co
 y = s.text(256, y + 16, "Elevation lasts 5 minutes and is audit-logged. Never approve a prompt you did not start.", 16, True, GOLD, 62)
 s.button(256, y + 18, "Confirm & continue", True)
 s.callout(1, 220, 150); s.callout(2, 256, y + 18)
-s.text(40, 648, "1  Re-enter account password + authenticator code.   2  Continue only if you started this patch.", 16, True, GOLD, 110)
+s.text(40, 648, "1  Ladder: passkey if enrolled, else password + TOTP, else full login credentials (next screenshot).   2  Continue only if you started this patch.", 16, True, GOLD, 110)
 s.save("04-confirm-its-you.png", "step-up confirmation, password masked")
 
 # 5 dry-run
@@ -237,4 +237,21 @@ s.button(64, y + 18, "Download PDF", True); s.button(300, y + 18, "Text report")
 s.callout(1, 40, 116)
 s.text(40, 688, "1  Review weekly: pending reboots, failures, auto-closed cases, consent changes.", 16, True, GOLD, 110)
 s.save("10-weekly-report.png", "weekly agent actions section")
+
+# 11 no-MFA fallback
+s = Shot("Cases", "Confirm it's you — no TOTP/passkey yet")
+y = s.card(180, 130, 880, 500, "Confirm it's you — re-enter login credentials")
+s.d.rounded_rectangle([216, y + 4, 1024, y + 118], 12, fill="#45351c", outline=AMBER, width=2)
+yy = s.text(240, y + 18, "Warning: No TOTP or passkey is set up yet. Re-enter your full login credentials to confirm. Please set up TOTP or a passkey in Settings > Security — strongly recommended before always-consent or rebooting.", 16, True, INK, 72)
+y = yy + 26
+for label in ["Username (not case-sensitive)  Rasel", "Password (case-sensitive)  \u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"]:
+    s.d.rounded_rectangle([216, y + 8, 1024, y + 56], 9, fill=BG, outline=PURPLE, width=2)
+    s.d.text((234, y + 21), label, font=font(17), fill=MUTED); y += 72
+y = s.text(216, y + 10, "No separate master password. Failed tries lock out like login (5 in 15 minutes). Elevation 5 minutes; audit records method: credentials fallback.", 16, False, GOLD, 74)
+y = s.text(216, y + 8, "Policy 'Require MFA for privileged actions' ON: always-consent + Reboot now blocked until MFA enrolled; one-time patch still works this way.", 16, False, MUTED, 74)
+s.button(216, y + 16, "Confirm & continue", True); s.button(520, y + 16, "Set up TOTP / passkey")
+s.callout(1, 180, 130); s.callout(2, 216, y + 16)
+s.text(40, 688, "1  Type username + password fresh (sample, masked).   2  Then set up MFA so next time is passkey or password + code.", 16, True, GOLD, 110)
+s.save("11-no-mfa-fallback.png", "no-MFA credential re-entry fallback with setup warning")
+
 print("done", len(os.listdir(OUT)))

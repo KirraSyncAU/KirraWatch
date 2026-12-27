@@ -31,7 +31,7 @@ Failure/partial at any step → case stays open, assigned, mitigation noted
 - [ ] Investigate evidence checked (devices, timeline, packages/CVE)
 - [ ] One open patch case per device (auto-created/linked, no duplicates)
 - [ ] Consent scope recorded (once / always_security / always_all), ask-reboot on, window noted
-- [ ] Step-up verified (password + TOTP if enrolled), 5-min elevation
+- [ ] Step-up verified via ladder (passkey > password+TOTP > full credential re-entry), method audited, 5-min elevation
 - [ ] Dry-run package list reviewed and recorded in case
 - [ ] Signed allowlisted job issued (expiry/nonce), result logged
 - [ ] Re-scan = 0 security pending; device healthy/reporting
@@ -59,8 +59,25 @@ R = responsible, A = accountable, C = consulted, I = informed.
 - Per-device consent; smallest scope that fits. Default recommendation:
   `always_security` + ask-before-reboot. `once` for first test/shared
   devices; `always_all` only with tested backup/snapshot.
-- Enabling/changing consent requires step-up (password + TOTP if enrolled).
-  No separate master password.
+- Enabling/changing consent requires step-up. **No separate master password** — Confirm-it's-you fallback ladder:
+  1. passkey/WebAuthn if enrolled (signed challenge, purpose `stepup`);
+  2. password + TOTP if TOTP on (passkey-only accounts cannot fall back to
+     password alone);
+  3. neither enrolled: re-enter full login credentials (username
+     case-insensitive, password case-sensitive) with warning + prompt to
+     enrol TOTP/passkey.
+- Lockout/rate-limit identical to login: 5 failures / 15 minutes per client
+  + canonical username (passkey failures count too). Elevation token:
+  5 minutes, bound to account, records method. Audit `patch.stepup.ok/failed`
+  with `method=passkey|password_totp|credentials_fallback`; consent/reboot
+  audit lines carry the method.
+- **Admin policy `Require MFA for privileged actions`**
+  (`security.require_mfa_privileged`, Settings → Security; default OFF in
+  sample, **ON recommended**): when on and no MFA enrolled, always-consent
+  enable/change, Reboot now and patch-key revoke are blocked (403, audit
+  `patch.mfa_policy.blocked`) until TOTP/passkey enrolled. One-time patch
+  (once-consent + run) still allowed via credential re-entry. Policy change
+  itself requires step-up (passkey elevation accepted).
 - Re-confirm every 90 days; expired consent blocks jobs (logged blocked).
 - Revoke anytime (Auto-patch card); revocation is audit + Agent Actions logged.
 - Once-consent is consumed by the first run, success or failure path recorded.
@@ -68,6 +85,7 @@ R = responsible, A = accountable, C = consulted, I = informed.
 
 ![Sample screenshot: consent choices once/always per device agent with ask-before-reboot](screenshots/03-patch-consent.png)
 ![Sample screenshot: Confirm it's you step-up dialog, masked fields](screenshots/04-confirm-its-you.png)
+![Sample screenshot: no-MFA fallback — full credential re-entry, setup warning, Require MFA policy note](screenshots/11-no-mfa-fallback.png)
 ![Sample screenshot: dry-run exact package list before confirm](screenshots/05-dry-run.png)
 
 ## 4. Security controls (non-negotiable)
@@ -187,7 +205,8 @@ from real patching evidence once real devices are enabled.
 |---|---|---|
 | Patch blocked: no consent | Consent missing/revoked/expired 90d | Re-confirm consent with step-up |
 | Patch blocked: scope | always_security vs all-updates run | Run security scope or change consent deliberately |
-| Step-up fails | Wrong password / TOTP drift | Check account, phone time; recovery code if enrolled |
+| Step-up fails | Wrong credentials / TOTP drift / lockout | Username case-insensitive, password case-sensitive; check phone time; wait out 15-min lockout; recovery code if enrolled |
+| Always-consent/Reboot blocked: Require MFA | Policy on, no TOTP/passkey enrolled | Enrol MFA in Settings > Security, or use one-time patch with credential re-entry |
 | Dry-run empty | No updates / agent not reporting | Check agent heartbeat, package lists refresh |
 | Case not auto-closed | A guard failed (see timeline) | Clear blocker: reboot/re-scan/health, then verify |
 | Reboot popup keeps returning | Snooze expired, still pending | Confirm reboot or snooze with owner-agreed window |

@@ -61,12 +61,30 @@ Consent is **per device**, revocable anytime, and must be re-confirmed every
 
 ## 4. Confirm it's you
 
-Privileged tasks ask you to re-enter your **KirraWatch account password**
-(+ 6-digit authenticator code if 2FA is on). There is **no separate master
-password** to remember or leak. Confirmation unlocks privileged actions for
-5 minutes and is audit-logged.
+Privileged tasks (patch, always-consent, reboot) ask you to confirm it's
+you. There is **no separate master password** — KirraWatch uses this ladder:
+
+1. **Passkey enrolled?** Press **Confirm with passkey** (fingerprint/face/PIN
+   on your device).
+2. **TOTP (authenticator) on?** Enter your account password + 6-digit code.
+3. **Neither set up yet?** Re-enter your **full login credentials** — type
+   your username (not case-sensitive: `Rasel` = `rasel`) and password
+   (case-sensitive). A warning asks you to set up TOTP or a passkey in
+   **Settings → Security**; please do — it is strongly recommended before
+   enabling always-consent or rebooting devices.
+
+Failed confirmations lock out **the same as login** (5 failures in
+15 minutes). Confirmation unlocks privileged actions for 5 minutes, and the
+audit log records **which method** you used.
+
+**Admin policy — Require MFA for privileged actions** (Settings → Security;
+recommended **ON**, sample default OFF): when on and no TOTP/passkey is
+enrolled, **always-consent and Reboot now are blocked** until MFA is set up.
+A **one-time patch** still works by re-entering your login credentials.
 
 ![Sample screenshot: Confirm it's you dialog with masked password and authenticator fields, numbered callouts](screenshots/04-confirm-its-you.png)
+
+![Sample screenshot: no TOTP/passkey fallback — warning, re-enter username (not case-sensitive) and masked password, set up MFA prompt](screenshots/11-no-mfa-fallback.png)
 
 **What never to approve**
 
@@ -173,7 +191,7 @@ always all only with backups. You can revoke or change anytime (step-up required
 
 **Someone else uses this device. Can they consent?**
 Consent is by the signed-in KirraWatch admin account, confirmed with
-password + authenticator. Agree reboot windows with the device user first;
+the Confirm-it's-you ladder (passkey, else password + authenticator, else full login credentials with a setup warning). Agree reboot windows with the device user first;
 use Tonight/snooze to avoid interrupting them.
 
 **Where do I see proof for Essential Eight patching?**
