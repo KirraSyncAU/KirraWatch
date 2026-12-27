@@ -250,3 +250,34 @@ from real patching evidence once real devices are enabled.
 | Job rejected: signature/expiry/replay | Key rotated, clock skew, replayed job | Issue fresh job; check device time; re-pair if key revoked |
 | Device offline after patch | Service/network failure | Console/UniFi check, snapshot restore per §7, keep case open |
 | Weekly counts look wrong | Sample actions mixed with real | Filter Agent Actions; sample rows are labelled sample |
+
+## 12. Notifications SOP (email / Telegram / webhook)
+
+Standard for all Kirra portals, KirraWatch first. Settings → Notifications.
+
+- [ ] Channel owner + recipients/chat agreed; test send per channel recorded
+- [ ] Email: provider preset, STARTTLS 587 (or SSL 465), App Password only
+      (Gmail/Microsoft), From address matches account/domain (SPF/DKIM if
+      custom domain), recipients reviewed quarterly
+- [ ] Telegram: dedicated bot via @BotFather, token in portal only
+      (encrypted, masked), chat ID verified by test message
+- [ ] Webhook: HTTPS incoming-webhook URL; signing secret set where the
+      receiver supports HMAC (`X-KirraWatch-Signature: sha256=...`)
+- [ ] WhatsApp: official Business API only when built; never unofficial
+      bridges in production (ban/compliance risk)
+- [ ] Events ticked deliberately (critical/Action Needed/case/patch/weekly);
+      weekly day/time + channels set; send-now test before relying on it
+- [ ] Secret change = Confirm-it's-you step-up + audit entry; rotate on
+      staff change; secrets never in chat/email/screenshots/logs
+- [ ] Queue: retry backoff 1/2/4/8 min, max 5 attempts, dedupe 24h,
+      rate-limit 20/channel/hour (deferred, not dropped); failures visible
+      in Agent Actions plain + tech — review weekly, fix root cause
+- [ ] Weekly report: email PDF attachment, Telegram PDF document,
+      webhook summary + portal link; verify first scheduled send arrived
+
+![Sample screenshot: notifications settings with masked secrets and weekly schedule](screenshots/15-notifications.png)
+
+Troubleshooting: email login failed = App Password/SMTP AUTH; Telegram
+401 = bot token, chat not found = message bot first / wrong chat ID;
+webhook non-2xx = receiver URL/payload rules; nothing arrives = channel
+off, event unticked, or queue rate-limited (Agent Actions says which).

@@ -1036,3 +1036,96 @@ class T22(unittest.TestCase):
   for rel in ["assets/help-13-windows-patch.png","assets/help-14-build-windows.png",
               "agent/windows-installer/README-BUILD-WINDOWS.md"]:
    self.assertTrue(os.path.getsize(os.path.join(base,rel))>1000,rel)
+
+class T23(unittest.TestCase):
+ def test_notifications_mock_all_channels(self):
+  from datetime import datetime, timezone, timedelta
+  with tempfile.TemporaryDirectory() as td:
+   st=app.Store(os.path.join(td,"t.db")); cfg={}
+   changed,pub=app.save_notifications(cfg,{
+     "portal_url":"https://kirrawatch.local:9443",
+     "email":{"enabled":True,"preset":"gmail","username":"me@gmail.com","password":"app-pass-1234",
+              "recipients":"a@example.com, b@example.com"},
+     "telegram":{"enabled":True,"bot_token":"123:fake-token","chat_id":"999"},
+     "webhook":{"enabled":True,"url":"https://discord.example/hook","secret":"whsec"},
+     "events":{"critical_alert":True,"weekly_report":True},
+     "weekly":{"enabled":True,"weekday":0,"time":"08:00",
+               "channels":{"email":True,"telegram":True,"webhook":True}}})
+   self.assertEqual(set(changed),{"email password","telegram bot token","webhook secret"})
+   # presets + masking: secrets encrypted, never in public view / config plaintext
+   self.assertEqual(pub["email"]["host"],"smtp.gmail.com"); self.assertEqual(pub["email"]["port"],587)
+   blob=json.dumps(pub)+json.dumps(cfg)
+   for secret in ("app-pass-1234","123:fake-token","whsec"):
+    self.assertNotIn(secret,blob)
+   self.assertTrue(pub["email"]["password_saved"] and "••••" in pub["email"]["password_masked"])
+   self.assertEqual(app.decrypt_secret(cfg,cfg["notifications"]["email"]["password_enc"]),"app-pass-1234")
+   self.assertIn("official WhatsApp Business API only",pub["whatsapp"]["plain"])
+   # mock transports capture; SMTP message build via fake SMTP class
+   sent={}
+   def mock(channel):
+    def fn(c,payload,pdf=None,filename=""):
+     sent[channel]=(payload,pdf,filename); return {"mock":channel,"attachment":filename or ""}
+    return fn
+   transports={k:mock(k) for k in app.NOTIFY_CHANNELS}
+   ids=app.enqueue_notification(st,cfg,"critical_alert","Critical test","Plain words here.",
+       {"rule":"x"},dedupe_key="crit-1")
+   self.assertEqual(len(ids),3)
+   # dedupe: same key again queues nothing
+   self.assertEqual(app.enqueue_notification(st,cfg,"critical_alert","Critical test","Plain.",
+       {},dedupe_key="crit-1"),[])
+   res=app.process_notification_queue(st,cfg,transports=transports)
+   self.assertEqual([r["status"] for r in res],["sent"]*3)
+   self.assertEqual(set(sent),{"email","telegram","webhook"})
+   acts=app.agent_actions_list(st,action="notification_email")
+   self.assertTrue(acts and acts[0]["status"]=="completed")
+   self.assertNotIn("app-pass-1234",json.dumps(acts))
+   # webhook payload compatibility + signing
+   wp=app.webhook_payload({"event_type":"critical_alert","title":"T","plain":"P","detail":{}})
+   self.assertEqual(wp["text"],wp["content"]); self.assertIn("T",wp["text"])
+   sig=app.webhook_signature("whsec",b"body")
+   import hmac as _h, hashlib as _hl
+   self.assertEqual(sig,"sha256="+_h.new(b"whsec",b"body",_hl.sha256).hexdigest())
+   # retry/backoff then success; plain error scrubs secret
+   calls={"n":0}
+   def flaky(c,payload,pdf=None,filename=""):
+    calls["n"]+=1
+    if calls["n"]==1: raise RuntimeError("535 auth failed app-pass-1234")
+    return {"mock":"ok"}
+   app.enqueue_notification(st,cfg,"patch_failed","Patch failed","Plain fail.",{},
+       channels=["email"],dedupe_key="patch-1")
+   now=datetime.now(timezone.utc)
+   r1=app.process_notification_queue(st,cfg,now=now,transports={"email":flaky})
+   self.assertEqual(r1[0]["status"],"retry"); self.assertIn("App Password",r1[0]["error"])
+   self.assertNotIn("app-pass-1234",r1[0]["error"])
+   r2=app.process_notification_queue(st,cfg,now=now+timedelta(minutes=2),transports={"email":flaky})
+   self.assertEqual(r2[0]["status"],"sent")
+   # weekly due + PDF attach naming on all channels (mock)
+   monday=datetime(2026,12,28,8,30).astimezone()  # Monday
+   self.assertTrue(app.weekly_due(cfg,monday))
+   self.assertFalse(app.weekly_due(cfg,monday.replace(hour=7)))
+   sent.clear()
+   ids=app.send_weekly_report(st,cfg,actor="Rasel",
+       force_channels=["email","telegram","webhook"],now=monday,transports=transports)
+   self.assertEqual(len(ids),3)
+   rows=st.query("SELECT channel,payload,status FROM notification_queue WHERE event_type='weekly_report'")
+   self.assertEqual(len(rows),3)
+   pdfs=[v for v in sent.values() if v[1]]
+   self.assertTrue(pdfs and all(v[2].startswith("kirrawatch-weekly-report-") and v[2].endswith(".pdf") for v in pdfs))
+   self.assertTrue(pdfs[0][1][:4]==b"%PDF")
+   # event tickbox off suppresses
+   cfg["notifications"]["events"]["case_created"]=False
+   self.assertEqual(app.enqueue_notification(st,cfg,"case_created","C","P",{},dedupe_key="c1"),[])
+   # UI/help/docs/demo/screenshot
+   page=app.render_page(st,cfg)
+   for frag in ["notificationsCard","Send test email","Send Telegram test","Send webhook test",
+                "BotFather","official WhatsApp Business API only","ntWeeklyDay","loadNotifications"]:
+    self.assertIn(frag,page)
+   self.assertIn("help-15-notifications.png",app.help_html())
+   base=os.path.dirname(os.path.abspath(app.__file__))
+   for rel in ["assets/help-15-notifications.png","docs/screenshots/15-notifications.png"]:
+    self.assertTrue(os.path.getsize(os.path.join(base,rel))>10000,rel)
+   for rel in ["docs/END-USER-GUIDE.md","docs/TECH-SOP.md","README.md"]:
+    self.assertIn("Notifications",open(os.path.join(base,rel)).read(),rel)
+   demo=open(os.path.join(base,"demo/index.html")).read()
+   self.assertIn('id="notifications"',demo)
+   self.assertEqual(demo,open(os.path.join(base,"docs/demo/index.html")).read())

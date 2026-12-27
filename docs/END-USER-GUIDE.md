@@ -224,3 +224,28 @@ use Tonight/snooze to avoid interrupting them.
 **Where do I see proof for Essential Eight patching?**
 Agent Actions log + weekly report: consent, dry-run packages, signed job,
 re-scan result, reboot decision and auto-close verification, per device agent.
+
+## 11. Notifications — email, Telegram, webhook
+
+Settings → **Notifications**: get alerts where you already are.
+
+- **Email:** pick Gmail / Microsoft / custom preset. Gmail needs an
+  **App Password** (Google Account → Security → App passwords, 2-Step
+  Verification on) — never your normal password. Add recipients, press
+  **Send test email**.
+- **Telegram:** message **@BotFather** → `/newbot` → copy the bot token;
+  message your bot once; chat ID from **@userinfobot**. Paste both, test.
+  The weekly report arrives as a **PDF document** in Telegram.
+- **Webhook:** paste a Discord / Slack / Teams / n8n incoming-webhook URL.
+  Optional signing secret proves messages really came from KirraWatch.
+- **WhatsApp:** planned via the official WhatsApp Business API only —
+  no unofficial bridge (your number could be banned).
+- Tick what to send: critical alert, Action Needed, case created/closed,
+  patch done/failed, weekly report. Weekly schedule: pick day/time;
+  email + Telegram get the PDF attached, webhook gets summary + link.
+- Passwords/tokens are **encrypted, never shown again**; changing one
+  asks Confirm it's you. Failed sends retry automatically (dedupe +
+  rate-limit stop spam) and every send/failure appears in **Agent
+  Actions** in plain English with tech detail.
+
+![Sample screenshot: Settings Notifications with email, Telegram, webhook, weekly schedule and masked secrets, numbered callouts](screenshots/15-notifications.png)

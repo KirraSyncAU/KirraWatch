@@ -326,4 +326,20 @@ s.callout(1, 40, 116)
 s.text(40, 688, "1  One command installs deps via winget, builds EXE+MSI, verifies sizes + SHA256. No token/password in script.", 15, True, GOLD, 112)
 s.save("14-build-windows.png", "one-command desktop EXE+MSI build")
 
+# 15 notifications
+s = Shot("Settings", "Notifications — email, Telegram, webhook")
+y = s.card(40, 116, 1160, 520, "Notifications — email, Telegram, webhook")
+y = s.text(64, y, "Email (SMTP wizard): Gmail preset smtp.gmail.com:587 STARTTLS · App Password •••••••• (saved, encrypted) · recipients you@example.com", 16, True, INK, 96)
+x = 64; y += 10; x = s.button(x, y, "Send test email", True); y += 58
+y = s.text(64, y, "Telegram: bot token •••••••• (saved, encrypted) · chat ID 123456789 · weekly report arrives as PDF document", 16, True, INK, 96)
+x = 64; y += 10; x = s.button(x, y, "Send Telegram test"); y += 58
+y = s.text(64, y, "Webhook: Discord/Slack/Teams/n8n URL · optional HMAC signing secret •••••••• · WhatsApp planned official Business API only", 16, False, MUTED, 96)
+y += 8
+for label in ["Critical alert", "Action Needed", "Case created/closed", "Patch done/failed", "Weekly report Mon 08:00 — Email PDF + Telegram PDF + Webhook link"]:
+    y = s.check(64, y, label, True)
+y = s.text(64, y + 2, "Queue retries; dedupe + rate-limit stop spam. Sends/failures in Agent Actions.", 15, True, GOLD, 96)
+s.callout(1, 40, 116); s.callout(2, 64, 230)
+s.text(40, 700, "1  Pick channels + events.   2  Test each channel; secrets masked/encrypted.", 15, True, GOLD, 112)
+s.save("15-notifications.png", "notifications settings, secrets masked")
+
 print("done", len(os.listdir(OUT)))

@@ -120,6 +120,20 @@ html{scroll-behavior:smooth}
   <p class="sub">Real KirraWatch sends this as a board-ready PDF + text, including the Agent Actions summary.</p>
 </section>
 
+<section class="card searchable" id="notifications" data-k="notifications email telegram webhook weekly report alerts">
+  <h2>🔔 Notifications — email, Telegram, webhook (sample)</h2>
+  <p class="sub">Settings → Notifications in the real portal. This demo sends nothing.</p>
+  <ul class="check">
+  <li class="done">☑ Email on — Gmail preset, App Password •••••••• (encrypted, never shown)</li>
+  <li class="done">☑ Telegram on — bot token ••••••••, weekly report arrives as PDF document</li>
+  <li class="done">☑ Webhook on — Discord/Slack/Teams/n8n, optional HMAC signing</li>
+  <li class="done">☑ Send me: critical alert · Action Needed · case created/closed · patch done/failed</li>
+  <li class="done">☑ Weekly report Monday 08:00 — Email PDF + Telegram PDF + Webhook summary/link</li>
+  </ul>
+  <p class="sub">Queue retries with backoff, dedupe + rate-limit stop spam, every send/failure logged in Agent Actions. WhatsApp planned via official Business API only.</p>
+  <button onclick="toast('Sample only — demo sends no email/Telegram/webhook')">Send test (sample)</button>
+</section>
+
 <section class="card searchable" id="install" data-k="install github download windows exe msi linux">
   <h2>Like the feel? Install the real thing</h2>
   <p>LAN-only, open source (MIT), no subscription. Linux portal + Windows/Linux agents (EXE/MSI build kit included).</p>
@@ -135,7 +149,7 @@ html{scroll-behavior:smooth}
   <a href="#overview" id="menuAction">⚠ Action Needed (<span id="menuCount">2</span>)</a>
   <a href="#overview" aria-current="page">Overview</a><a href="#events">Events / Hunt</a>
   <a href="#cases">Cases</a><a href="#agent-actions">Agent Actions</a>
-  <a href="#report">Weekly Report</a><a href="#install">Install</a>
+  <a href="#report">Weekly Report</a><a href="#notifications">Notifications</a><a href="#install">Install</a>
   <a href="#" onclick="toggleMenu();return false">✕ Close</a>
 </nav>
 <div class="dock">
