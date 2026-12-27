@@ -574,3 +574,94 @@ class T18(unittest.TestCase):
     self.assertEqual(post("/api/cases/from-event",{"event_id":999999},cookie)[0],404)
    finally:
     srv.shutdown(); srv.server_close(); app.SESSIONS.pop(token,None)
+ def test_auto_patch_phase1_sample_consent_signed_jobs(self):
+  import copy, sys, threading, time, urllib.request, urllib.error
+  from http.server import ThreadingHTTPServer
+  sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent"))
+  import patch_executor as pe
+  # --- agent executor: signed allowlisted jobs only, mock patches nothing
+  master = "test-master-key"; dev = "ashi-VM-mint"
+  key = pe.derive_device_key(master, dev, 1)
+  payload = {"job_id": "j1", "device": dev, "action": "apt_security_update",
+             "scope": "security", "packages": ["openssl"], "nonce": "n1",
+             "expires_at": time.time() + 600, "reboot": False}
+  ex = pe.PatchExecutor(dev, key)
+  r = ex.run(pe.sign_job(payload, key))
+  self.assertTrue(r["ok"] and r["sample"] and not r["reboot_done"])
+  with self.assertRaises(pe.JobRejected):  # replay
+   ex.run(pe.sign_job(payload, key))
+  bad = dict(payload, nonce="n2", packages=["evil"])
+  with self.assertRaises(pe.JobRejected):  # tampered/unsigned
+   pe.PatchExecutor(dev, key).run({"payload": bad, "signature": "00"})
+  with self.assertRaises(pe.JobRejected):  # expired
+   pe.PatchExecutor(dev, key).run(pe.sign_job(dict(payload, nonce="n3", expires_at=time.time() - 5), key))
+  with self.assertRaises(pe.JobRejected):  # non-allowlisted action (no shell)
+   pe.PatchExecutor(dev, key).run(pe.sign_job(dict(payload, nonce="n4", action="shell", scope="security"), key))
+  with self.assertRaises(pe.JobRejected):  # reboot bundled
+   pe.PatchExecutor(dev, key).run(pe.sign_job(dict(payload, nonce="n5", reboot=True), key))
+  with self.assertRaises(pe.JobRejected):  # real executor disabled in sample
+   pe.AptExecutor().run(payload)
+  self.assertEqual(pe.parse_apt_simulation("Inst openssl [1] (2 Ubuntu:24.04 [amd64])\nConf openssl (2)"), ["openssl"])
+  self.assertEqual(pe.apt_argv("apt_security_update", ["openssl"])[:2], ["apt-get", "install"])
+  # XSS: patch UI escapes device/package text
+  self.assertIn("esc(d.plain)", app.PAGE); self.assertIn("Patch now (sample)", app.PAGE)
+  self.assertIn("SAMPLE", app.PAGE); self.assertIn("/api/patch/run", app.PAGE)
+  with tempfile.TemporaryDirectory() as d:
+   st = app.Store(os.path.join(d, "t.db"))
+   cfg = copy.deepcopy(app.DEFAULT_CONFIG)
+   app.create_own_admin(cfg, None, "Rasel", "CorrectHorse9", "CorrectHorse9")
+   # case with patch checklist item to auto-tick
+   ev = {"id": 1, "device": dev, "category": "vulnerability", "action": "allowed",
+         "severity": 8, "src_ip": "192.168.11.9", "message": "patch required"}
+   cid = app.create_case_from_event(st, ev)["id"]
+   srv = ThreadingHTTPServer(("127.0.0.1", 0), app.make_handler(st, cfg))
+   th = threading.Thread(target=srv.serve_forever, daemon=True); th.start()
+   base = f"http://127.0.0.1:{srv.server_address[1]}"
+   def post(path, body, cookie=None):
+    h = {"Content-Type": "application/json", "X-KirraWatch": "1"}
+    if cookie: h["Cookie"] = cookie
+    req = urllib.request.Request(base + path, data=json.dumps(body).encode(), method="POST", headers=h)
+    try:
+     with urllib.request.urlopen(req, timeout=5) as resp: return resp.status, json.loads(resp.read())
+    except urllib.error.HTTPError as e: return e.code, json.loads(e.read())
+   token = "test-session-patch"; app.SESSIONS[token] = {"username": "Rasel", "via": "password", "exp": time.time() + 3600}
+   cookie = f"kirrawatch={token}"
+   try:
+    self.assertEqual(post("/api/patch/run", {"device": dev})[0], 401)  # unauth
+    # no consent + no step-up -> step-up required first
+    self.assertEqual(post("/api/patch/run", {"device": dev, "scope": "security"}, cookie)[0], 401)
+    # consent enable requires step-up (wrong password rejected)
+    self.assertEqual(post("/api/patch/consent", {"device": dev, "scope": "always_security", "password": "wrong"}, cookie)[0], 401)
+    code, body = post("/api/patch/dry-run", {"device": dev, "scope": "security"}, cookie)
+    self.assertEqual(code, 200); self.assertIn("openssl", body["packages"]); self.assertTrue(body["sample"])
+    # step-up token flow
+    code, body = post("/api/patch/stepup", {"password": "CorrectHorse9"}, cookie)
+    self.assertEqual(code, 200); elev = body["elevation_token"]
+    code, body = post("/api/patch/consent", {"device": dev, "scope": "always_security",
+                      "ask_reboot": True, "maintenance_window": "Sun 2-4am", "elevation_token": elev}, cookie)
+    self.assertEqual(code, 200)
+    # scope enforced: always_security does not cover all
+    self.assertEqual(post("/api/patch/run", {"device": dev, "scope": "all", "elevation_token": elev}, cookie)[0], 403)
+    code, body = post("/api/patch/run", {"device": dev, "scope": "security", "case_id": cid, "elevation_token": elev}, cookie)
+    self.assertEqual(code, 200); self.assertTrue(body["sample"]); self.assertTrue(body["reboot_required"])
+    self.assertFalse(body["reboot_done"])  # reboot never auto
+    jid = body["id"]
+    items = json.loads(st.query("SELECT checklist FROM cases WHERE id=?", (cid,))[0]["checklist"])
+    self.assertTrue(any(it["done"] for it in items))  # checklist auto-ticked
+    self.assertTrue(st.query("SELECT text FROM case_notes WHERE case_id=? AND kind='patch'", (cid,)))
+    # reboot separate consent, sample does not reboot
+    code, body = post("/api/patch/reboot-consent", {"job_id": jid, "elevation_token": elev}, cookie)
+    self.assertEqual(code, 200); self.assertFalse(body["reboot_done"])
+    # once-consent consumed
+    post("/api/patch/consent", {"device": "vm2", "scope": "once", "elevation_token": elev}, cookie)
+    self.assertEqual(post("/api/patch/run", {"device": "vm2", "scope": "security", "elevation_token": elev}, cookie)[0], 200)
+    self.assertEqual(post("/api/patch/run", {"device": "vm2", "scope": "security", "elevation_token": elev}, cookie)[0], 403)
+    # revoke blocks further runs
+    post("/api/patch/consent/revoke", {"device": dev}, cookie)
+    self.assertEqual(post("/api/patch/run", {"device": dev, "scope": "security", "elevation_token": elev}, cookie)[0], 403)
+    # audit entries exist
+    acts = [r["action"] for r in st.query("SELECT action FROM audit_log")]
+    for a in ("patch.stepup.ok", "patch.consent.granted", "patch.run.sample", "patch.consent.revoked"):
+     self.assertIn(a, acts)
+   finally:
+    srv.shutdown(); srv.server_close(); app.SESSIONS.pop(token, None)

@@ -31,3 +31,6 @@ Generate the token in KirraWatch → Integrations → KirraWatch Agent.
 
 Roadmap: signed MSI/PKG/DEB, system-tray icon (pystray), auto-update,
 per-agent tokens, Windows Update pending count via COM API.
+
+## Patch executor (Phase 1 sample)
+`patch_executor.py` is the privileged half, split from the low-privilege reporter: it accepts ONLY HMAC-signed, allowlisted apt jobs (security/all), with expiry, nonce replay guard and per-device revocable keys — no arbitrary shell/scripts from the portal. Default `MockAptExecutor` patches nothing; the real `AptExecutor` refuses unless explicitly enabled on a named test device.
