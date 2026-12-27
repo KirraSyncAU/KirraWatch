@@ -14,6 +14,10 @@ KirraNAS single sign-on. By Rasel Mahmud / Kirra Sync AU.
 > agents, Cases, board reports, Network Health, Essential Eight, HTTPS,
 > 2FA/passkey, KirraNAS SSO. By Kirra Sync AU.
 
+## ⭐ Agent Actions — see everything your agents do
+
+Most portals hide agent work in raw logs. KirraWatch shows it: a visible **Agent Actions** log in the menu reports every agent task in plain English — which device, what was done, what happened — with expandable technical detail. Agents auto-create a Case for each job and auto-close it **only when verified**; anything waiting on you sits in **Action Needed** with a count badge, and the weekly report summarises it all. No silent automation.
+
 ## Screenshots
 
 ![KirraWatch plain-English summary (demo data)](docs/screenshot-summary-sample.png)
