@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KirraWatch — Live Demo (sample data)</title>
+<meta name="description" content="Try KirraWatch before you install: plain-English SIEM/SOC demo with sample data. Investigate, Cases, Agent Actions, Action Needed, weekly report.">
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--card2:#16213a;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--green:#22c55e;--amber:#f59e0b;--red:#ef4444;--border:#334155}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+a{color:var(--accent)}button{cursor:pointer;border:1px solid var(--border);background:#0ea5e9;color:#fff;border-radius:8px;padding:7px 14px;font-size:.9rem}
+button.ghost{background:transparent;color:var(--text)}button:hover{filter:brightness(1.15)}
+.demo-banner{background:repeating-linear-gradient(45deg,#92400e,#92400e 16px,#78350f 16px,#78350f 32px);color:#fff;text-align:center;padding:9px 12px;font-weight:700;position:sticky;top:0;z-index:60}
+header{padding:18px 20px 6px;max-width:1100px;margin:auto}
+h1{margin:0;font-size:1.7rem}h2{margin:0 0 10px;font-size:1.2rem}.sub{color:var(--muted)}
+main{max-width:1100px;margin:auto;padding:14px 20px 90px;display:grid;gap:16px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px 18px}
+.status{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.dot{width:18px;height:18px;border-radius:50%;background:var(--amber);box-shadow:0 0 12px var(--amber)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.stat{background:var(--card2);border-radius:10px;padding:12px}.stat b{font-size:1.5rem;display:block}.stat span{color:var(--muted);font-size:.85rem}
+.warn{border-left:4px solid var(--amber);background:var(--card2);border-radius:8px;padding:12px 14px;margin:10px 0}
+.warn.red{border-color:var(--red)}.warn.green{border-color:var(--green)}
+.row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center}
+table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--border)}th{color:var(--muted)}
+.badge{display:inline-block;padding:1px 9px;border-radius:99px;font-size:.75rem;font-weight:700}.b-red{background:#7f1d1d}.b-amber{background:#78350f}.b-green{background:#14532d}.b-blue{background:#0c4a6e}
+details{background:var(--card2);border-radius:8px;padding:10px 14px;margin:8px 0}summary{cursor:pointer}
+.mono{font-family:ui-monospace,monospace;font-size:.85rem;color:var(--muted)}
+.progress{height:12px;background:#0b1220;border-radius:99px;overflow:hidden}.progress i{display:block;height:100%;background:var(--green);width:0;transition:width .5s}
+.check{list-style:none;padding:0}.check li{padding:4px 0}.check li.done{color:var(--green)}
+input[type=search]{width:100%;padding:10px;border-radius:9px;border:1px solid var(--border);background:#0b1220;color:var(--text)}
+.dock{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));display:flex;gap:8px;z-index:70;opacity:.92}
+.dock button{background:#1e293b;border-color:var(--accent);position:relative}
+.count{position:absolute;top:-8px;right:-8px;background:var(--red);color:#fff;border-radius:99px;padding:0 7px;font-size:.75rem;font-weight:800}
+.menu{position:fixed;right:16px;bottom:74px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px;z-index:71;width:250px;box-shadow:0 18px 50px #000a}
+.menu a{display:block;padding:9px 10px;border-radius:8px;color:var(--text);text-decoration:none}.menu a:hover,.menu a[aria-current]{background:var(--card2)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:84px;background:#14532d;color:#fff;padding:11px 18px;border-radius:10px;z-index:80;display:none;max-width:92vw;text-align:center}
+.hidden{display:none}footer{color:var(--muted);font-size:.85rem;text-align:center;padding:20px}
+@media print{.dock,.menu,.demo-banner{display:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+html{scroll-behavior:smooth}
+</style>
+</head>
+<body>
+<div class="demo-banner">🧪 DEMO — SAMPLE DATA ONLY · Nothing here is real · No device is patched or rebooted · Resets on reload</div>
+<header id="top">
+  <h1>🛡️ KirraWatch <span class="sub">— Live Demo</span></h1>
+  <p class="sub"><b>Enterprise-grade SIEM / SOC, simplified.</b> Plain-English security anyone can act on. Click around — this is how the real portal feels, with invented demo devices.</p>
+  <div class="row"><span>▶ Try before you install · <a href="https://github.com/KirraSyncAU/KirraWatch">GitHub</a> · MIT · By Kirra Sync AU</span>
+  <span><button class="ghost" onclick="shareDemo()">🔗 Share demo</button></span></div>
+  <p><input type="search" id="search" placeholder="🔎 Search this demo… (try: patch, case, reboot)" aria-label="Search demo" oninput="filterCards(this.value)"></p>
+</header>
+<main>
+<section class="card searchable" id="overview" data-k="overview summary status plain english">
+  <h2>Overview — plain-English summary</h2>
+  <div class="status"><span class="dot" aria-hidden="true"></span><div><b>Mostly healthy — 2 things need your attention.</b><br>
+  <span class="sub">Your firewall blocked 1,284 bad connections today. One demo computer needs security updates, and one unknown device joined the network. Nothing got through.</span></div></div>
+  <div class="grid" style="margin-top:14px">
+    <div class="stat"><b>1,284</b><span>blocked today</span></div>
+    <div class="stat"><b>12</b><span>demo devices reporting</span></div>
+    <div class="stat"><b id="actionStat">2</b><span>Action Needed</span></div>
+    <div class="stat"><b>94%</b><span>Essential Eight (indicative)</span></div>
+  </div>
+  <div class="warn red"><div class="row"><span>🔴 <b>Security updates waiting</b> — demo-office-pc has 6 security updates. This is the #1 fix.</span>
+  <span><button onclick="investigate('patch')">🔎 Investigate</button> <button onclick="showPatch()">Patch now (sample)</button></span></div></div>
+  <div class="warn"><div class="row"><span>🟠 <b>Unknown device</b> — “demo-unknown” (192.0.2.77) joined Wi-Fi at 9:41am. If you don't recognise it, block it.</span>
+  <button onclick="investigate('unknown')">🔎 Investigate</button></div></div>
+  <div class="warn green"><span>🟢 <b>Backups healthy</b> — last backup verified this morning. No action needed.</span></div>
+  <div id="investigateBox" class="hidden" aria-live="polite"></div>
+</section>
+
+<section class="card searchable hidden" id="patchCard" data-k="patch auto-patch consent reboot windows linux update">
+  <h2>Auto-patch (sample — mock, patches nothing)</h2>
+  <p><b>KirraWatch Agent — demo-office-pc (192.0.2.41)</b></p>
+  <p>Dry-run first — exactly what would change:</p>
+  <table><tr><th>Update</th><th>Size</th><th>Reboot?</th></tr>
+  <tr><td>KB5034441 — Windows security update (sample)</td><td>420 MB</td><td>Yes</td></tr>
+  <tr><td>KB5034123 — Windows security update (sample)</td><td>180 MB</td><td>No</td></tr></table>
+  <p class="sub">Disk check: 86 GB free — plenty. Restore point noted. Signed, allowlisted job only — no arbitrary commands from the portal.</p>
+  <p>Consent: <label><input type="radio" name="consent" checked> Patch this once</label>
+  <label><input type="radio" name="consent"> Always security updates</label>
+  <label><input type="radio" name="consent"> Always all updates</label>
+  <label><input type="checkbox" checked> Ask before reboot</label></p>
+  <p>Confirm it's you: <span class="badge b-blue">passkey</span> or password + authenticator — no separate master password.</p>
+  <button id="patchBtn" onclick="runPatch()">✅ Confirm &amp; patch (sample)</button>
+  <div class="progress" style="margin-top:12px"><i id="patchBar"></i></div>
+  <p id="patchMsg" class="sub" aria-live="polite"></p>
+</section>
+
+<section class="card searchable" id="events" data-k="events hunt create case evidence">
+  <h2>Events / Hunt</h2>
+  <table><tr><th>Time</th><th>Device</th><th>What happened (plain English)</th><th></th></tr>
+  <tr><td>09:41</td><td>demo-unknown<br><span class="mono">192.0.2.77</span></td><td>Unknown device joined Wi-Fi <span class="badge b-amber">check</span></td><td><button onclick="createCase('Unknown device demo-unknown')">Create Case</button></td></tr>
+  <tr><td>09:12</td><td>demo-office-pc<br><span class="mono">192.0.2.41</span></td><td>6 security updates waiting <span class="badge b-red">patch</span></td><td><button onclick="createCase('Patch demo-office-pc')">Create Case</button></td></tr>
+  <tr><td>08:57</td><td>demo-server<br><span class="mono">192.0.2.10</span></td><td>Blocked port scan from 198.51.100.23 — stopped, nothing got in <span class="badge b-green">blocked</span></td><td><button onclick="createCase('Port scan blocked')">Create Case</button></td></tr></table>
+  <p class="sub">One button creates a Case with evidence, mitigation suggestions and a tickable checklist already filled in.</p>
+</section>
+
+<section class="card searchable" id="cases" data-k="cases checklist auto-close verified">
+  <h2>Cases</h2>
+  <div id="caseList">
+    <details open><summary><b>CASE-1042 · Patch demo-office-pc</b> <span class="badge b-amber">waiting reboot (sample)</span></summary>
+    <ul class="check"><li class="done">☑ Consent given</li><li class="done">☑ Dry-run shown</li><li class="done">☑ Patch applied (sample)</li><li>☐ Reboot confirmed by user</li><li>☐ Re-scan shows 0 updates — then auto-close verified</li></ul>
+    <p class="sub">Agents auto-create Cases and auto-close <b>only when verified</b>. Reboot or failure keeps the Case open in Action Needed.</p></details>
+  </div>
+</section>
+
+<section class="card searchable" id="agent-actions" data-k="agent actions log plain english tech detail unique">
+  <h2>⭐ Agent Actions — see everything your agents do</h2>
+  <p class="sub">Most portals hide agent work in raw logs. KirraWatch shows it in the menu, in plain English, with technical detail one click away. No silent automation.</p>
+  <details><summary>✅ <b>KirraWatch Agent — demo-server</b> checked backups: all verified, 42 GB, 6 min ago</summary>
+  <p class="mono">job=demo-8812 · schedule=daily 06:00 · checksum=verified · errors=0 · case=CASE-1039 auto-closed (verified)</p></details>
+  <details><summary>🛡️ <b>KirraWatch Agent — demo-office-pc</b> applied 2 security updates (sample), reboot waiting</summary>
+  <p class="mono">job=demo-8815 · consent=once · confirmed=passkey · KB5034441, KB5034123 · reboot=pending user confirm · case=CASE-1042 open</p></details>
+  <details><summary>⚠️ <b>KirraWatch Agent — demo-laptop</b> could not check updates: device offline since yesterday</summary>
+  <p class="mono">job=demo-8801 · result=offline · next=retry on reconnect · action-needed=yes</p></details>
+</section>
+
+<section class="card searchable" id="report" data-k="weekly report board pdf essential eight">
+  <h2>Weekly report (sample)</h2>
+  <p><b>This week in plain English:</b> 8,412 bad connections blocked, 11 of 12 devices fully patched, 3 Cases opened, 2 auto-closed after verification, 1 reboot waiting on you. Essential Eight indicative standing: 94%.</p>
+  <p class="sub">Real KirraWatch sends this as a board-ready PDF + text, including the Agent Actions summary.</p>
+</section>
+
+<section class="card searchable" id="install" data-k="install github download windows exe msi linux">
+  <h2>Like the feel? Install the real thing</h2>
+  <p>LAN-only, open source (MIT), no subscription. Linux portal + Windows/Linux agents (EXE/MSI build kit included).</p>
+  <p><a href="https://github.com/KirraSyncAU/KirraWatch">github.com/KirraSyncAU/KirraWatch</a></p>
+</section>
+</main>
+<footer>
+  <p>Concept, idea and project management — Rasel Mahmud · Kirra Sync AU · MIT © Rasel Mahmud</p>
+  <p>Disclaimer: this is a demo with fictional sample data for illustration only. It is not connected to any real network, device or account, and makes no security guarantee.</p>
+</footer>
+
+<nav class="menu hidden" id="menu" aria-label="Demo menu">
+  <a href="#overview" id="menuAction">⚠ Action Needed (<span id="menuCount">2</span>)</a>
+  <a href="#overview" aria-current="page">Overview</a><a href="#events">Events / Hunt</a>
+  <a href="#cases">Cases</a><a href="#agent-actions">Agent Actions</a>
+  <a href="#report">Weekly Report</a><a href="#install">Install</a>
+  <a href="#" onclick="toggleMenu();return false">✕ Close</a>
+</nav>
+<div class="dock">
+  <button onclick="document.getElementById('overview').scrollIntoView({behavior:'smooth'})" aria-label="Action Needed">⚠ Action<span class="count" id="dockCount">2</span></button>
+  <button id="topBtn" class="hidden" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="Back to top">↑ Top</button>
+  <button onclick="toggleMenu()" aria-label="Menu" aria-expanded="false" id="menuBtn">☰ Menu</button>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+"use strict";
+var actionCount=2,caseSeq=1043;
+function toast(m){var t=document.getElementById('toast');t.textContent=m;t.style.display='block';setTimeout(function(){t.style.display='none'},3600)}
+function syncCounts(){['dockCount','menuCount','actionStat'].forEach(function(id){document.getElementById(id).textContent=actionCount})}
+function toggleMenu(){var m=document.getElementById('menu');m.classList.toggle('hidden');document.getElementById('menuBtn').setAttribute('aria-expanded',String(!m.classList.contains('hidden')))}
+document.addEventListener('click',function(e){var m=document.getElementById('menu');if(!m.classList.contains('hidden')&&!m.contains(e.target)&&e.target.id!=='menuBtn')m.classList.add('hidden')});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')document.getElementById('menu').classList.add('hidden')});
+window.addEventListener('scroll',function(){document.getElementById('topBtn').classList.toggle('hidden',window.scrollY<400)});
+function filterCards(q){q=q.trim().toLowerCase();document.querySelectorAll('.searchable').forEach(function(c){c.style.display=(!q||c.dataset.k.indexOf(q)>-1||c.textContent.toLowerCase().indexOf(q)>-1)?'':'none'})}
+function shareDemo(){var url=location.href;if(navigator.share){navigator.share({title:'KirraWatch Live Demo',url:url})}else if(navigator.clipboard){navigator.clipboard.writeText(url);toast('Demo link copied')}else{toast(url)}}
+function investigate(kind){var b=document.getElementById('investigateBox');b.classList.remove('hidden');
+ b.innerHTML=kind==='patch'
+ ?'<div class="warn red"><b>🔎 Investigation — security updates (sample)</b><p><b>Verdict:</b> demo-office-pc (192.0.2.41) is missing 6 security updates. Not hacked — just unpatched, which is how most break-ins start.</p><p class="mono">first seen Mon 09:12 · severity high · source KirraWatch Agent — demo-office-pc · evidence 6 update records</p><p><b>What to do next:</b> 1) Patch now (sample below) 2) Confirm reboot 3) Case auto-closes after re-scan verifies 0 pending.</p><button onclick="showPatch()">Patch now (sample)</button> <button class="ghost" onclick="createCase(\'Patch demo-office-pc\')">Create Case</button></div>'
+ :'<div class="warn"><b>🔎 Investigation — unknown device (sample)</b><p><b>Verdict:</b> demo-unknown (192.0.2.77) joined Wi-Fi at 09:41, only browsed the web, nothing suspicious yet. If it is not yours, block it and change the Wi-Fi password.</p><p class="mono">first seen 09:41 · 38 connections · all allowed web traffic · source UniFi (sample)</p><button onclick="createCase(\'Unknown device demo-unknown\')">Create Case</button></div>';
+ b.scrollIntoView({behavior:'smooth',block:'nearest'})}
+function createCase(title){caseSeq++;var d=document.createElement('details');d.open=true;
+ d.innerHTML='<summary><b>CASE-'+caseSeq+' · '+title+'</b> <span class="badge b-blue">open (sample)</span></summary><ul class="check"><li>☐ Confirm this is expected</li><li>☐ Apply mitigation suggestion</li><li>☐ Verify fixed — then auto-close</li></ul><p class="sub">Evidence, device, time and mitigation were filled in automatically. Duplicate guard: an existing open Case for the same device opens instead.</p>';
+ document.getElementById('caseList').prepend(d);toast('Case CASE-'+caseSeq+' created (sample) — evidence + checklist filled in');
+ document.getElementById('cases').scrollIntoView({behavior:'smooth'})}
+function showPatch(){var c=document.getElementById('patchCard');c.classList.remove('hidden');c.scrollIntoView({behavior:'smooth'})}
+function runPatch(){var bar=document.getElementById('patchBar'),msg=document.getElementById('patchMsg'),btn=document.getElementById('patchBtn');
+ btn.disabled=true;var steps=[[25,'Confirming it’s you (sample passkey)…'],[55,'Signed job sent to KirraWatch Agent — demo-office-pc…'],[85,'Applying KB5034441 + KB5034123 (mock)…'],[100,'✅ Done (sample). Reboot waiting — popup + Action Needed until you confirm. Case stays open until verified.']];
+ steps.forEach(function(s,i){setTimeout(function(){bar.style.width=s[0]+'%';msg.textContent=s[1];
+  if(i===steps.length-1){toast('Sample patch complete — reboot in Action Needed');btn.disabled=false}},700*(i+1))})}
+syncCounts();
+</script>
+</body>
+</html>
