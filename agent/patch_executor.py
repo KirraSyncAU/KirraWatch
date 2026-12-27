@@ -25,6 +25,7 @@ import hashlib, hmac, json, os, re, time
 ALLOWED_ACTIONS = {
     "apt_security_update": "security",   # action -> consent scope it needs
     "apt_all_update": "all",
+    "reboot_device": "reboot",           # separate signed job, never bundled
 }
 PKG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._:-]*$")
 
@@ -80,8 +81,10 @@ class PatchExecutor:
         pkgs = p.get("packages") or []
         if not isinstance(pkgs, list) or any(not PKG_RE.match(str(x)) for x in pkgs):
             raise JobRejected("package list contains an invalid name")
-        if p.get("reboot"):
+        if p.get("reboot") and action != "reboot_device":
             raise JobRejected("reboot is never bundled with patching — separate consent")
+        if action == "reboot_device" and (not p.get("reboot") or pkgs):
+            raise JobRejected("reboot job must be reboot-only with no packages")
         return p
 
     def run(self, job, now=None):
@@ -118,6 +121,11 @@ class MockAptExecutor:
     sample = True
 
     def run(self, payload):
+        if payload.get("action") == "reboot_device":
+            return {"ok": True, "sample": True, "patched": [],
+                    "reboot_required": False, "reboot_done": False,
+                    "device_healthy": True, "rescan_pending": 0,
+                    "message": "SAMPLE: simulated reboot verification; device was NOT rebooted."}
         pkgs = payload.get("packages") or []
         reboot = any(x.startswith(("linux-image", "linux-headers")) for x in pkgs)
         return {"ok": True, "sample": True, "patched": list(pkgs),
@@ -139,6 +147,9 @@ class AptExecutor:
     def run(self, payload):
         if not self.allow_real or os.environ.get("KIRRAWATCH_PATCH_REAL") != "1":
             raise JobRejected("real patching disabled (sample) — enable only on a "
+                              "named test device with Rasel's approval")
+        if payload.get("action") == "reboot_device":
+            raise JobRejected("real reboot disabled (sample) — enable only on a "
                               "named test device with Rasel's approval")
         import subprocess
         argv = apt_argv(payload["action"], payload.get("packages") or [])

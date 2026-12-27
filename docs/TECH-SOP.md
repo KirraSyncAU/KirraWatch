@@ -1,0 +1,197 @@
+# KirraWatch Tech SOP — patching, reboot confirmations, agent actions
+
+> **Sample vs real:** Phase 1 SAMPLE. Portal flow, consent, signed jobs,
+> case lifecycle, Action Needed queue and reporting are real code; the
+> executor is a **mock** — no real device is patched or rebooted. Real
+> enablement requires a named test device, snapshot/backup first, and the
+> executor's explicit opt-ins (`agent/patch_executor.py`). Screenshots are
+> **SAMPLE screenshots (mock data only)**, LAN sample device
+> `KirraWatch Agent — ashi-VM-mint (192.168.11.9)`.
+>
+> Concept, idea and project management — Rasel Mahmud · KirraSyncAU ·
+> Essential Eight: patch operating systems + applications (indicative
+> evidence, not a formal audit/maturity claim).
+
+## 1. Standard process flow (normalised)
+
+```
+Warning → Investigate → Case (auto-create/link) → Consent → Step-up
+→ Dry-run → Signed allowlisted job → Verify (re-scan + health)
+→ Auto-close (verified)  OR  Reboot pending → Action Needed/popup
+→ Reboot confirm (step-up) → Verify → Auto-close
+Failure/partial at any step → case stays open, assigned, mitigation noted
+```
+
+![Sample screenshot: amber patch warning naming the device agent with Investigate callout](screenshots/01-warning.png)
+![Sample screenshot: investigation evidence with device agent label and Patch now callout](screenshots/02-investigate.png)
+
+**Normalised checklist template — every patch job**
+
+- [ ] Warning triaged: device agent named `KirraWatch Agent — hostname (IP)`, blocked vs allowed, severity
+- [ ] Investigate evidence checked (devices, timeline, packages/CVE)
+- [ ] One open patch case per device (auto-created/linked, no duplicates)
+- [ ] Consent scope recorded (once / always_security / always_all), ask-reboot on, window noted
+- [ ] Step-up verified (password + TOTP if enrolled), 5-min elevation
+- [ ] Dry-run package list reviewed and recorded in case
+- [ ] Signed allowlisted job issued (expiry/nonce), result logged
+- [ ] Re-scan = 0 security pending; device healthy/reporting
+- [ ] Reboot confirmed separately if required; verify again after
+- [ ] Auto-close only if all guards pass; otherwise owner + next step + due date
+
+## 2. Roles (RACI)
+
+| Activity | End user | Tech/admin | Device owner | KirraWatch Agent (device) |
+|---|---|---|---|---|
+| Read warning / Investigate | I | R/A | C | I (reports evidence) |
+| Grant/change/revoke consent | C | R/A | A (shared device) | I |
+| Step-up confirmation | — | R/A | — | — |
+| Dry-run review | I | R/A | C | R (package list) |
+| Execute signed job | — | A | I | R |
+| Reboot decision | C | R/A | A (timing) | I |
+| Failure/rollback handling | I | R/A | C | R (logs/history) |
+| Weekly Agent Actions review | I | R/A | I | — |
+| Onboard / de-enrol device | C | R/A | A | R/I |
+
+R = responsible, A = accountable, C = consulted, I = informed.
+
+## 3. Consent policy
+
+- Per-device consent; smallest scope that fits. Default recommendation:
+  `always_security` + ask-before-reboot. `once` for first test/shared
+  devices; `always_all` only with tested backup/snapshot.
+- Enabling/changing consent requires step-up (password + TOTP if enrolled).
+  No separate master password.
+- Re-confirm every 90 days; expired consent blocks jobs (logged blocked).
+- Revoke anytime (Auto-patch card); revocation is audit + Agent Actions logged.
+- Once-consent is consumed by the first run, success or failure path recorded.
+- Maintenance window is recorded with consent; schedule real runs inside it.
+
+![Sample screenshot: consent choices once/always per device agent with ask-before-reboot](screenshots/03-patch-consent.png)
+![Sample screenshot: Confirm it's you step-up dialog, masked fields](screenshots/04-confirm-its-you.png)
+![Sample screenshot: dry-run exact package list before confirm](screenshots/05-dry-run.png)
+
+## 4. Security controls (non-negotiable)
+
+- **Split privilege:** reporter low-privilege; patch executor is the only
+  privileged part.
+- **Signed allowlisted jobs only:** HMAC-SHA256, per-device derived key
+  (master + device + key version), expiry 15 min, nonce replay guard.
+  Allowlist: `apt_security_update`, `apt_all_update`, `reboot_device`
+  (separate job, no packages). **No arbitrary shell/scripts/commands**
+  from the portal — a compromised portal cannot become fleet RCE.
+- **Reboot never bundled** with patching; separate signed job + step-up.
+- **Per-device key revoke/rotate:** Auto-patch key revoke invalidates old
+  jobs; re-pair before further patching. Rotate on staff change/compromise.
+- Step-up elevation 5 minutes; generic login failures; username
+  case-insensitive, password case-sensitive; TOTP/passkey supported.
+- LAN-only, no port forwarding; agent token never in chat/email/screenshots.
+- Every action audit-logged + Agent Actions log (plain + detail).
+
+## 5. Case lifecycle and auto-close guards
+
+Patch start auto-creates or links the one open patch/vulnerability case for
+the device; checklist is the normalised template in §1. Auto-close requires
+**all** guards verified:
+
+1. Patch success
+2. Re-scan pending = 0 security updates
+3. No reboot waiting
+4. Device healthy and reporting
+
+Closed-by is recorded as `KirraWatch Agent — hostname (IP) (verified)` in
+case, audit, Agent Actions and weekly report. Any blocker (including
+unknown re-scan/health) keeps the case open/`waiting_reboot`, assigned,
+with the blocker written in plain English. Never hand-close to clear the
+list without recording resolution + verification.
+
+![Sample screenshot: patch case checklist, waiting_reboot, reboot/health/close unticked](screenshots/06-case-checklist.png)
+
+## 6. Reboot windows and escalation by age
+
+Reboot-required jobs enter **Action Needed** (Overview + Cases + nav badge)
+and pop up for the logged-in user. Choices: Reboot now (step-up),
+Snooze 1h, Tonight (22:00 local), Later (popup quiet 24h), Open Case.
+Snoozed items remain listed; age keeps counting and appears in weekly report.
+
+| Age waiting | Escalation |
+|---|---|
+| < 4 hours | Normal queue; confirm at next safe window |
+| 4–24 hours | Tech reviews; agree window with device owner same day |
+| 1–3 days | Escalate to owner/manager; case due date set; daily check |
+| > 3 days | Treat as patching exception: risk note in case, weekly report highlight, consider isolating device until rebooted |
+
+Never force-reboot a user device without owner agreement except under a
+pre-agreed maintenance-window policy recorded in consent.
+
+![Sample screenshot: reboot confirmation popup with Reboot now/Snooze/Tonight/Later/Open Case](screenshots/08-reboot-popup.png)
+![Sample screenshot: Action Needed persistent list with waiting age and badge](screenshots/09-action-needed.png)
+
+## 7. Failure and rollback handling
+
+- Failure/partial: case stays open assigned to the operator; Agent Actions
+  records error + mitigation; do not retry blindly.
+- First checks: device online, disk space, package-manager locks, held
+  packages, apt history (`/var/log/apt/history.log` on real devices),
+  service health after partial upgrade.
+- Rollback: sample needs none. Real runs rely on **snapshot/backup taken
+  before** + apt package history; KirraWatch does **not** promise automatic
+  rollback. Restore snapshot if boot/service broken; record in case.
+- Re-scan still pending: new/remaining updates get a follow-up job under
+  existing consent or a new consent decision; case remains open.
+- Device not reporting: check agent service/token/server address before
+  assuming patch state; health unknown blocks auto-close.
+
+## 8. Audit and weekly review
+
+Weekly (normalised checklist):
+
+- [ ] Agent Actions log filtered last 7 days: failures/blocked reviewed
+- [ ] Action Needed age reviewed; escalations per §6
+- [ ] Auto-closed cases spot-checked (guards + closed-by label)
+- [ ] Consent changes/revocations reviewed; 90-day re-confirms due
+- [ ] Weekly report/PDF filed; Essential Eight patching evidence noted
+- [ ] Key revocations/rotations and de-enrolled devices confirmed
+
+![Sample screenshot: Agent Actions log plain-English headlines per device agent](screenshots/07-agent-actions.png)
+![Sample screenshot: weekly report Agent actions section with pending reboot age](screenshots/10-weekly-report.png)
+
+Essential Eight evidence chain per device: warning → consent record →
+step-up audit → dry-run packages → signed job → result → re-scan →
+reboot decision → verified auto-close. Keep sample-labelled data separate
+from real patching evidence once real devices are enabled.
+
+## 9. Onboarding a new device agent (naming standard)
+
+- [ ] Friendly hostname set on device/UniFi first (name users recognise)
+- [ ] Agent installed; server URL + existing token (never generate a
+      replacement token for a normal install — it breaks installed agents)
+- [ ] Portal shows `KirraWatch Agent — hostname (IP)` in sources/assets
+- [ ] Heartbeat/inventory/patch-pending evidence received
+- [ ] Consent decision recorded with device owner; window agreed
+- [ ] First run = dry-run + once-consent on a test window; verify case flow
+- [ ] Snapshot/backup confirmed before any real patch enablement
+
+## 10. De-enrol / uninstall
+
+- [ ] Revoke patch consent for the device
+- [ ] Revoke/rotate per-device patch key (old jobs no longer verify)
+- [ ] Remove agent service/task and config (token file) from device
+- [ ] Confirm device stops reporting; note de-enrol in case/Agent Actions
+- [ ] Close/annotate open patch cases for the device with reason
+- [ ] Uninstall KirraWatch app itself (KirraNAS): complete removal,
+      optional data deletion by user choice, clean reinstall must work
+
+## 11. Troubleshooting
+
+| Symptom | Likely cause | Action |
+|---|---|---|
+| Patch blocked: no consent | Consent missing/revoked/expired 90d | Re-confirm consent with step-up |
+| Patch blocked: scope | always_security vs all-updates run | Run security scope or change consent deliberately |
+| Step-up fails | Wrong password / TOTP drift | Check account, phone time; recovery code if enrolled |
+| Dry-run empty | No updates / agent not reporting | Check agent heartbeat, package lists refresh |
+| Case not auto-closed | A guard failed (see timeline) | Clear blocker: reboot/re-scan/health, then verify |
+| Reboot popup keeps returning | Snooze expired, still pending | Confirm reboot or snooze with owner-agreed window |
+| Agent label shows IP only | Hostname unknown | Rename in UniFi/device; check reverse DNS/agent name |
+| Job rejected: signature/expiry/replay | Key rotated, clock skew, replayed job | Issue fresh job; check device time; re-pair if key revoked |
+| Device offline after patch | Service/network failure | Console/UniFi check, snapshot restore per §7, keep case open |
+| Weekly counts look wrong | Sample actions mixed with real | Filter Agent Actions; sample rows are labelled sample |

@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Render SAMPLE portal screenshots for Help/docs (mock data only).
+
+No browser is available in the build sandbox, so these are faithful
+renderings of the real portal markup/colours/text with sample data,
+labelled SAMPLE on every image. No real passwords, tokens or hosts:
+device is the LAN sample name ashi-VM-mint (192.168.11.9).
+Re-run: python3 docs/generate_screenshots.py
+"""
+import os, textwrap
+from PIL import Image, ImageDraw, ImageFont
+
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "screenshots")
+os.makedirs(OUT, exist_ok=True)
+W, H = 1240, 800
+BG, CARD, INK, MUTED, GOLD, PURPLE, RED, GREEN, AMBER = (
+    "#17102b", "#241a45", "#f4f1ff", "#b9aede", "#f2c14e", "#57439a",
+    "#e5484d", "#3ddc84", "#b8860b")
+F = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+FB = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+
+def font(size, bold=False):
+    return ImageFont.truetype(FB if bold else F, size)
+
+class Shot:
+    def __init__(self, title, subtitle):
+        self.img = Image.new("RGB", (W, H), BG)
+        self.d = ImageDraw.Draw(self.img)
+        self.d.rectangle([0, 0, W, 86], fill="#2d1f57")
+        self.d.rectangle([0, 86, W, 89], fill=GOLD)
+        self.d.rounded_rectangle([28, 18, 78, 68], 12, fill=PURPLE)
+        self.d.text((53, 43), "K", font=font(30, True), fill=GOLD, anchor="mm")
+        self.d.text((96, 20), "KirraWatch", font=font(30, True), fill=GOLD)
+        self.d.text((96, 56), "Enterprise-grade SIEM / SOC, simplified", font=font(15), fill=MUTED)
+        self.d.text((W - 28, 24), title, font=font(24, True), fill=INK, anchor="ra")
+        self.d.text((W - 28, 56), subtitle, font=font(15), fill=MUTED, anchor="ra")
+        self.y = 116
+    def card(self, x, y, w, h, title=None):
+        self.d.rounded_rectangle([x, y, x + w, y + h], 14, fill=CARD, outline="#3a2d66", width=2)
+        if title:
+            self.d.text((x + 20, y + 16), title, font=font(21, True), fill=INK)
+        return y + (54 if title else 20)
+    def text(self, x, y, s, size=17, bold=False, color=INK, width=72, leading=24):
+        for line in textwrap.wrap(s, width) or [""]:
+            self.d.text((x, y), line, font=font(size, bold), fill=color)
+            y += leading
+        return y
+    def badge(self, x, y, s, color=PURPLE):
+        w = int(self.d.textlength(s, font=font(14, True))) + 24
+        self.d.rounded_rectangle([x, y, x + w, y + 28], 14, fill=color)
+        self.d.text((x + w / 2, y + 14), s, font=font(14, True), fill="#ffffff", anchor="mm")
+        return x + w + 10
+    def button(self, x, y, s, primary=False):
+        w = int(self.d.textlength(s, font=font(16, primary))) + 34
+        self.d.rounded_rectangle([x, y, x + w, y + 42], 10,
+                                 fill=GOLD if primary else "#2d1f57",
+                                 outline=PURPLE, width=2)
+        self.d.text((x + w / 2, y + 21), s, font=font(16, primary),
+                    fill="#241a45" if primary else INK, anchor="mm")
+        return x + w + 12
+    def callout(self, n, x, y):
+        self.d.ellipse([x - 17, y - 17, x + 17, y + 17], fill=RED, outline="#ffffff", width=3)
+        self.d.text((x, y), str(n), font=font(18, True), fill="#ffffff", anchor="mm")
+    def check(self, x, y, s, done=True):
+        self.d.rounded_rectangle([x, y, x + 24, y + 24], 5, outline=GOLD, width=2,
+                                 fill=GREEN if done else CARD)
+        if done:
+            self.d.text((x + 12, y + 12), "✓", font=font(17, True), fill="#10240f", anchor="mm")
+        self.d.text((x + 36, y + 1), s, font=font(16), fill=INK)
+        return y + 38
+    def save(self, name, caption):
+        self.d.rectangle([0, H - 46, W, H], fill="#0f0a20")
+        self.d.text((24, H - 32), "SAMPLE screenshot — mock data only · " + caption,
+                    font=font(15, True), fill=GOLD)
+        path = os.path.join(OUT, name)
+        self.img.save(path, optimize=True)
+        print(path)
+
+AGENT = "KirraWatch Agent — ashi-VM-mint (192.168.11.9)"
+
+# 1 warning
+s = Shot("Overview", "Warnings in plain English")
+y = s.card(40, 116, 1160, 150, "Protected — please review")
+s.d.ellipse([64, y + 4, 92, y + 32], fill=GOLD)
+y = s.text(108, y, "Action needed? YES — review amber warnings below, not an emergency.", 18, True)
+y = s.text(64, y + 8, "Most events came from device ashi-VM-mint. Blocked = stopped by firewall (good).", 16, False, MUTED, 92)
+y = s.card(40, 292, 1160, 300, "Warnings — click Investigate")
+x = s.badge(64, y, "AMBER", AMBER); s.d.text((x, y + 3), "Serious vulnerabilities need patching", font=font(20, True), fill=INK)
+y = s.text(64, y + 48, f"12 high/critical vulnerability event(s) (CVE/patch) in 24h, mostly {AGENT}.", 17, False, INK, 94)
+y = s.text(64, y + 8, "Suggested action: Patch/update the named device first (Investigate > Patch now), then re-check.", 16, False, MUTED, 94)
+s.button(64, y + 16, "Investigate — devices, IPs, timeline, evidence", True)
+s.callout(1, 64, 292); s.callout(2, 64, y + 16)
+s.text(40, 624, "1  Read the warning: which device agent, what happened, suggested action.   2  Click Investigate — no manual hunting.", 16, True, GOLD, 110)
+s.save("01-warning.png", "warning names the device agent")
+
+# 2 investigate
+s = Shot("Investigate", "Devices, IPs, timeline, evidence")
+y = s.card(40, 116, 1160, 470, "Investigation — Serious vulnerabilities need patching")
+y = s.text(64, y, "Verdict: Review named device(s); expected activity = close, unknown = block + scan.", 17, True, INK, 94)
+x = 64
+for b in ["12 events / 24h", "0 blocked", "12 allowed", "max severity 9"]:
+    x = s.badge(x, y + 8, b)
+y += 58
+y = s.text(64, y, "Devices involved (agent named by device, IP underneath in evidence)", 18, True, GOLD)
+y = s.text(64, y + 6, f"{AGENT} · 12 events · max sev 9 · first/last seen today", 17)
+y = s.text(64, y + 10, "Evidence: openssl, linux-image-generic, curl updates pending (sample). Timeline shows bursts per hour.", 16, False, MUTED, 94)
+x = 64; y += 26
+x = s.button(x, y, "Open in Events / Hunt"); x = s.button(x, y, "Create Case from this")
+s.button(x, y, "Patch now (sample)", True)
+s.callout(1, 64, 116); s.callout(2, x, y)
+s.text(40, 624, "1  Confirm the device agent + evidence.   2  Patch now, or Create Case if a human must follow up first.", 16, True, GOLD, 110)
+s.save("02-investigate.png", "investigation evidence before patching")
+
+# 3 patch consent
+s = Shot("Cases", "Auto-patch with consent (sample)")
+y = s.card(40, 116, 1160, 500, "Auto-patch (Phase 1 SAMPLE) — Patch now with consent")
+x = s.badge(64, y, "SAMPLE — patches nothing on any real device yet", AMBER); y += 48
+y = s.text(64, y, AGENT, 19, True, GOLD)
+y = s.text(64, y + 8, "Consent for this device only. Re-confirm every 90 days. Revoke anytime.", 16, False, MUTED)
+for label, on in [("Patch this once", True), ("Always security updates", False), ("Always all updates", False)]:
+    s.d.ellipse([64, y + 2, 86, y + 24], outline=GOLD, width=2, fill=GOLD if on else CARD)
+    s.d.text((100, y), label, font=font(18, on), fill=INK); y += 42
+y = s.check(64, y + 6, "Ask before reboot (always separate)", True)
+y = s.text(64, y + 8, "Maintenance window (optional): Sun 2–4am", 16, False, MUTED)
+s.button(64, y + 18, "Save consent & Patch now (sample)", True)
+s.callout(1, 64, 116); s.callout(2, 64, y + 18)
+s.text(40, 648, "1  Choose once vs always for THIS device.   2  Save consent — step-up confirmation is next.", 16, True, GOLD, 110)
+s.save("03-patch-consent.png", "consent choices per device")
+
+# 4 confirm it's you
+s = Shot("Cases", "Confirm it's you")
+y = s.card(220, 150, 800, 430, "Confirm it's you — privileged task")
+y = s.text(256, y, f"Patching by {AGENT} needs your confirmation. No separate master password.", 17, False, INK, 62)
+for label in ["KirraWatch password  ••••••••", "Authenticator code (if 2FA on)  ••••••"]:
+    s.d.rounded_rectangle([256, y + 14, 900, y + 62], 9, fill=BG, outline=PURPLE, width=2)
+    s.d.text((274, y + 27), label, font=font(17), fill=MUTED); y += 78
+y = s.text(256, y + 16, "Elevation lasts 5 minutes and is audit-logged. Never approve a prompt you did not start.", 16, True, GOLD, 62)
+s.button(256, y + 18, "Confirm & continue", True)
+s.callout(1, 220, 150); s.callout(2, 256, y + 18)
+s.text(40, 648, "1  Re-enter account password + authenticator code.   2  Continue only if you started this patch.", 16, True, GOLD, 110)
+s.save("04-confirm-its-you.png", "step-up confirmation, password masked")
+
+# 5 dry-run
+s = Shot("Cases", "Dry-run — exact packages first")
+y = s.card(40, 116, 1160, 430, "Check packages (dry-run)")
+y = s.text(64, y, f"{AGENT} — exact packages (dry-run, sample):", 18, True, GOLD, 94)
+x = 64; y += 18
+for p in ["openssl", "linux-image-generic", "curl"]:
+    x = s.badge(x, y, p)
+y += 62
+y = s.text(64, y, "These example packages would come from the device's own apt simulation before you confirm. Nothing is patched in a dry-run.", 17, False, INK, 94)
+y = s.text(64, y + 10, "linux-image-generic means a reboot will be needed afterwards — separate confirmation, never automatic.", 16, True, GOLD, 94)
+s.button(64, y + 22, "Patch now (sample)", True); s.button(360, y + 22, "Cancel")
+s.callout(1, 64, 116); s.callout(2, 64, y + 22)
+s.text(40, 624, "1  Read the exact package list.   2  Patch only if the list and device are expected.", 16, True, GOLD, 110)
+s.save("05-dry-run.png", "dry-run package list before confirm")
+
+# 6 case checklist
+s = Shot("Cases", "Patch case checklist")
+y = s.card(40, 116, 1160, 540, f"Case #7 — Patch security updates — {AGENT}")
+x = s.badge(64, y, "waiting_reboot", AMBER); x = s.badge(x, y, "high", RED); y += 52
+for label, done in [
+    ("Consent confirmed for this device", True),
+    ("Dry-run packages checked — exact list shown", True),
+    ("Patching completed by the device agent", True),
+    ("Re-scan verified: 0 security updates pending", True),
+    ("Reboot completed if required (separate confirmation)", False),
+    ("Device healthy and reporting after patching", False),
+    ("Close only when verified; reopen if updates return", False)]:
+    y = s.check(64, y, label, done)
+y = s.text(64, y + 8, "Auto-closes only when every guard passes. Failure/reboot waiting keeps the case open.", 16, True, GOLD, 94)
+s.callout(1, 40, 116)
+s.text(40, 688, "1  Ticked = done by agent/verified. Unticked reboot = your confirmation is still needed.", 16, True, GOLD, 110)
+s.save("06-case-checklist.png", "normalised patch checklist")
+
+# 7 agent actions
+s = Shot("Cases", "Agent Actions log")
+y = s.card(40, 116, 1160, 500, "Agent Actions log — every patch/action by agents")
+y = s.text(64, y, "This week: 3 packages patched on 1 device, 0 auto-closed, 1 reboot waiting (sample).", 17, True, INK, 94)
+rows = [
+    ("completed_reboot_pending", f"{AGENT}: Patched 3 security update(s), reboot needed — approved by Rasel"),
+    ("consent_granted", f"{AGENT}: Patch consent always security (approved by Rasel)"),
+    ("blocked", f"{AGENT}: Patch blocked — consent covers security only"),
+]
+y += 16
+for status, headline in rows:
+    s.badge(64, y, status, AMBER if "pending" in status else PURPLE)
+    y = s.text(64, y + 40, headline, 16, False, INK, 96)
+    y = s.text(64, y + 2, "Expand for job, consent, who confirmed, packages, result, reboot, case.", 14, False, MUTED, 96)
+    y += 18
+s.callout(1, 40, 116)
+s.text(40, 648, "1  Plain-English headline first; expand any row for full detail. Failed/blocked are logged too.", 16, True, GOLD, 110)
+s.save("07-agent-actions.png", "every agent action logged")
+
+# 8 reboot popup
+s = Shot("Overview", "Reboot confirmation popup")
+s.d.rounded_rectangle([240, 140, 1000, 650], 18, fill=CARD, outline=GOLD, width=3)
+y = s.text(280, 176, "Reboot confirmation needed", 26, True, GOLD, 60)
+y = s.text(280, y + 8, f"{AGENT} patched 3 package(s) (openssl, linux-image-generic, curl) and needs a reboot to finish. Nothing reboots until you confirm.", 17, False, INK, 62)
+y = s.text(280, y + 10, "Waiting: 2.0 hour(s) · Case #7 · Sample — confirming does not reboot a real device.", 16, False, MUTED, 62)
+for label in ["Confirm it's you: KirraWatch password  ••••••••", "Authenticator code (if 2FA on)  ••••••"]:
+    s.d.rounded_rectangle([280, y + 12, 940, y + 58], 9, fill=BG, outline=PURPLE, width=2)
+    s.d.text((296, y + 24), label, font=font(16), fill=MUTED); y += 66
+x = 280; y += 22
+x = s.button(x, y, "Reboot now (sample)", True); x = s.button(x, y, "Snooze 1h")
+x = s.button(x, y, "Tonight"); s.button(x, y + 58, "Later"); s.button(430, y + 58, "Open Case")
+s.callout(1, 240, 140); s.callout(2, 280, y)
+s.text(40, 688, "1  Check device + why.   2  Reboot now needs Confirm it's you; snooze keeps Action Needed open.", 16, True, GOLD, 110)
+s.save("08-reboot-popup.png", "reboot popup choices")
+
+# 9 action needed
+s = Shot("Overview", "Action Needed list")
+y = s.card(40, 116, 1160, 470, "Action Needed — confirmations waiting  [1]")
+s.d.rounded_rectangle([64, y + 6, 1136, y + 230], 12, fill="#1d1438", outline=RED, width=2)
+yy = s.text(88, y + 24, AGENT, 19, True, GOLD, 88)
+x = s.badge(88, yy + 4, "waiting 2.0 hour(s)", AMBER); s.badge(x, yy + 4, "Case #7")
+yy = s.text(88, yy + 48, "Needs a reboot to finish patching. Nothing reboots until you confirm.", 17, False, INK, 88)
+s.button(88, yy + 16, "Confirm reboot…", True); s.button(360, yy + 16, "Open Case")
+y = s.text(64, y + 262, "Badge count also shows on the Cases tab. Snoozed items stay listed; age keeps counting.", 16, False, MUTED, 94)
+s.callout(1, 40, 116)
+s.text(40, 648, "1  Work the list oldest first. Age escalates in the weekly report until resolved.", 16, True, GOLD, 110)
+s.save("09-action-needed.png", "persistent pending list with age")
+
+# 10 weekly report
+s = Shot("Report", "Weekly report")
+y = s.card(40, 116, 1160, 520, "Weekly Security Report — Agent actions (7 days)")
+y = s.text(64, y, "Plain English: Agents did 5 logged action(s): 3 package(s) patched across 1 device, 0 patch case(s) auto-closed, 1 reboot waiting approval (sample).", 17, True, INK, 94)
+y += 14
+for line in [
+    f"Patches per device: {AGENT}: 3",
+    "Auto-closed verified: 0 · Failures/blocked: 1 · Consent changes: 1",
+    f"Action Needed: {AGENT} reboot waiting 2.0 hour(s), Case #7",
+    "Essential Eight patching evidence: consent, signed job, re-scan, reboot decision, audit.",
+]:
+    y = s.text(64, y, "•  " + line, 16, False, INK, 94); y += 8
+s.button(64, y + 18, "Download PDF", True); s.button(300, y + 18, "Text report")
+s.callout(1, 40, 116)
+s.text(40, 688, "1  Review weekly: pending reboots, failures, auto-closed cases, consent changes.", 16, True, GOLD, 110)
+s.save("10-weekly-report.png", "weekly agent actions section")
+print("done", len(os.listdir(OUT)))

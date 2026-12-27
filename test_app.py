@@ -700,3 +700,143 @@ class T18(unittest.TestCase):
     app.SESSIONS.pop(token,None)
    finally:
     srv.shutdown(); srv.server_close()
+
+class T19(unittest.TestCase):
+ def test_patch_case_lifecycle_naming_reboot_queue_docs(self):
+  import copy, sys, threading, time, urllib.request, urllib.error
+  from http.server import ThreadingHTTPServer
+  sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent"))
+  import patch_executor as pe
+  # executor: signed reboot-only job; bundled reboot / shell rejected
+  key=pe.derive_device_key("m","vm1",1)
+  rp={"job_id":"r1","device":"vm1","action":"reboot_device","scope":"reboot","packages":[],
+      "nonce":"rn1","expires_at":time.time()+600,"reboot":True}
+  rr=pe.PatchExecutor("vm1",key).run(pe.sign_job(rp,key))
+  self.assertTrue(rr["ok"] and rr["sample"] and not rr["reboot_done"])
+  with self.assertRaises(pe.JobRejected):
+   pe.PatchExecutor("vm1",key).run(pe.sign_job(dict(rp,nonce="rn2",packages=["x"]),key))
+  # closure guards: every blocker prevents auto-close
+  self.assertEqual(app.patch_closure_blockers(True,0,False,True),[])
+  for args in [(False,0,False,True),(True,2,False,True),(True,None,False,True),
+               (True,0,True,True),(True,0,False,False),(True,0,False,None)]:
+   self.assertTrue(app.patch_closure_blockers(*args),args)
+  # UI/docs/screenshots wiring + XSS escapes
+  for needle in ("Action Needed","rebootModal","Snooze 1h","Tonight","loadActionNeeded",
+                 "esc(x.agent_label)","esc(a.agent_label","navActionBadge"):
+   self.assertIn(needle,app.PAGE)
+  help_html=app.help_html()
+  for needle in ("End-user guide","Tech SOP","help-01-warning.png","help-08-reboot-popup.png",
+                 "help-10-weekly-report.png","alt='Sample screenshot"):
+   self.assertIn(needle,help_html)
+  base=os.path.dirname(os.path.abspath(__file__))
+  shots=["01-warning","02-investigate","03-patch-consent","04-confirm-its-you","05-dry-run",
+         "06-case-checklist","07-agent-actions","08-reboot-popup","09-action-needed","10-weekly-report"]
+  for name in shots:
+   self.assertTrue(os.path.exists(os.path.join(base,"docs","screenshots",name+".png")),name)
+   self.assertTrue(os.path.exists(os.path.join(base,"assets","help-"+name+".png")),name)
+  for doc in ("docs/END-USER-GUIDE.md","docs/TECH-SOP.md"):
+   text=open(os.path.join(base,doc)).read()
+   for name in shots: self.assertIn(f"screenshots/{name}.png",text,doc+name)
+   self.assertIn("SAMPLE",text)
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db")); cfg=copy.deepcopy(app.DEFAULT_CONFIG); cfg["tls"]={"enabled":False}
+   app.create_own_admin(cfg,None,"Rasel","CorrectHorse9","CorrectHorse9")
+   st.add({"vendor":"kirrawatch-agent","source":"KirraWatch Agent","device":"ashi-VM-mint",
+           "action":"info","src_ip":"192.168.11.9","dst_ip":"","src_port":None,"dst_port":None,
+           "protocol":"","country":"","threat":"","message":"12 updates pending <script>x</script>",
+           "raw":"x","severity":9,"category":"vulnerability","mitre":""})
+   label=app.agent_label(st,"ashi-VM-mint")
+   self.assertEqual(label,"KirraWatch Agent — ashi-VM-mint (192.168.11.9)")
+   self.assertEqual(app.agent_label(st,"192.168.11.9"),label)
+   sm=app.plain_summary(st,cfg)
+   self.assertTrue(any(label in w["detail"] for w in sm["warnings"]))
+   inv=app.investigate(st,cfg,"vuln")
+   self.assertEqual(inv["devices"][0]["agent_label"],label)
+   # reboot-pending run auto-creates case, stays open waiting_reboot
+   r=app.run_patch_sample(st,cfg,"ashi-VM-mint","security","Rasel")
+   self.assertTrue(r["ok"] and r["reboot_required"] and not r["auto_closed"])
+   self.assertTrue(r["case_created"]); cid=r["case_id"]
+   case=st.query("SELECT * FROM cases WHERE id=?",(cid,))[0]
+   self.assertEqual(case["status"],"waiting_reboot"); self.assertEqual(case["category"],"patch")
+   self.assertIn(label,case["title"])
+   items=json.loads(case["checklist"])
+   self.assertTrue(items[0]["done"] and items[2]["done"] and not items[4]["done"])
+   pending=app.pending_actions(st)
+   self.assertEqual(len(pending),1); self.assertEqual(pending[0]["agent_label"],label)
+   self.assertTrue(pending[0]["popup_due"])
+   # second run links same case (no duplicate), still one pending per job
+   r2=app.run_patch_sample(st,cfg,"ashi-VM-mint","security","Rasel")
+   self.assertFalse(r2["case_created"]); self.assertEqual(r2["case_id"],cid)
+   self.assertEqual(st.query("SELECT COUNT(*) c FROM cases WHERE category='patch'")[0]["c"],1)
+   # snooze: stays listed, popup not due, audit + agent action
+   sn=app.snooze_reboot(st,r["id"],"1h","Rasel")
+   self.assertTrue(sn["ok"])
+   p1=[x for x in app.pending_actions(st) if x["id"]==r["id"]][0]
+   self.assertTrue(p1["snoozed"] and not p1["popup_due"])
+   self.assertTrue(st.query("SELECT * FROM audit_log WHERE action='patch.reboot.snoozed'"))
+   # failure stays open assigned with mitigation
+   rf=app.run_patch_sample(st,cfg,"vm-fail","security","Rasel",patch_success=False,
+                           failure_reason="disk full (sample)")
+   self.assertFalse(rf["ok"] and rf["auto_closed"])
+   fcase=st.query("SELECT * FROM cases WHERE id=?",(rf["case_id"],))[0]
+   self.assertEqual(fcase["status"],"open"); self.assertEqual(fcase["assignee"],"Rasel")
+   # unverified (rescan pending) does not auto-close
+   ru=app.run_patch_sample(st,cfg,"vm-unverified","all","Rasel",rescan_pending=2)
+   # 'all' includes kernel -> reboot pending; use closure guard directly too
+   self.assertFalse(ru["auto_closed"])
+   # verified no-reboot path: scope with no kernel via direct closure on fresh case
+   info=app.ensure_patch_case(st,"vm-clean","Rasel","security",ip="192.168.11.44")
+   cl=app._close_patch_case_if_verified(st,info["case_id"],"vm-clean","192.168.11.44",
+                                        "Rasel",True,0,False,True,"jobx")
+   self.assertTrue(cl["auto_closed"])
+   ccase=st.query("SELECT * FROM cases WHERE id=?",(info["case_id"],))[0]
+   self.assertEqual(ccase["status"],"closed")
+   self.assertIn("KirraWatch Agent — vm-clean (192.168.11.44) (verified)",ccase["closed_by"])
+   # reboot confirm verifies + auto-closes original case (both jobs pending:
+   # confirm first, case still has second pending job -> close guard is per
+   # verification; confirm second too, then closed)
+   rb=app.run_reboot_sample(st,cfg,r["id"],"Rasel")
+   self.assertTrue(rb["ok"] and not rb["reboot_done"])
+   rb2=app.run_reboot_sample(st,cfg,r2["id"],"Rasel")
+   self.assertTrue(rb2["auto_closed"])
+   self.assertEqual(st.query("SELECT status FROM cases WHERE id=?",(cid,))[0]["status"],"closed")
+   self.assertEqual([x["device"] for x in app.pending_actions(st)],["vm-unverified"])
+   wk=app.agent_actions_weekly(st)
+   self.assertGreaterEqual(wk["auto_closed_cases"],2)
+   self.assertIn(label,wk["patched_per_device_labelled"])
+   html=app.report_html(st,cfg)
+   self.assertIn(label,html); self.assertNotIn("<script>x</script>",html)
+   # HTTP: action-needed + snooze + reboot step-up, unauth rejected
+   r3=app.run_patch_sample(st,cfg,"ashi-VM-mint","security","Rasel")
+   srv=ThreadingHTTPServer(("127.0.0.1",0),app.make_handler(st,cfg))
+   th=threading.Thread(target=srv.serve_forever,daemon=True); th.start()
+   base_url=f"http://127.0.0.1:{srv.server_address[1]}"
+   def req(path,body=None,cookie=None):
+    h={"Content-Type":"application/json","X-KirraWatch":"1"}
+    if cookie: h["Cookie"]=cookie
+    q=urllib.request.Request(base_url+path,
+      data=json.dumps(body).encode() if body is not None else None,
+      method="POST" if body is not None else "GET",headers=h)
+    try:
+     with urllib.request.urlopen(q,timeout=5) as resp: return resp.status,json.loads(resp.read())
+    except urllib.error.HTTPError as e: return e.code,json.loads(e.read())
+   token="test-session-t19"; app.SESSIONS[token]={"username":"Rasel","via":"password","exp":time.time()+3600}
+   cookie=f"kirrawatch={token}"
+   try:
+    self.assertEqual(req("/api/action-needed")[0],401)
+    code,body=req("/api/action-needed",cookie=cookie)
+    self.assertEqual(code,200); self.assertEqual(body["count"],2)
+    self.assertIn(label,[x["agent_label"] for x in body["pending"]])
+    self.assertEqual(req("/api/patch/reboot-consent",{"job_id":r3["id"]},cookie)[0],401)  # step-up
+    code,body=req("/api/patch/reboot-snooze",{"job_id":r3["id"],"choice":"tonight"},cookie)
+    self.assertEqual(code,200); self.assertTrue(body["snooze_until"])
+    code,body=req("/api/patch/reboot-consent",
+                  {"job_id":r3["id"],"password":"CorrectHorse9"},cookie)
+    self.assertEqual(code,200); self.assertTrue(body["auto_closed"])
+    self.assertEqual(req("/api/action-needed",cookie=cookie)[1]["count"],1)
+    # help screenshot loads in portal
+    q=urllib.request.Request(base_url+"/help-08-reboot-popup.png",headers={"Cookie":cookie})
+    with urllib.request.urlopen(q,timeout=5) as resp:
+     self.assertEqual(resp.status,200); self.assertTrue(resp.read().startswith(b"\x89PNG"))
+   finally:
+    srv.shutdown(); srv.server_close(); app.SESSIONS.pop(token,None)

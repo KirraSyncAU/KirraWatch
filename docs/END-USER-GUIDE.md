@@ -1,0 +1,181 @@
+# KirraWatch End-User Guide — warnings, patching, reboot confirmations
+
+> **Sample vs real:** Auto-patch is **Phase 1 SAMPLE** — consent, dry-run,
+> signed-job and reboot flows run with a mock executor and **patch/reboot
+> nothing on any real device**. Real patching starts only on a named test
+> device the owner picks. Every screenshot below is a **SAMPLE screenshot
+> (mock data only)**; the device shown is the LAN sample name
+> `KirraWatch Agent — ashi-VM-mint (192.168.11.9)`.
+>
+> Concept, idea and project management — Rasel Mahmud · KirraSyncAU
+
+## 1. What the warnings mean
+
+KirraWatch explains findings in plain English. Traffic light first:
+
+- **Green — all good:** nothing needs your action.
+- **Amber — please review:** not an emergency; read it when you have time.
+- **Red — action needed now:** check the named device first.
+
+Words you will see:
+
+- **Blocked** = the firewall stopped it. Blocked is good; it did not get through.
+- **Allowed** = let through. Normal apps are allowed; *serious + allowed* = check now.
+- **CVE / vulnerability** = a known security hole in software. Patch that app/device soon.
+- **Agent name** always says *which* device: `KirraWatch Agent — hostname (IP)`,
+  never a bare "agent", so you can tell devices apart at a glance.
+
+![Sample screenshot: amber patch warning naming KirraWatch Agent — ashi-VM-mint (192.168.11.9), with numbered callouts to read the warning then click Investigate](screenshots/01-warning.png)
+
+**Normalised checklist — reading a warning**
+
+- [ ] Which device agent is named? Do I recognise it?
+- [ ] Blocked (stopped, good) or allowed (got through, check first)?
+- [ ] What is the suggested action?
+- [ ] Click **Investigate** — do not hunt through raw logs manually.
+
+## 2. Investigate before you act
+
+Investigate shows devices (agent named by device, IP underneath), destinations,
+ports in plain words, timeline, related activity and the latest evidence events.
+
+![Sample screenshot: investigation view with device agent label, evidence, Create Case and Patch now buttons, numbered callouts](screenshots/02-investigate.png)
+
+- **Create Case from this** — a human must follow up (owner, notes, checklist).
+- **Patch now (sample)** — the finding is missing updates and you are ready to consent.
+- **Open in Events / Hunt** — you want the full raw logs.
+
+## 3. Patch now — consent choices (once vs always)
+
+Consent is **per device**, revocable anytime, and must be re-confirmed every
+90 days. Choose the smallest consent that fits:
+
+| Choice | Meaning | Choose when |
+|---|---|---|
+| Patch this once | One job only; consent is consumed | First test, shared/family device, unsure |
+| Always security updates | Security fixes only, ongoing | Normal home/office device (recommended default) |
+| Always all updates | Every update, ongoing | Device you fully control and keep backed up |
+| Ask before reboot | Reboot always needs separate confirmation | Leave **on** (default) |
+
+![Sample screenshot: Patch now consent card for KirraWatch Agent — ashi-VM-mint with once/always choices and ask-before-reboot ticked](screenshots/03-patch-consent.png)
+
+## 4. Confirm it's you
+
+Privileged tasks ask you to re-enter your **KirraWatch account password**
+(+ 6-digit authenticator code if 2FA is on). There is **no separate master
+password** to remember or leak. Confirmation unlocks privileged actions for
+5 minutes and is audit-logged.
+
+![Sample screenshot: Confirm it's you dialog with masked password and authenticator fields, numbered callouts](screenshots/04-confirm-its-you.png)
+
+**What never to approve**
+
+- A confirmation popup you did **not** start yourself.
+- A device name/IP you do not recognise.
+- A package list with software you never installed.
+- Anyone asking for your password, authenticator code or agent token by
+  chat/email/phone — KirraWatch never needs them shared.
+- "Always all updates" on a device with no backup/snapshot.
+
+## 5. Dry-run — exact packages first
+
+Before patching, KirraWatch shows the **exact package list** from a dry-run
+simulation. A dry-run changes nothing. If a kernel (`linux-image…`) is listed,
+a reboot will be needed afterwards — separately confirmed, never automatic.
+
+![Sample screenshot: dry-run exact package list openssl, linux-image-generic, curl for the named device agent](screenshots/05-dry-run.png)
+
+## 6. Cases — the patch checklist
+
+Starting a patch **auto-creates or links the one open patch case** for that
+device (no duplicates). The normalised checklist ticks as the agent works:
+
+1. Consent confirmed for this device
+2. Dry-run packages checked
+3. Patching completed by the device agent
+4. Re-scan verified: 0 security updates pending
+5. Reboot completed if required (separate confirmation)
+6. Device healthy and reporting after patching
+7. Close only when verified; reopen if updates return
+
+The case **auto-closes only when every guard passes**: patch succeeded +
+re-scan 0 pending + no reboot waiting + device healthy/reporting. It records
+`Closed by KirraWatch Agent — hostname (IP) (verified)`. Any failure,
+partial result or waiting reboot keeps the case open, assigned, with plain
+next steps.
+
+![Sample screenshot: patch case checklist with consent/dry-run/patching/re-scan ticked and reboot/health/close unticked, status waiting_reboot](screenshots/06-case-checklist.png)
+
+## 7. Agent Actions log — what did agents do?
+
+Cases tab → **Agent Actions log**: every patch, consent change, reboot
+decision, blocked/failed action and auto-closed case. Plain-English headline
+first (agent named by device); expand for job, consent, who confirmed,
+packages, result, reboot and case. Filter by device/action/status/date.
+
+![Sample screenshot: Agent Actions log with plain-English headlines naming the device agent and expandable detail](screenshots/07-agent-actions.png)
+
+## 8. Reboot popup — your choices
+
+If a reboot is needed, a popup names the device agent, why, waiting time,
+packages and case. Nothing reboots until a logged-in user confirms.
+
+![Sample screenshot: reboot confirmation popup naming KirraWatch Agent — ashi-VM-mint with Reboot now, Snooze 1h, Tonight, Later and Open Case buttons](screenshots/08-reboot-popup.png)
+
+| Choice | What happens |
+|---|---|
+| Reboot now | Needs **Confirm it's you**; then verify healthy + re-scan, case auto-closes |
+| Snooze 1h | Popup returns in 1 hour; stays in Action Needed, case open |
+| Tonight | Popup returns 10pm tonight; stays in Action Needed, case open |
+| Later | Popup quiet for 24h; stays in Action Needed, case open |
+| Open Case | See checklist/evidence before deciding |
+
+## 9. Action Needed list
+
+Reboot confirmations also wait in the persistent **Action Needed** list on
+Overview and Cases, with a red badge count on the Cases tab. Snoozed items
+stay listed and their **age keeps counting** until resolved.
+
+![Sample screenshot: Action Needed list showing one reboot confirmation waiting with age, device agent name and Confirm/Open Case buttons](screenshots/09-action-needed.png)
+
+**Normalised checklist — clearing Action Needed**
+
+- [ ] Oldest item first; check device agent name + case.
+- [ ] Safe time to reboot? Confirm it's you → Reboot now.
+- [ ] Not safe yet? Snooze 1h / Tonight / Later — do not ignore.
+- [ ] After reboot, confirm the case auto-closed (verified).
+
+## 10. Weekly report
+
+Report tab → weekly report/PDF/text includes an **Agent actions** section:
+plain-English summary, patches per device agent, auto-closed verified cases,
+pending, failures, reboots waiting with age, and consent changes.
+
+![Sample screenshot: weekly report Agent actions section with patches per device agent, pending reboot age and Download PDF button](screenshots/10-weekly-report.png)
+
+## FAQ
+
+**Will KirraWatch reboot my computer by itself?**
+No. Reboot is always a separate confirmation by a logged-in user.
+
+**I clicked Patch now by mistake — what now?**
+Do not confirm it's you; close the card. If consent was saved, revoke it in
+the Auto-patch card. Sample mode patches nothing regardless.
+
+**Why is my case still open after patching?**
+One guard has not passed: reboot waiting, re-scan still shows updates,
+device not reporting healthy, or the patch failed. The case timeline says
+which, in plain English.
+
+**Once vs always — which should I pick?**
+Once for a first test or shared device; always security for normal devices;
+always all only with backups. You can revoke or change anytime (step-up required).
+
+**Someone else uses this device. Can they consent?**
+Consent is by the signed-in KirraWatch admin account, confirmed with
+password + authenticator. Agree reboot windows with the device user first;
+use Tonight/snooze to avoid interrupting them.
+
+**Where do I see proof for Essential Eight patching?**
+Agent Actions log + weekly report: consent, dry-run packages, signed job,
+re-scan result, reboot decision and auto-close verification, per device agent.

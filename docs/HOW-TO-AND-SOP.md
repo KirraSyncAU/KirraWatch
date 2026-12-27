@@ -167,7 +167,19 @@ Finish**; verify Windows hostname in Overview source card + Assets.
 **Weekly**
 - Report PDF to management/board.
 - Review open Cases, Network Health and Essential Eight gaps.
+- Agent Actions log: failures/blocked, Action Needed reboot age, auto-closed
+  verified cases, consent changes (see [TECH-SOP.md](TECH-SOP.md) §8).
 - Close only after verification; record resolution and evidence.
+
+**Patching (Phase 1 SAMPLE — mock executor, nothing real patched/rebooted)**
+- End users: [END-USER-GUIDE.md](END-USER-GUIDE.md) — warnings, Patch now,
+  consent once/always, Confirm it's you, dry-run, Cases, Agent Actions,
+  reboot popup (Snooze 1h/Tonight/Later), Action Needed, weekly report, FAQ.
+- Tech users: [TECH-SOP.md](TECH-SOP.md) — normalised flow
+  warning→Investigate→Case→consent→step-up→dry-run→signed job→verify→
+  auto-close/reboot pending, RACI, escalation by age, failure/rollback,
+  onboarding/de-enrol, troubleshooting. Sample screenshots in
+  `docs/screenshots/`, also embedded in portal Help ? topics.
 
 **Monthly**
 - Test a backup restore. Review assets and unknown devices.
