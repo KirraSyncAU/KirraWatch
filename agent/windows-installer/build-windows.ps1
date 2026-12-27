@@ -77,8 +77,9 @@ function Find-Python {
   # Returns @{ Exe = ...; Args = @(...) } or $null. Rejects the Microsoft
   # Store stub (WindowsApps\python.exe with no real Python behind it).
   foreach ($name in @("python.exe", "python", "py.exe", "py")) {
-    $cmd = Get-Command $name -ErrorAction SilentlyContinue
+    $cmd = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $cmd) { continue }
+    Write-Host "Python candidate: $($cmd.Source)"
     if ($cmd.Source -like "*\WindowsApps\*") { continue }
     $argList = @()
     if ($name -like "py*") { $argList = @("-3") }
@@ -88,6 +89,23 @@ function Find-Python {
         return @{ Exe = $cmd.Source; Args = $argList; Version = "$ver".Trim() }
       }
     } catch { }
+  }
+  # GitHub Actions setup-python + hosted toolcache (PATH may not carry it
+  # into this script after Refresh-Path on some runners).
+  $extraDirs = @()
+  if ($env:pythonLocation) { $extraDirs += $env:pythonLocation }
+  if ($env:RUNNER_TOOL_CACHE) {
+    $extraDirs += @(Get-ChildItem "$env:RUNNER_TOOL_CACHE\Python" -Directory -ErrorAction SilentlyContinue |
+      ForEach-Object { Join-Path $_.FullName "x64" })
+  }
+  foreach ($dir in $extraDirs) {
+    $exe = Join-Path $dir "python.exe"
+    if (Test-Path $exe) {
+      $ver = & $exe --version 2>&1
+      if ($LASTEXITCODE -eq 0 -and "$ver" -match "Python 3\.") {
+        return @{ Exe = $exe; Args = @(); Version = "$ver".Trim() }
+      }
+    }
   }
   foreach ($dir in @("$env:LOCALAPPDATA\Programs\Python\Python312",
                      "$env:LOCALAPPDATA\Programs\Python\Python313",
