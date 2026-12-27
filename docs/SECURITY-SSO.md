@@ -52,6 +52,13 @@ Never set `verify_tls: false` outside a quick test.
 
 ## 2. Local login: password + TOTP 2FA + passkey
 
+- Username is **not case-sensitive** in KirraWatch or any Kirra app
+  (`Rasel` = `rasel` = `RASEL`, spaces trimmed): a username is an
+  identifier, not a secret, so case adds no security — it only locks
+  people out. The stored/display username is preserved and is what
+  sessions/audit show; accounts differing only by case cannot be created;
+  lockout is shared across cases so changing case cannot bypass it.
+  **Passwords remain fully case-sensitive** and are never normalised.
 - Password: PBKDF2 hash, login lockout after 5 failures / 15 minutes,
   session cookie HttpOnly + SameSite=Lax (+ Secure on HTTPS), 12 h expiry
   (`security.session_hours`).

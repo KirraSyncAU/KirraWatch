@@ -432,3 +432,74 @@ class T16(unittest.TestCase):
    self.assertEqual(inv2["count"],0)
    for x in ("Investigate — devices, IPs, timeline, evidence","/api/investigate","renderInvestigation","Create Case from this"):
     self.assertIn(x,app.PAGE)
+
+class T17(unittest.TestCase):
+ def test_case_insensitive_username_case_sensitive_password(self):
+  import copy, hashlib, hmac as hmac_mod, threading, time, urllib.request, urllib.error, urllib.parse
+  from http.server import ThreadingHTTPServer
+  # Helpers: identifier folds, password does not
+  self.assertTrue(app.usernames_match(" Rasel ","RASEL"))
+  self.assertFalse(app.usernames_match("rasel","rasel2"))
+  self.assertFalse(app.usernames_match("",""))
+  # Duplicate differing only by case is rejected, original preserved
+  cfg=copy.deepcopy(app.DEFAULT_CONFIG)
+  self.assertTrue(app.create_own_admin(cfg,None,"Rasel","CorrectHorse9","CorrectHorse9")["ok"])
+  dup=app.create_own_admin(cfg,None,"RASEL","AnotherPass9","AnotherPass9")
+  self.assertFalse(dup["ok"]); self.assertEqual(cfg["admin"]["username"],"Rasel")
+  self.assertTrue(app._check_pw("CorrectHorse9",cfg["admin"]))
+  self.assertFalse(app._check_pw("correcthorse9",cfg["admin"]))
+  self.assertEqual(app.canonical_username(cfg," rAsEl "),"Rasel")
+  # SSO: mixed-case user maps to canonical stored username + admin
+  cfg["kirranas_sso"].update({"enabled":True,"shared_secret":"test-secret","trusted_proxies":["127.0.0.1"]})
+  ts=str(int(time.time())); user="RASEL"; groups="family"
+  sig=hmac_mod.new(b"test-secret",f"{ts}.{user}.{groups}".encode(),hashlib.sha256).hexdigest()
+  sess=app.sso_session(cfg,{"X-KirraNAS-User":user,"X-KirraNAS-Groups":groups,
+    "X-KirraNAS-Timestamp":ts,"X-KirraNAS-Signature":sig},"127.0.0.1")
+  self.assertEqual(sess["username"],"Rasel"); self.assertTrue(sess["sso_admin"])
+  cfg["kirranas_sso"]["enabled"]=False
+  # Live HTTP login: any username case + exact password; session is canonical
+  cfg["agent"]["token"]="existing-secret-token"
+  app.LOGIN_FAILS.clear()
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   srv=ThreadingHTTPServer(("127.0.0.1",0),app.make_handler(st,cfg))
+   th=threading.Thread(target=srv.serve_forever,daemon=True); th.start()
+   base=f"http://127.0.0.1:{srv.server_address[1]}"
+   class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*a,**k): return None
+   opener=urllib.request.build_opener(NoRedirect)
+   def login(username,password):
+    req=urllib.request.Request(base+"/login",
+      data=urllib.parse.urlencode({"username":username,"password":password}).encode(),
+      method="POST",headers={"Content-Type":"application/x-www-form-urlencoded"})
+    try:
+     with opener.open(req,timeout=5) as r: return r.status,r.read().decode(),r.headers
+    except urllib.error.HTTPError as e: return e.code,e.read().decode(),e.headers
+   try:
+    code,body,headers=login(" rAsEl ","CorrectHorse9")
+    self.assertEqual(code,302)
+    cookie=headers.get("Set-Cookie",""); token=cookie.split("kirrawatch=")[1].split(";")[0]
+    self.assertEqual(app.SESSIONS[token]["username"],"Rasel")  # canonical in session/audit
+    # Token reveal re-auth works for that session; wrong-case password fails
+    def reveal(password):
+     req=urllib.request.Request(base+"/api/agent/token/show",
+       data=json.dumps({"password":password}).encode(),method="POST",
+       headers={"Content-Type":"application/json","X-KirraWatch":"1","Cookie":f"kirrawatch={token}"})
+     try:
+      with urllib.request.urlopen(req,timeout=5) as r: return r.status,json.loads(r.read())
+     except urllib.error.HTTPError as e: return e.code,json.loads(e.read())
+    self.assertEqual(reveal("correcthorse9")[0],401)
+    code,body=reveal("CorrectHorse9"); self.assertEqual((code,body["agent_token"]),(200,"existing-secret-token"))
+    # Wrong-case password at login fails with the same generic message
+    code,body,_=login("RASEL","correcthorse9")
+    self.assertEqual(code,401); self.assertIn("Login failed - check username/password.",body)
+    code,body,_=login("nobody","CorrectHorse9")
+    self.assertEqual(code,401); self.assertIn("Login failed - check username/password.",body)
+    # Lockout is shared across username cases (no bypass by changing case)
+    for variant in ("rasel","RASEL","Rasel","rAsEl"):
+     login(variant,"wrong-password")
+    code,body,_=login("RASEL","CorrectHorse9")
+    self.assertEqual(code,429)
+   finally:
+    srv.shutdown(); srv.server_close(); app.LOGIN_FAILS.clear()
+  self.assertIn("Username is not case-sensitive",app.auth_page("Sign in",cfg=cfg))

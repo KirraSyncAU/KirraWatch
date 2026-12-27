@@ -2005,6 +2005,21 @@ def _hash_pw(pw, salt=None):
 def _check_pw(pw, rec):
     try: return hmac.compare_digest(_hash_pw(pw,rec["salt"])["hash"],rec["hash"])
     except Exception: return False
+def username_key(username):
+    """Kirra standard: a username is an identifier, not a secret, so it is
+    matched case-insensitively (Rasel = rasel = RASEL) with spaces trimmed.
+    Passwords are never normalised - they stay fully case-sensitive.
+    The stored/display username is preserved and used for session/audit."""
+    return str(username or "").strip().casefold()
+def usernames_match(a, b):
+    ka, kb = username_key(a), username_key(b)
+    return bool(ka) and ka == kb
+def canonical_username(cfg, typed):
+    """Return the stored username when `typed` matches it in any case."""
+    rec=(cfg or {}).get("admin") or {}
+    if usernames_match(typed, rec.get("username")):
+        return rec.get("username")
+    return str(typed or "").strip()
 def setup_state(cfg):
     has_admin=bool((cfg.get("admin") or {}).get("hash"))
     return {"needs_setup": not has_admin and not cfg.get("setup_done"),
@@ -2017,6 +2032,9 @@ def create_own_admin(cfg, cfg_path, username, password, confirm):
         return {"ok":False,"error":"Password must be at least 8 characters."}
     if password!=confirm:
         return {"ok":False,"error":"Passwords do not match — type the same password twice."}
+    existing=(cfg.get("admin") or {}).get("username")
+    if existing and usernames_match(username, existing):
+        return {"ok":False,"error":"That username is already taken (usernames are not case-sensitive)."}
     cfg["admin"]={"username":username, **_hash_pw(password)}
     cfg["setup_done"]=True
     if cfg_path: save_config(cfg, cfg_path)
@@ -2036,6 +2054,7 @@ def auth_page(title, err="", setup=False, cfg=None):
           '<input name=password type=password placeholder=Password required autocomplete=current-password>'
           '<input name=totp inputmode=numeric autocomplete=one-time-code placeholder="2FA code (if enabled)">'
           '<button>Login</button></form>'
+          '<p class=muted>Username is not case-sensitive (Rasel = rasel). Password is case-sensitive.</p>'
           '<button id=pk style="background:#4a3a7a;color:#fff">Login with passkey</button>'
           + (f'<a href="{html.escape(str(sso.get("login_url") or "#"))}"><button type=button>Login via KirraNAS</button></a>' if sso.get("enabled") and sso.get("login_url") else '')
           + '<p class=muted>Passkeys need the KirraWatch hostname over HTTPS (not an IP address). '
@@ -2306,8 +2325,8 @@ def sso_session(cfg, headers, remote):
     want=hmac.new(str(s["shared_secret"]).encode(),f"{ts}.{user}.{groups}".encode(),hashlib.sha256).hexdigest()
     if not hmac.compare_digest(sig,want): return None
     gl=[g.strip().lower() for g in re.split(r"[,; ]+",groups) if g.strip()]
-    admin=user==(cfg.get("admin") or {}).get("username") or bool(set(gl)&{str(g).lower() for g in s.get("admin_groups") or ["admin"]})
-    return {"username":user,"groups":gl,"via":"kirranas-sso","sso_admin":admin,"exp":time.time()+3600}
+    admin=usernames_match(user,(cfg.get("admin") or {}).get("username")) or bool(set(gl)&{str(g).lower() for g in s.get("admin_groups") or ["admin"]})
+    return {"username":canonical_username(cfg,user),"groups":gl,"via":"kirranas-sso","sso_admin":admin,"exp":time.time()+3600}
 
 
 def make_handler(store, cfg, cfg_path=None, demo=False):
@@ -2342,7 +2361,7 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
         def _admin_session(self):
             rec=cfg.get("admin") or {}; sess=self._session() or {}
             return bool(not demo and rec.get("username") and rec.get("hash")
-                        and (sess.get("username")==rec.get("username") or sess.get("sso_admin")))
+                        and (usernames_match(sess.get("username"),rec.get("username")) or sess.get("sso_admin")))
         def _new_session(self, username, via="password"):
             token=secrets.token_urlsafe(32)
             hours=float((cfg.get("security") or {}).get("session_hours") or 12)
@@ -2506,12 +2525,12 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                                           setup=True),"text/html; charset=utf-8")
                     return self._redirect("/",self._new_session(r["username"],"setup"))
                 rec=cfg.get("admin") or {}
-                lock_key=self.client_address[0]+"|"+str(form.get("username",""))
+                lock_key=self.client_address[0]+"|"+username_key(canonical_username(cfg,form.get("username","")))
                 fails=[t for t in LOGIN_FAILS.get(lock_key,[]) if time.time()-t<900]
                 LOGIN_FAILS[lock_key]=fails
                 if len(fails)>=5:
                     return self._send(429, auth_page("Sign in with your KirraWatch account.","Too many failed logins - wait 15 minutes.",cfg=cfg),"text/html; charset=utf-8")
-                if form.get("username")==rec.get("username") and _check_pw(form.get("password",""),rec):
+                if usernames_match(form.get("username"),rec.get("username")) and _check_pw(form.get("password",""),rec):
                     ok,consumed=check_second_factor(rec,form.get("totp",""))
                     if ok:
                         LOGIN_FAILS.pop(lock_key,None)

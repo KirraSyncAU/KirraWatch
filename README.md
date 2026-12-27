@@ -83,7 +83,8 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
 - **HTTPS with own CA**: portal `https://kirrawatch.local:9443/`, CA download
   `/kirrawatch-ca.crt` (trust once per device; check SHA-256 fingerprint in
   Settings → Security). HTTP 8767 redirects browsers, agent ingest stays
-- **Login hardening**: admin password (PBKDF2, lockout, expiring Secure
+- **Login hardening**: username not case-sensitive (`Rasel`=`rasel`, Kirra
+  standard; password stays fully case-sensitive), admin password (PBKDF2, lockout, expiring Secure
   session) + **TOTP 2FA** with recovery codes + **passkey/WebAuthn ES256**
   (hostname + HTTPS required, browsers reject passkeys on IPs)
 - **KirraNAS SSO**: landing-page login (KirraNAS 2FA/passkey) → gatekeeper
