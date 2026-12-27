@@ -9,6 +9,8 @@ what to do next, Cases, weekly board-ready reports, Network Health and
 ASD Essential Eight standing — with HTTPS, TOTP 2FA, passkey login and
 KirraNAS single sign-on. By Rasel Mahmud / Kirra Sync AU.
 
+▶ **Try the live demo** (sample data, nothing to install): https://kirrasyncau.github.io/KirraWatch/demo/
+
 > **GitHub About (repo description):** Enterprise-grade SIEM / SOC,
 > simplified — plain-English security, UniFi + NetFlow + Wazuh + endpoint
 > agents, Cases, board reports, Network Health, Essential Eight, HTTPS,
