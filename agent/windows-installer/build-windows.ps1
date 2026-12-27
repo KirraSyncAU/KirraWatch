@@ -249,7 +249,9 @@ if ($wix) {
       Write-Warning "WiX UI extension install failed (exit $LASTEXITCODE). Manual fix: wix extension add -g $WixUiExtension"
     }
   }
-  & $wix build KirraWatchAgent.wxs -ext WixToolset.UI.wixext -o Output\KirraWatchAgent-$Version.msi
+  $wixOut = & $wix build KirraWatchAgent.wxs -ext WixToolset.UI.wixext -o Output\KirraWatchAgent-$Version.msi 2>&1
+  $wixOut | ForEach-Object { Write-Host $_ }
+  if ($LASTEXITCODE -ne 0) { Write-Host "::error::WiX build failed: $(($wixOut | Select-Object -Last 5) -join ' | ')" }
   if ($LASTEXITCODE -ne 0) {
     # Do not throw: the EXE installer above already succeeded and should
     # still be listed below. MSI failure is reported as a warning.
