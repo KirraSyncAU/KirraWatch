@@ -503,3 +503,74 @@ class T17(unittest.TestCase):
    finally:
     srv.shutdown(); srv.server_close(); app.LOGIN_FAILS.clear()
   self.assertIn("Username is not case-sensitive",app.auth_page("Sign in",cfg=cfg))
+
+class T18(unittest.TestCase):
+ def test_one_button_create_case_from_event(self):
+  import copy, threading, urllib.request, urllib.error
+  from http.server import ThreadingHTTPServer
+  # Prefill + severity mapping + mitigation per category
+  ev={"id":42,"ts":"2026-12-28T00:00:00+00:00","device":"KIRRA-HPTV","src_ip":"192.168.11.50",
+      "dst_ip":"70.23.138.240","dst_port":6881,"service":"BitTorrent","category":"p2p",
+      "action":"blocked","severity":9,"source":"UniFi UDM","vendor":"unifi",
+      "message":"<script>alert(1)</script> P2P blocked"}
+  pre=app.event_case_prefill(ev)
+  self.assertEqual(pre["severity"],"critical"); self.assertIn("KIRRA-HPTV",pre["title"])
+  self.assertIn("192.168.11.50",pre["evidence"]); self.assertIn("6881",pre["evidence"])
+  self.assertIn("torrent",pre["notes"].lower())
+  self.assertTrue(any("P2P app" in i["text"] for i in pre["checklist"]))
+  self.assertTrue(any("Close only when verified" in i["text"] for i in pre["checklist"]))
+  self.assertEqual(app.case_severity_from_event({"severity":8,"action":"allowed"}),"critical")
+  self.assertEqual(app.case_severity_from_event({"severity":7,"action":"blocked"}),"high")
+  self.assertEqual(app.case_severity_from_event({"severity":5}),"medium")
+  self.assertEqual(app.case_severity_from_event({"severity":2}),"low")
+  auth=app.mitigation_for_event({"category":"authentication","action":"allowed"})
+  self.assertTrue(any("MFA" in x for x in auth))
+  self.assertTrue(any("got through" in x for x in auth))
+  # XSS: event text is escaped in the page renderer, never raw in JS templates
+  self.assertIn("esc(e.message)",app.PAGE); self.assertIn("esc(it.text)",app.PAGE)
+  self.assertIn("Create Case",app.PAGE); self.assertIn("/api/cases/from-event",app.PAGE)
+  self.assertIn("invEvidenceCase",app.PAGE); self.assertIn("eventCase",app.PAGE)
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   line='CEF:0|Ubiquiti|UniFi Network|11|201|Threat Detected and Blocked|9|proto=TCP spt=1 dpt=6881 act=blocked UNIFIpolicyName=P2P src=192.168.11.50 dst=70.23.138.240 UNIFIsrcClientHostname=KIRRA-HPTV msg=blocked'
+   st.add(app.parse_line(line))
+   row=st.query("SELECT * FROM events")[0]
+   r1=app.create_case_from_event(st,row)
+   self.assertTrue(r1["created"])
+   case=st.query("SELECT * FROM cases WHERE id=?",(r1["id"],))[0]
+   self.assertEqual(case["category"],"p2p"); self.assertEqual(case["device"],"KIRRA-HPTV")
+   self.assertIn("Mitigation suggestions",case["notes"])
+   items=json.loads(case["checklist"]); self.assertGreaterEqual(len(items),4)
+   # Duplicate: same event / same device+category opens existing, no new case
+   r2=app.create_case_from_event(st,row)
+   self.assertFalse(r2["created"]); self.assertTrue(r2["duplicate"]); self.assertEqual(r2["id"],r1["id"])
+   self.assertEqual(st.query("SELECT COUNT(*) c FROM cases")[0]["c"],1)
+   # HTTP: unauthenticated rejected; authed auto-create + checklist tick persists
+   cfg=copy.deepcopy(app.DEFAULT_CONFIG)
+   app.create_own_admin(cfg,None,"Rasel","CorrectHorse9","CorrectHorse9")
+   srv=ThreadingHTTPServer(("127.0.0.1",0),app.make_handler(st,cfg))
+   th=threading.Thread(target=srv.serve_forever,daemon=True); th.start()
+   base=f"http://127.0.0.1:{srv.server_address[1]}"
+   def post(path,body,cookie=None):
+    h={"Content-Type":"application/json","X-KirraWatch":"1"}
+    if cookie: h["Cookie"]=cookie
+    req=urllib.request.Request(base+path,data=json.dumps(body).encode(),method="POST",headers=h)
+    try:
+     with urllib.request.urlopen(req,timeout=5) as r: return r.status,json.loads(r.read())
+    except urllib.error.HTTPError as e: return e.code,json.loads(e.read())
+   try:
+    self.assertEqual(post("/api/cases/from-event",{"event_id":row["id"]})[0],401)
+    self.assertEqual(post("/api/cases/checklist",{"id":r1["id"],"index":0,"done":True})[0],401)
+    token="test-session-token"; app.SESSIONS[token]={"username":"Rasel","via":"password"}
+    cookie=f"kirrawatch={token}"
+    code,body=post("/api/cases/from-event",{"event_id":row["id"]},cookie)
+    self.assertEqual(code,200); self.assertTrue(body["duplicate"]); self.assertEqual(body["id"],r1["id"])
+    code,body=post("/api/cases/checklist",{"id":r1["id"],"index":0,"done":True},cookie)
+    self.assertEqual(code,200); self.assertTrue(body["checklist"][0]["done"])
+    saved=json.loads(st.query("SELECT checklist FROM cases WHERE id=?",(r1["id"],))[0]["checklist"])
+    self.assertTrue(saved[0]["done"])  # persisted
+    notes=st.query("SELECT text FROM case_notes WHERE case_id=? AND kind='checklist'",(r1["id"],))
+    self.assertTrue(notes)  # audit/timeline
+    self.assertEqual(post("/api/cases/from-event",{"event_id":999999},cookie)[0],404)
+   finally:
+    srv.shutdown(); srv.server_close(); app.SESSIONS.pop(token,None)
