@@ -254,4 +254,40 @@ s.callout(1, 180, 130); s.callout(2, 216, y + 16)
 s.text(40, 688, "1  Type username + password fresh (sample, masked).   2  Then set up MFA so next time is passkey or password + code.", 16, True, GOLD, 110)
 s.save("11-no-mfa-fallback.png", "no-MFA credential re-entry fallback with setup warning")
 
+# 12 floating menu dock
+s = Shot("Overview", "Floating menu — from anywhere")
+y = s.card(40, 116, 760, 190, "Protected — please review")
+y = s.text(64, y, "Amber warning: patching needed on the named device agent.", 17, True, INK, 58)
+y = s.text(64, y + 8, "Scroll down any page — the dock stays bottom-right.", 16, False, MUTED, 58)
+y = s.card(40, 336, 760, 300, "Warnings — click Investigate")
+y = s.text(64, y, f"12 vulnerability event(s), mostly {AGENT}.", 16, False, INK, 58)
+s.button(64, y + 16, "Investigate", True)
+# menu panel
+mx, my, mw = 836, 116, 364
+s.d.rounded_rectangle([mx, my, mx + mw, my + 420], 16, fill="#241a45", outline=PURPLE, width=2)
+s.d.text((mx + 20, my + 16), "Menu", font=font(21, True), fill=GOLD)
+s.d.text((mx + mw - 20, my + 14), "×", font=font(24, True), fill=INK, anchor="ra")
+items = [("⚠  Action Needed (1)", False, True), ("Overview", True, False),
+         ("Events / Hunt", False, False), ("Cases", False, False),
+         ("Agent Actions", False, False), ("Report", False, False),
+         ("Integrations", False, False), ("Settings", False, False), ("Help ?", False, False)]
+yy = my + 58
+for label, on, badge in items:
+    if on:
+        s.d.rounded_rectangle([mx + 10, yy, mx + mw - 10, yy + 40], 10, fill=GOLD)
+    s.d.text((mx + 22, yy + 9), label, font=font(17, on or badge),
+             fill="#241a45" if on else INK)
+    if badge:
+        s.d.ellipse([mx + mw - 52, yy + 8, mx + mw - 24, yy + 36], fill=RED)
+        s.d.text((mx + mw - 38, yy + 22), "1", font=font(15, True), fill="#ffffff", anchor="mm")
+    yy += 40
+# dock buttons bottom-right, stacked vertically like the real dock
+for i, label in enumerate(["⚠ Action  [1]", "↑ Top", "☰ Menu"]):
+    by = 548 + i * 46
+    s.d.rounded_rectangle([1048, by, 1200, by + 40], 20, fill="#2d1f57", outline=PURPLE, width=2)
+    s.d.text((1124, by + 20), label, font=font(14, True), fill=INK, anchor="mm")
+s.callout(1, mx, my); s.callout(2, 1048, 548); s.callout(3, 1048, 594)
+s.text(40, 688, "1  Action Needed first in menu, count badge (greyed at 0).   2  Action button jumps to pending list.   3  Top after scrolling; Menu from anywhere, Esc/outside closes.", 15, True, GOLD, 112)
+s.save("12-floating-menu.png", "floating dock menu, Action Needed first")
+
 print("done", len(os.listdir(OUT)))

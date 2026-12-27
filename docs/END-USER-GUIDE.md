@@ -9,6 +9,21 @@
 >
 > Concept, idea and project management — Rasel Mahmud · KirraSyncAU
 
+## Getting around — floating menu (bottom-right)
+
+Wherever you are on the page, a small floating dock stays bottom-right:
+
+- **☰ Menu** — opens every section from anywhere: **Action Needed first**
+  (with its waiting count), then Overview, Events / Hunt, Cases,
+  Agent Actions, Report, Integrations, Settings, Help. The section you
+  are in is highlighted. Close with **×**, tapping outside, or **Esc**.
+- **⚠ Action [count]** — jumps straight to the Action Needed pending
+  list. When nothing is waiting it is greyed and the menu shows
+  **Action Needed (0)** — still there so you can always find it.
+- **↑ Top** — appears after you scroll down; tap to return to the top.
+
+![Sample screenshot: floating dock bottom-right with menu open, Action Needed (1) first with red count badge, Overview highlighted, Action/Top/Menu dock buttons, numbered callouts](screenshots/12-floating-menu.png)
+
 ## 1. What the warnings mean
 
 KirraWatch explains findings in plain English. Traffic light first:

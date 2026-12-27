@@ -25,6 +25,20 @@ Failure/partial at any step → case stays open, assigned, mitigation noted
 ![Sample screenshot: amber patch warning naming the device agent with Investigate callout](screenshots/01-warning.png)
 ![Sample screenshot: investigation evidence with device agent label and Patch now callout](screenshots/02-investigate.png)
 
+**Navigation standard (all portal pages):** floating minimised dock
+bottom-right — **Menu** (Action Needed first with live count badge,
+greyed `Action Needed (0)` at zero; then Overview, Events/Hunt, Cases,
+Agent Actions, Report, Threat Intel, Integrations, Settings, Help;
+current section highlighted, `aria-current`; close ×/outside/Esc,
+keyboard focus returns to Menu button), **Action** button with badge
+(both jump to the pending list), **↑ Top** after scroll (smooth,
+`prefers-reduced-motion` respected). Safe-area aware on mobile,
+semi-transparent until hover/focus, hidden in print/PDF. Badge count is
+the same `/api/action-needed` count as the Overview card and Cases tab —
+one source of truth, refreshed every 30s and on tab change.
+
+![Sample screenshot: floating dock navigation standard, menu open with Action Needed (1) first and badge, Overview highlighted](screenshots/12-floating-menu.png)
+
 **Normalised checklist template — every patch job**
 
 - [ ] Warning triaged: device agent named `KirraWatch Agent — hostname (IP)`, blocked vs allowed, severity

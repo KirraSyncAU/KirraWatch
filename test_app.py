@@ -937,3 +937,43 @@ class T20(unittest.TestCase):
     self.assertTrue(any(a=="security.policy.require_mfa_privileged" for a,_ in acts))
    finally:
     srv.shutdown(); srv.server_close(); app.SESSIONS.pop(token,None)
+
+class T21(unittest.TestCase):
+ def test_floating_dock_menu_action_needed_top(self):
+  page=app.PAGE
+  # dock + buttons, aria, badge zero state discoverable
+  for frag in ['id=dock ','id=dockMenuBtn','aria-haspopup=true','aria-expanded=false',
+               'aria-controls=dockMenu','id=dockTop','aria-label="Back to top"',
+               'id=dockActionBtn','id=dockActionBadge','Action Needed, 0 waiting',
+               'id=dockMenu role=menu','id=dockMenuAction','Action Needed (0)',
+               'id=dockMenuActionBadge']:
+   self.assertIn(frag,page)
+  # Action Needed is first menu item, above Overview
+  menu=page[page.find('id=dockMenu '):]
+  self.assertLess(menu.find('Action Needed (0)'),menu.find('>Overview<'))
+  for label in ['Events / Hunt','Cases','Agent Actions','Report','Integrations','Settings','Help ?']:
+   self.assertIn('>'+label+'<',menu)
+  for fn in ['dockToggleMenu','dockCloseMenu','dockGo(','dockGoAction','dockGoAgentActions',
+             'dockToTop','dockSetActionCount','dockSync']:
+   self.assertIn(fn,page)
+  # badge wired to live pending count; both entry points go to pending list
+  self.assertIn('dockSetActionCount(n)',page)
+  self.assertIn("getElementById('actionNeededCard')",page)
+  self.assertIn("getElementById('agentActionsCard')",page)
+  # close x/outside/Esc, current highlight, top after scroll, reduced motion, print hidden, safe-area
+  self.assertIn("e.key=='Escape'",page)
+  self.assertIn('aria-current',page)
+  self.assertIn('window.scrollY>400',page)
+  self.assertIn('prefers-reduced-motion',page)
+  self.assertIn('@media print{.dock,.dockmenu{display:none!important}}',page)
+  self.assertIn('env(safe-area-inset-bottom)',page)
+  # help + docs + screenshot 12
+  self.assertIn('help-12-floating-menu.png',app.help_html())
+  self.assertIn('Action Needed (0)',app.help_html())
+  base=os.path.dirname(os.path.abspath(app.__file__))
+  for rel in ['assets/help-12-floating-menu.png','docs/screenshots/12-floating-menu.png']:
+   self.assertTrue(os.path.getsize(os.path.join(base,rel))>10000,rel)
+  for rel in ['docs/END-USER-GUIDE.md','docs/TECH-SOP.md']:
+   txt=open(os.path.join(base,rel)).read()
+   self.assertIn('12-floating-menu.png',txt)
+   self.assertIn('Action Needed (0)',txt)
