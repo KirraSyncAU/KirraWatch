@@ -2100,3 +2100,24 @@ class T43(unittest.TestCase):
    demo=open("demo/index.html").read()
    self.assertEqual(demo,open("docs/demo/index.html").read())
    self.assertIn("main settings first",demo)
+
+class T44(unittest.TestCase):
+ def test_responsive_screen_adaptation(self):
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db")); page=app.render_page(st)
+   for frag in ["Responsive screen adaptation",
+                "#report-e8 .repgrid{grid-template-columns:minmax(280px,440px) minmax(0,1fr)}",
+                ".donut{width:clamp(120px,16vw,210px)",
+                ".kwsubwrap{grid-template-columns:clamp(190px,16vw,260px) minmax(0,1fr)}",
+                "@media(max-width:820px){.kwsubwrap",
+                "@media(max-width:1400px){nav{flex-wrap:nowrap;overflow-x:auto",
+                ".tablewrap>table{min-width:min(720px,100%)}",
+                "kirraWrapTables","wrapTables(document)",
+                "Every window adapts to your screen size"]:
+    self.assertIn(frag,page)
+   # responsive layer loads last so it overrides earlier fixed sizes
+   self.assertGreater(page.index("Responsive screen adaptation"),
+                      page.index("Rescan machine"))
+   demo=open("demo/index.html").read()
+   self.assertEqual(demo,open("docs/demo/index.html").read())
+   self.assertIn("adapts to your screen",demo)

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-28 — Responsive screen adaptation, all windows
+- Every portal window adapts to screen size: Report / Network
+  health / Essential Eight donut column sized to content and bars
+  take the remaining width (no dead gap in the middle), donut
+  scales with screen (clamp), grids/cards stretch to fill, submenus
+  scale then scroll sideways under 820px, top nav scrolls under
+  1400px, every table auto-wrapped in a scroll window (incl.
+  dynamically added) so columns never compress or overflow the
+  page, floating windows/modal fit small screens. Detailed report
+  page same treatment. Demo/docs updated, screenshot 30.
+
 ## 2026-12-28 — Integrations: KirraWatch main settings first
 - Integrations now opens on ⭐ KirraWatch — main settings (first
   submenu panel, default): live status, agent token show/copy/hide +

@@ -4986,8 +4986,8 @@ header{{background:linear-gradient(90deg,#241a45,#3b2566);border-bottom:3px soli
 .light{{display:inline-block;width:20px;height:20px;border-radius:50%;vertical-align:middle;margin-right:8px}}
 .light.green{{background:#3ddc84}}.light.amber{{background:#f2c14e}}.light.red{{background:#e5484d}}
 .warn{{background:#1d1438;border-left:6px solid #f2c14e;border-radius:10px;padding:14px;margin:10px 0}}.warn.red{{border-color:#e5484d}}
-.chartrow{{display:flex;gap:18px;align-items:center;flex-wrap:wrap}}.donut{{width:150px;height:150px;border-radius:50%;display:grid;place-items:center;flex:0 0 auto}}
-.donut span{{background:#241a45;width:92px;height:92px;border-radius:50%;display:grid;place-items:center;text-align:center;font-weight:700;padding:6px}}
+.chartrow{{display:flex;gap:clamp(12px,2vw,28px);align-items:center;flex-wrap:wrap;width:100%}}.donut{{width:clamp(120px,16vw,210px);height:clamp(120px,16vw,210px);border-radius:50%;display:grid;place-items:center;flex:0 0 auto}}
+.donut span{{background:#241a45;width:62%;height:62%;border-radius:50%;display:grid;place-items:center;text-align:center;font-weight:700;padding:6px}}
 .legend{{flex:1 1 200px;min-width:0}}.legend div{{display:flex;gap:8px;align-items:center;margin:7px 0}}.legend .lk{{flex:1;min-width:0;overflow-wrap:anywhere}}
 .sw{{width:13px;height:13px;border-radius:3px;flex:0 0 auto}}.barrow{{margin:9px 0}}.barlab{{display:flex;justify-content:space-between;gap:12px}}
 .barlab span{{min-width:0;overflow-wrap:anywhere}}.hbar{{height:11px;background:#17102b;border-radius:6px;overflow:hidden}}.hbar i{{display:block;height:100%}}
@@ -5277,7 +5277,7 @@ HELP_TOPICS=[
  {"id":"events","title":"Events / Hunt — search the logs","plain":"Search raw security diary messages. Blocked = stopped (good). Allowed + serious = check first.",
   "steps":["Events / Hunt tab.","Search device name, IP, disconnected, dhcp, wan, or threat name.","Filter action/vendor/severity/country/port.","Create Case button on any event row: auto-creates a case with evidence + mitigation checklist (duplicate open case is opened instead).","Export CSV/JSON as evidence if needed."]},
  {"id":"report","title":"Report — visual summary, detailed report and PDF","plain":"Report tab is at a glance: status, big numbers, donut/bar charts (action mix, weekly totals, categories, Essential Eight), Network Health chart and all 8 Essential Eight controls expanded with evidence bars. Detailed formatted version opens in a new tab or as PDF.",
-  "steps":["Report tab > Report: read status + KPI numbers first, then donut/bar charts.","Essential Eight panel: donut + bars, every control expanded (evidence, gap, action, source). Evidence bar is not a maturity score.","Open detailed report (new tab) for the full formatted report, or Open PDF (new tab) to view the PDF in the browser.","Download PDF for board/management filing.","Review action list weekly; create Cases for open actions."]},
+  "steps":["Every window adapts to your screen size: wide screens stretch charts/tables with no dead gaps, narrow screens stack panels, submenus scroll sideways and tables scroll instead of compressing.","Report tab > Report: read status + KPI numbers first, then donut/bar charts.","Essential Eight panel: donut + bars, every control expanded (evidence, gap, action, source). Evidence bar is not a maturity score.","Open detailed report (new tab) for the full formatted report, or Open PDF (new tab) to view the PDF in the browser.","Download PDF for board/management filing.","Review action list weekly; create Cases for open actions."]},
  {"id":"network","title":"Network Health — did the network drop?","plain":"Checks silent gaps (possible WAN/ISP/gateway), client disconnect clusters and DHCP/session patterns.",
   "steps":["Report tab > Network health, or Overview SOC panel.","Read verdict and evidence timestamps.","Click Show disconnect logs to verify in Events/Hunt.","Follow action: check gateway WAN, AP roaming, DHCP lease, ISP."]},
  {"id":"essential-eight","title":"Essential Eight — where you stand","plain":"ASD Essential Eight indicative guide from logs. Not a formal audit or maturity claim.",
@@ -6760,6 +6760,82 @@ RESCAN_JS = """
 </script>
 """
 
+RESPONSIVE_JS = """
+<style>
+/* Responsive screen adaptation — every portal window adapts to screen size.
+   Wide: content stretches, charts grow, no dead gaps. Narrow: panels stack,
+   submenus scroll sideways, tables scroll instead of compressing. */
+html,body{max-width:100%;overflow-x:hidden}
+main{width:100%;max-width:none;padding-left:clamp(10px,1.6vw,34px);padding-right:clamp(10px,1.6vw,34px)}
+img,svg,canvas,video{max-width:100%;height:auto}
+input,select,textarea{max-width:100%;min-width:0}
+.card,.summary,.srccard,.kwwidget{min-width:0}
+.grid,.cards,.chartgrid,.dashgrid,.srcgrid,.repgrid,.repkpis{align-items:stretch}
+.grid>*,.cards>*,.chartgrid>*,.repgrid>*{min-width:0}
+.grid>.card,.chartgrid>.card{height:100%}
+/* Charts fill their window: donut scales with screen, legend takes the rest */
+.chartrow{display:flex;gap:clamp(12px,2vw,28px);align-items:center;flex-wrap:wrap;width:100%}
+.donut{width:clamp(120px,16vw,210px);height:clamp(120px,16vw,210px);flex:0 0 auto}
+.donut span{width:62%;height:62%}
+.donut.sm{width:clamp(110px,14vw,190px);height:clamp(110px,14vw,190px)}
+.donut.sm span{width:62%;height:62%}
+.legend{flex:1 1 180px;min-width:min(180px,100%)}
+.hbar,.e8bar{width:100%}
+/* Report / Network health / Essential Eight: donut column sized to content,
+   bars column takes all remaining width — no empty gap in the middle */
+#report-e8 .repgrid{grid-template-columns:minmax(280px,440px) minmax(0,1fr)}
+#report-visual .repgrid{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+#report-network .chartrow .legend{flex:1 1 240px}
+@media(min-width:1600px){#report-visual .repgrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #report-e8 .repgrid{grid-template-columns:minmax(320px,520px) minmax(0,1fr)}}
+@media(max-width:900px){#report-e8 .repgrid{grid-template-columns:1fr}}
+/* Submenus scale with screen, then become a sideways strip */
+.kwsubwrap{grid-template-columns:clamp(190px,16vw,260px) minmax(0,1fr)}
+#t-settings .setwrap{grid-template-columns:clamp(180px,15vw,240px) minmax(0,1fr)}
+.kwsubpanel,.kwsubpanelarea,#t-settings .setpanel{min-width:0;width:100%}
+@media(max-width:1100px){.kwsubwrap{grid-template-columns:190px minmax(0,1fr)}
+ #t-settings .setwrap{grid-template-columns:180px minmax(0,1fr)}}
+@media(max-width:820px){.kwsubwrap,#t-settings .setwrap{grid-template-columns:1fr}
+ .kwsubnav,#t-settings .setnav{flex-direction:row;overflow-x:auto;overflow-y:hidden;position:static;max-height:none;scroll-snap-type:x proximity}
+ .kwsubnav button,#t-settings .setnav button{flex:0 0 auto;white-space:nowrap;scroll-snap-align:start}}
+/* Top nav scrolls sideways instead of wrapping into a tall block */
+@media(max-width:1400px){nav{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+ nav button{flex:0 0 auto}}
+/* Tables: scroll inside their window, never compress columns or overflow page */
+.tablewrap{width:100%;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tablewrap>table{min-width:min(720px,100%)}
+#events,.evtable{min-width:1420px}
+td,th{overflow-wrap:break-word}
+/* Floating windows / dock / modal fit any screen */
+.dockmenu{max-width:calc(100vw - 28px)}
+.modal{max-width:min(640px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto}
+[class*="kwaction"],[class*="kcwin"]{max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px)}
+@media(max-width:640px){main{padding:10px}h1{font-size:21px}header{flex-wrap:wrap}
+ .donut,.donut.sm{width:110px;height:110px}.card{padding:12px}
+ .repkpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr))}}
+</style>
+<script>
+(function(){
+ // Wrap every table in a scroll window (incl. tables added later) so no
+ // window ever squeezes columns or pushes the page sideways.
+ function wrapTables(root){
+  (root||document).querySelectorAll('table').forEach(function(t){
+   if(t.parentNode&&t.parentNode.classList&&t.parentNode.classList.contains('tablewrap'))return;
+   if(!t.parentNode)return;
+   var w=document.createElement('div');w.className='tablewrap';
+   t.parentNode.insertBefore(w,t);w.appendChild(t);
+  });
+ }
+ wrapTables(document);
+ new MutationObserver(function(ms){
+  ms.forEach(function(m){m.addedNodes.forEach(function(n){
+   if(n.nodeType===1)wrapTables(n.parentNode||document);});});
+ }).observe(document.body,{childList:true,subtree:true});
+ window.kirraWrapTables=wrapTables;
+})();
+</script>
+"""
+
 
 def render_page(store,cfg=None):
     """Server-render initial stats into the page: summary/cards show on first
@@ -6770,7 +6846,7 @@ def render_page(store,cfg=None):
         init="{}"
     page = PAGE.replace("__INITIAL_STATS__",init).replace("__HELP_CARDS__",help_html())
     page = page.replace("<div class=card><h3>Security — HTTPS", NOTIFY_HTML + "<div class=card><h3>Security — HTTPS", 1)
-    return page.replace("</body></html>", CONFIRM_JS + NOTIFY_JS + OS_HTML_JS + ACTION_WIN_JS + FEATURE_HTML_JS + FILTER_JS + SETTINGS_JS + SUBMENU_JS + DASH_JS + RESCAN_JS + "</body></html>", 1)
+    return page.replace("</body></html>", CONFIRM_JS + NOTIFY_JS + OS_HTML_JS + ACTION_WIN_JS + FEATURE_HTML_JS + FILTER_JS + SETTINGS_JS + SUBMENU_JS + DASH_JS + RESCAN_JS + RESPONSIVE_JS + "</body></html>", 1)
 
 def hash_password(pw,salt=None):
     salt=salt or secrets.token_hex(16)
