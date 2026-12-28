@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-28 — Windows GUI installer sample (native service, no Docker/WSL)
+- `windows-server/`: GUI wizard (checks Windows/RAM/disk/ports, folders,
+  admin hashed, firewall LAN tickboxes 8767/9443/5514/2055/6343/1162,
+  service KirraWatchServer auto-start + health, open portal, optional
+  agent enrol this PC), tray app (Open/Status/Restart/Logs/Update/Backup),
+  Inno EXE + WiX MSI + one-command desktop build kit (WiX 5.0.2 pinned,
+  SHA256), upgrade preserves ProgramData, uninstall optional data delete,
+  SmartScreen unsigned note. WSL optional advanced guided plan only.
+- Sample/mock tested here (checks/plan/config/backup/firewall/service
+  commands); no real Windows install yet — Rasel builds EXE/MSI on desktop
+  and tests on a test PC/VM before any release claim. Screenshot 19,
+  Help topic, guides, demo, description/Features/About updated per
+  docs/UPDATE-SOP.md. Deploy state: built/pushed, not live.
+
 ## 2026-12-28 — ISO sample scaffold + shell branding (no ISO yet)
 - Debian live-build scaffold same base as KirraNAS: KirraWatch default
   main, optional Wazuh/KirraNAS/Backup/Gate/NVR user choice, first-boot

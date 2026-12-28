@@ -5,7 +5,7 @@
 **Monitor any firewall, router or server log in plain English.**
 Enterprise-grade SIEM / SOC, simplified: Investigate, Cases, Agent Actions,
 OS Logs for every device, ticketing to your own system, consent-first
-auto-patch and weekly reports — traffic-light status, what
+auto-patch and weekly reports — on Linux, ISO, or native Windows (no Docker/WSL) — traffic-light status, what
 happened, what to do next, Network Health and ASD Essential Eight standing,
 with HTTPS, TOTP 2FA, passkey login and KirraNAS single sign-on.
 By Rasel Mahmud / Kirra Sync AU.
@@ -15,7 +15,7 @@ By Rasel Mahmud / Kirra Sync AU.
 > **GitHub About (repo description):** Monitor any firewall, router or
 > server log in plain English — OS Logs, Investigate, Cases, Agent
 > Actions, ticketing, auto-patch, weekly reports, Essential Eight.
-> Enterprise SIEM/SOC, simplified, LAN-only. By Kirra Sync AU.
+> Native Windows GUI installer (no Docker/WSL), Linux + ISO. LAN-only.
 > (Owner: paste this exact text into GitHub About ⚙ — code cannot set it.)
 
 ## ⭐ Agent Actions — see everything your agents do
@@ -27,6 +27,8 @@ Most portals hide agent work in raw logs. KirraWatch shows it: a visible **Agent
 ![Sample screenshot: OS Logs timeline — Windows/Linux/macOS live, Android/iOS import, plain English, ticketing](docs/screenshots/17-os-logs.png)
 
 ![Sample screenshot: ISO first-boot shell banner — logo, version, hostname, portal IP](docs/screenshots/18-iso-first-boot.png)
+
+![Sample screenshot: KirraWatch Windows GUI installer — checks, folders, admin, firewall LAN tickboxes, service + health, tray](docs/screenshots/19-windows-server-installer.png)
 
 ## Screenshots
 
@@ -136,6 +138,21 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   amd64 first; i386 KirraWatch-only lite feasibility in
   [docs/ISO.md](docs/ISO.md). Build: `./build-iso.sh --dry-run`, then on a
   Debian live-build host `sudo ./build-iso.sh`, SHA256 + `iso/vm-test.sh`.
+- **Windows GUI installer sample — native service, no Docker/WSL:**
+  for Windows users with no Linux experience. Wizard checks
+  Windows/RAM/disk/ports, install + data folders
+  (`Program Files` / `ProgramData`, data kept on upgrade), admin setup
+  (hashed), firewall LAN-only tickboxes (portal 8767, HTTPS 9443, syslog
+  5514, flow 2055, sFlow 6343, SNMP 1162), registers auto-start service
+  `KirraWatchServer`, health check, open portal, optional enrol this PC
+  as agent, tray app (Open/Status/Restart/Logs/Update/Backup).
+  EXE + MSI desktop build kit (`windows-server/Build-KirraWatchServer.cmd`,
+  WiX 5.0.2 pinned, SHA256 verified); uninstall asks delete-data
+  (silent keeps data unless `KIRRA_DELETE_DATA=1` / `/DELETEDATA=1`);
+  unsigned sample — SmartScreen More info → Run anyway (trusted build
+  only). WSL optional advanced guided route documented, not default.
+  Sample: build + test on a Windows desktop/VM before release claim.
+  Guide: [windows-server/README-WINDOWS-SERVER.md](windows-server/README-WINDOWS-SERVER.md).
 - **Floating dock navigation**: minimised Menu/Action/↑Top dock bottom-right on every portal page; Action Needed first in menu with live count badge (greyed at 0), dock Action button jumps to pending list, current section highlighted, Esc/outside closes, hidden in print/PDF.
 - **Notifications (Kirra standard)**: Settings → Notifications — email SMTP wizard (Gmail/Microsoft/custom presets, App Password, test email), Telegram bot (test, weekly PDF document), generic webhook for Discord/Slack/Teams/n8n (optional HMAC signing), WhatsApp planned via official Business API only. Event tickboxes (critical, Action Needed, case created/closed, patch done/failed, weekly report), weekly schedule with PDF attached to email/Telegram and summary+link to webhook, queue + retry/backoff + dedupe/rate-limit, secrets encrypted/masked with step-up to change, every send/failure in Agent Actions plain + tech detail.
 - **Guides with sample screenshots**: [End-User Guide](docs/END-USER-GUIDE.md) (warnings, Patch now, consent, Confirm it's you, dry-run, Cases, Agent Actions, reboot popup, Action Needed, weekly report, FAQ, what never to approve) and [Tech SOP](docs/TECH-SOP.md) (normalised flow/checklists, RACI, consent policy, reboot escalation, failure/rollback, weekly audit review, Essential Eight evidence, onboarding/de-enrol, troubleshooting). Also in portal Help ? topics; screenshots in `docs/screenshots/` (mock data, labelled SAMPLE).

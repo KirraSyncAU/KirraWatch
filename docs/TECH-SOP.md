@@ -370,3 +370,24 @@ connectors yet; syslog TLS is planned, use LAN + allowlist meanwhile.
   as MOTD + issue + profile.d + first-boot tty. No secrets in banner.
 - Optional apps default off in `iso/apps.conf`; enabling one is a user
   choice recorded in the change note. i386 = KirraWatch-only lite.
+
+## 16. Windows native installer SOP (sample)
+
+![Sample screenshot: Windows GUI installer wizard](../docs/screenshots/19-windows-server-installer.png)
+
+- Native service first: `KirraWatchServer` (auto-start, failure restart),
+  program `C:\Program Files\KirraWatch`, data
+  `C:\ProgramData\KirraWatch` (config/db/tls/backups; upgrade preserves,
+  uninstall delete-data only on Yes / `KIRRA_DELETE_DATA=1` / `/DELETEDATA=1`).
+- Firewall rules LocalSubnet + private/domain only:
+  8767/9443 TCP, 5514 UDP+TCP, 2055/6343/1162 UDP. Never port-forward.
+- HTTPS needs OpenSSL on the PC; without it HTTP LAN-only + wizard note
+  (`winget install ShiningLight.OpenSSL.Light`, enable tls, restart).
+- Build: `windows-server/Build-KirraWatchServer.cmd` on Windows desktop
+  (winget deps, WiX 5.0.2 pinned), verify EXE+MSI size/SHA256, test
+  install/upgrade/uninstall + syslog event on a test PC/VM before release.
+  Unsigned sample: SmartScreen warning documented, signing optional.
+- WSL route optional advanced (`--wsl-plan`): install/reboot/import/
+  portproxy/autostart documented; UDP into WSL2 unreliable — not default.
+- Honest state: sample/mock tested off-Windows; built/pushed ≠ released
+  until desktop build + Windows test pass.

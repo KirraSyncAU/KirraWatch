@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- KirraWatch Server for Windows - WiX v5 MSI (native, no Docker/WSL)
+     Build: wix build KirraWatchServer.wxs -ext WixToolset.UI.wixext -o Output\KirraWatchServer-0.3.0.msi
+     Silent install: msiexec /i KirraWatchServer-0.3.0.msi /qn  (runs --install default plan)
+     Uninstall: msiexec /x KirraWatchServer-0.3.0.msi /qn (keeps ProgramData;
+       add KIRRA_DELETE_DATA=1 for complete removal incl. data folder)
+     Upgrade preserves C:\ProgramData\KirraWatch. Unsigned unless signed. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="KirraWatch Server" Manufacturer="KirraSync AU" Version="0.3.0"
+           UpgradeCode="8f3a2c41-6b7d-4e9a-a1c2-4b5d6e7f8092" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer KirraWatch Server is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="KirraWatch.ico" SourceFile="assets\kirrawatch.ico" />
+    <Property Id="ARPPRODUCTICON" Value="KirraWatch.ico" />
+    <Property Id="ARPHELPLINK" Value="https://kirrasync.au" />
+    <Property Id="KIRRA_DELETE_DATA" Secure="yes" />
+    <WixVariable Id="WixUIBannerBmp" Value="assets\banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="assets\wizard.bmp" />
+    <ui:WixUI Id="WixUI_InstallDir" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="KirraWatch">
+        <Component Id="ServerExe" Guid="a1b2c3d4-2222-4000-8000-000000000001">
+          <File Id="KirraWatchServerExe" Source="dist\KirraWatchServer.exe" KeyPath="yes" />
+          <Shortcut Id="WizardShortcut" Directory="ProgramMenuFolder" Name="KirraWatch Setup Wizard"
+                    Target="[INSTALLFOLDER]KirraWatchServer.exe" Arguments="--wizard" Icon="KirraWatch.ico" />
+        </Component>
+        <Component Id="TrayPs1" Guid="a1b2c3d4-2222-4000-8000-000000000002">
+          <File Source="KirraWatchTray.ps1" KeyPath="yes" />
+        </Component>
+        <Component Id="IconFile" Guid="a1b2c3d4-2222-4000-8000-000000000003">
+          <File Source="assets\kirrawatch.ico" KeyPath="yes" />
+        </Component>
+        <Component Id="ReadmeFile" Guid="a1b2c3d4-2222-4000-8000-000000000004">
+          <File Source="README-WINDOWS-SERVER.md" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- Install: run default plan (folders/config/firewall LAN/service/health).
+         Existing config kept on upgrade. Uninstall: stop+delete service and
+         firewall rules; data deleted only with KIRRA_DELETE_DATA=1. -->
+    <CustomAction Id="InstallPlan" Directory="INSTALLFOLDER" Execute="deferred"
+                  Impersonate="no" Return="ignore"
+                  ExeCommand="&quot;[INSTALLFOLDER]KirraWatchServer.exe&quot; --install" />
+    <CustomAction Id="StopService" Directory="INSTALLFOLDER" Execute="deferred"
+                  Impersonate="no" Return="ignore" ExeCommand="sc.exe stop KirraWatchServer" />
+    <CustomAction Id="DeleteService" Directory="INSTALLFOLDER" Execute="deferred"
+                  Impersonate="no" Return="ignore" ExeCommand="sc.exe delete KirraWatchServer" />
+    <CustomAction Id="DeleteData" Directory="INSTALLFOLDER" Execute="deferred"
+                  Impersonate="no" Return="ignore"
+                  ExeCommand="cmd.exe /c rmdir /s /q &quot;%ProgramData%\KirraWatch&quot;" />
+    <InstallExecuteSequence>
+      <Custom Action="InstallPlan" After="InstallFiles" Condition="NOT REMOVE" />
+      <Custom Action="StopService" Before="RemoveFiles"
+              Condition="Installed AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="DeleteService" Before="RemoveFiles"
+              Condition="Installed AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="DeleteData" After="RemoveFiles"
+              Condition="REMOVE=&quot;ALL&quot; AND KIRRA_DELETE_DATA=&quot;1&quot;" />
+    </InstallExecuteSequence>
+
+    <Feature Id="Main" Title="KirraWatch Server" Level="1">
+      <ComponentRef Id="ServerExe" /><ComponentRef Id="TrayPs1" />
+      <ComponentRef Id="IconFile" /><ComponentRef Id="ReadmeFile" />
+    </Feature>
+  </Package>
+</Wix>

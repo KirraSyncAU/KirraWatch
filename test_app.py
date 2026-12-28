@@ -1396,3 +1396,66 @@ class T26(unittest.TestCase):
   self.assertIn("ISO sample scaffold",read("README.md"))
   self.assertIn("Shell/terminal branding",read("docs/UPDATE-SOP.md"))
   self.assertIn("ISO sample scaffold",read("CHANGELOG.md"))
+class T27(unittest.TestCase):
+ def test_windows_gui_installer_sample(self):
+  import importlib.util, subprocess, zipfile
+  base=os.path.dirname(os.path.abspath(app.__file__))
+  def read(rel): return open(os.path.join(base,rel)).read()
+  for rel in ["windows-server/kirrawatch_windows.py","windows-server/KirraWatchTray.ps1",
+              "windows-server/KirraWatchServer.iss","windows-server/KirraWatchServer.wxs",
+              "windows-server/kirrawatch-server.spec","windows-server/build-windows-server.ps1",
+              "windows-server/Build-KirraWatchServer.cmd","windows-server/README-WINDOWS-SERVER.md",
+              "assets/help-19-windows-server-installer.png",
+              "docs/screenshots/19-windows-server-installer.png"]:
+   self.assertTrue(os.path.getsize(os.path.join(base,rel))>3,rel)
+  spec=importlib.util.spec_from_file_location("kw",os.path.join(base,"windows-server/kirrawatch_windows.py"))
+  kw=importlib.util.module_from_spec(spec); spec.loader.exec_module(kw)
+  checks=kw.run_checks(probe=lambda p,pr: True)
+  names=[c["name"] for c in checks]
+  for frag in ["Windows","Memory (RAM)","Free disk space","Docker / WSL"]:
+   self.assertIn(frag,names)
+  self.assertTrue(all(c["ok"] for c in checks if c["name"].startswith("Port ")))
+  busy=kw.run_checks(probe=lambda p,pr: False)
+  self.assertTrue(any(not c["ok"] and "Already in use" in c["detail"] for c in busy))
+  plan=kw.install_plan()
+  joined=" ".join(plan["steps"])
+  for frag in ["ProgramData","hashed","KirraWatch Server","LocalSubnet","Enrol this PC","tray"]:
+   self.assertIn(frag,joined)
+  fw=[" ".join(c) for c in plan["firewall_commands"]]
+  self.assertTrue(all("remoteip=LocalSubnet" in c for c in fw if " add " in c))
+  self.assertTrue(any("5514" in c and "UDP" in c for c in fw))
+  self.assertTrue(any("1162" in c for c in fw))
+  svc=[" ".join(c) for c in plan["service_commands"]]
+  self.assertTrue(any("create KirraWatchServer" in c and "start= auto" in c for c in svc))
+  cfg=kw.build_config(r"C:\ProgramData\KirraWatch","Rasel","s3cret-pw")
+  self.assertNotIn("s3cret-pw",json.dumps(cfg))
+  self.assertTrue(app.check_password("s3cret-pw",cfg["auth"]["password_hash"]))
+  self.assertTrue(cfg["db_path"].endswith("kirrawatch.db"))
+  # apply on non-Windows = sample, changes nothing
+  if not kw.is_windows():
+   self.assertIn("nothing installed",kw.apply_install(plan)[0])
+  with tempfile.TemporaryDirectory() as d:
+   open(os.path.join(d,"config.json"),"w").write("{}")
+   open(os.path.join(d,"kirrawatch.db"),"w").write("db")
+   z=kw.make_backup(d); self.assertTrue(os.path.exists(z))
+   self.assertEqual(sorted(zipfile.ZipFile(z).namelist()),["config.json","kirrawatch.db"])
+  wsl="\n".join(kw.wsl_plan())
+  for frag in ["OPTIONAL ADVANCED","wsl --install","REBOOT","portproxy","not the default"]:
+   self.assertIn(frag,wsl)
+  out=subprocess.run(["python3","windows-server/kirrawatch_windows.py","--plan"],
+                     cwd=base,capture_output=True,text=True)
+  self.assertEqual(out.returncode,0,out.stderr); self.assertIn("nothing changed",out.stdout)
+  iss=read("windows-server/KirraWatchServer.iss"); wxs=read("windows-server/KirraWatchServer.wxs")
+  for frag in ["DeleteData","DELETEDATA","SmartScreen","KirraWatchTray"]:
+   self.assertIn(frag,iss)
+  for frag in ["KIRRA_DELETE_DATA","MajorUpgrade","KirraWatchServer"]:
+   self.assertIn(frag,wxs)
+  build=read("windows-server/build-windows-server.ps1")
+  for frag in ["5.0.2","SHA256","SmartScreen","KirraWatchServer-Setup-"]:
+   self.assertIn(frag,build)
+  self.assertIn("help-19-windows-server-installer.png",app.help_html())
+  demo=read("demo/index.html")
+  self.assertIn('id="windows"',demo); self.assertIn("no Docker, no WSL",demo)
+  self.assertEqual(demo,read("docs/demo/index.html"))
+  self.assertIn("Windows GUI installer sample",read("README.md"))
+  self.assertIn("Windows GUI installer sample",read("CHANGELOG.md"))

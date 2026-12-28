@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>KirraWatch — Live Demo (sample data)</title>
-<meta name="description" content="Try KirraWatch before you install: monitor any firewall, router or server log in plain English. OS Logs, Investigate, Cases, Agent Actions, ticketing, auto-patch, weekly report — sample data.">
+<meta name="description" content="Try KirraWatch before you install: monitor any firewall, router or server log in plain English. OS Logs, Investigate, Cases, Agent Actions, ticketing, auto-patch, weekly report, native Windows installer — sample data.">
 <style>
 :root{--bg:#0f172a;--card:#1e293b;--card2:#16213a;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--green:#22c55e;--amber:#f59e0b;--red:#ef4444;--border:#334155}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
@@ -169,9 +169,21 @@ First open: create admin, enable TOTP/passkey, enrol agents</pre>
   <p class="sub">amd64 first, SHA256 + VM test before release. Until then: one-command installer on Debian/Ubuntu.</p>
 </section>
 
+<section class="card searchable" id="windows" data-k="windows installer gui native service no docker wsl exe msi tray firewall">
+  <h2>🪟 Windows GUI installer — no Docker, no WSL (sample)</h2>
+  <p class="sub">For Windows users with no Linux experience: wizard checks this PC, folders, admin, firewall LAN tickboxes, installs the KirraWatchServer service, health-checks and opens the portal. This demo installs nothing.</p>
+  <pre class="mono">1 Checking this PC — Windows · RAM · disk · ports 8767/9443/5514/2055/6343/1162
+2 Folders — Program Files + ProgramData (data kept on upgrade)
+3 Admin login — hashed, then TOTP/passkey
+4 Firewall LAN only — portal/HTTPS/syslog/flow/sFlow/SNMP tickboxes
+5 Install — service auto-start, health OK, tray: Open/Status/Restart/Logs/Update/Backup</pre>
+  <p class="sub">EXE + MSI build kit included; unsigned sample (SmartScreen More info → Run anyway, trusted build only). WSL optional advanced, not default.</p>
+  <button onclick="toast('Sample only — demo installs nothing on Windows')">Install on Windows (sample)</button>
+</section>
+
 <section class="card searchable" id="install" data-k="install github download windows exe msi linux">
   <h2>Like the feel? Install the real thing</h2>
-  <p>LAN-only, open source (MIT), no subscription. Linux portal + Windows/Linux agents (EXE/MSI build kit included).</p>
+  <p>LAN-only, open source (MIT), no subscription. Linux portal, native Windows GUI installer (no Docker/WSL), Windows/Linux agents (EXE/MSI build kits included).</p>
   <p><a href="https://github.com/KirraSyncAU/KirraWatch">github.com/KirraSyncAU/KirraWatch</a></p>
 </section>
 </main>
@@ -184,7 +196,7 @@ First open: create admin, enable TOTP/passkey, enrol agents</pre>
   <a href="#overview" id="menuAction">⚠ Action Needed (<span id="menuCount">2</span>)</a>
   <a href="#overview" aria-current="page">Overview</a><a href="#events">Events / Hunt</a>
   <a href="#cases">Cases</a><a href="#agent-actions">Agent Actions</a>
-  <a href="#report">Weekly Report</a><a href="#universal-logs">Universal Logs</a><a href="#os-logs">OS Logs</a><a href="#iso">ISO</a><a href="#notifications">Notifications</a><a href="#install">Install</a>
+  <a href="#report">Weekly Report</a><a href="#universal-logs">Universal Logs</a><a href="#os-logs">OS Logs</a><a href="#iso">ISO</a><a href="#windows">Windows</a><a href="#notifications">Notifications</a><a href="#install">Install</a>
   <a href="#" onclick="toggleMenu();return false">✕ Close</a>
 </nav>
 <div class="dock">

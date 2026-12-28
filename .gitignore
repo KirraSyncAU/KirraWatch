@@ -8,3 +8,6 @@ agent/kirrawatch-agent.json
 iso-build/
 *.iso
 *.iso.sha256
+windows-server/dist/
+windows-server/Output/
+windows-server/build/

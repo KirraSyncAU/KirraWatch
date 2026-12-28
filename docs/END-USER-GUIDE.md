@@ -313,3 +313,15 @@ your admin in the setup wizard, enable TOTP/passkey, point syslog/flow
 senders at the banner IP, enrol agents. KirraWatch is the default main
 app; Wazuh/KirraNAS/Backup/Gate/NVR are optional user-choice installs.
 Until then use the one-command installer — no ISO download exists yet.
+
+## 16. Windows install — no Docker, no Linux needed (sample)
+
+![Sample screenshot: Windows GUI installer wizard](../docs/screenshots/19-windows-server-installer.png)
+
+Run `KirraWatchServer-Setup` as admin (unsigned sample: SmartScreen
+**More info → Run anyway**, trusted build only). The wizard checks your
+PC, asks folders and admin login, lets you tick firewall ports (LAN
+only), installs the KirraWatch service, checks it answers and opens the
+portal. Tray icon near the clock: Open, Status, Restart, Logs, Update,
+Backup. Upgrades keep your data; uninstall asks whether to delete it.
+WSL is optional advanced — you do not need it.
