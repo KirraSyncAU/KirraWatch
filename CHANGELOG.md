@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-28 — Action Needed clears + logo home
+- Resolved/closed/false-alarm/ignored cases leave Action Needed count/
+  list and warnings immediately; Reopen returns them; new matching
+  events after resolution return the warning. Events stay searchable.
+- KirraWatch logo/title click from anywhere: Overview + scroll to top.
+- Screenshot 21, Help/demo/guides updated per docs/UPDATE-SOP.md.
+
 ## 2026-12-28 — Apps cleanup + alert decisions + Log Forwarder (built/pushed, not live yet)
 - Installed Apps: agent 0.4.0 inventory (Windows/Linux/macOS), portal Apps
   tab scores unused/rubbish with reasons + reclaimable MB, user confirms

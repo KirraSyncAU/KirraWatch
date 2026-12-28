@@ -1587,3 +1587,48 @@ class T28(unittest.TestCase):
   agent=open("agent/kirrawatch_agent.py").read()
   for needle in ["collect_installed_apps","--apps-once","--apps-plan","NEVER auto-uninstalls","0.4.0"]:
    self.assertIn(needle,agent)
+
+class T29(unittest.TestCase):
+ def test_resolved_case_leaves_action_needed_and_logo_home(self):
+  import copy
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db")); cfg=copy.deepcopy(app.DEFAULT_CONFIG)
+   # auth warning present
+   for i in range(12):
+    ev=app.parse_line('Dec 28 demo CEF:0|Vendor|Manager|1|1|Login|8|src=192.0.2.10 act=blocked msg=failed login '+str(i))
+    ev["device"]="demo-office-pc"; ev["category"]="authentication"; ev["severity"]=6
+    st.add(ev)
+   kinds=[w["kind"] for w in app.plain_summary(st,cfg)["warnings"]]
+   self.assertIn("auth",kinds)
+   eid=st.query("SELECT MAX(id) id FROM events")[0]["id"]
+   out=app.alert_disposition(st,cfg,"resolve",event_id=eid,actor="rasel")
+   self.assertEqual(out["status"],"resolved")
+   kinds=[w["kind"] for w in app.plain_summary(st,cfg)["warnings"]]
+   self.assertNotIn("auth",kinds)  # warning gone immediately
+   # reopen brings it back
+   app.alert_disposition(st,cfg,"reopen",case_id=out["case_id"],actor="rasel")
+   kinds=[w["kind"] for w in app.plain_summary(st,cfg)["warnings"]]
+   self.assertIn("auth",kinds)
+   # false alarm also removes; ignore too (suppression)
+   app.alert_disposition(st,cfg,"false_alarm",case_id=out["case_id"],scope="device_category",actor="rasel")
+   kinds=[w["kind"] for w in app.plain_summary(st,cfg)["warnings"]]
+   self.assertNotIn("auth",kinds)
+   # pending reboot: handled case leaves Action Needed, reopen returns
+   with st.lock:
+    cur=st.db.execute("INSERT INTO cases(created,title,status,device,category) VALUES(datetime('now'),'Patch demo','open','demo-pc','vulnerability')")
+    cid=cur.lastrowid
+    st.db.execute("INSERT INTO patch_jobs(job_uid,device,scope,action,status,packages,case_id,created) VALUES('j1','demo-pc','security','patch','completed_reboot_pending','[\"pkg\"]',?,datetime('now'))",(cid,))
+    st.db.commit()
+   self.assertEqual(len(app.pending_actions(st)),1)
+   r=app.alert_disposition(st,cfg,"resolve",case_id=cid,actor="rasel")
+   self.assertEqual(app.pending_actions(st),[]); self.assertEqual(r["action_needed_count"],0)
+   app.alert_disposition(st,cfg,"reopen",case_id=cid,actor="rasel")
+   self.assertEqual(len(app.pending_actions(st)),1)
+   app.alert_disposition(st,cfg,"close",case_id=cid,actor="rasel")
+   self.assertEqual(app.pending_actions(st),[])
+  # logo home
+  for needle in ["brandHome","goHome","KirraWatch home"]:
+   self.assertIn(needle,app.PAGE)
+  self.assertTrue(os.path.exists("docs/screenshots/21-action-needed-cleared.png"))
+  demo=open("demo/index.html").read(); self.assertEqual(demo,open("docs/demo/index.html").read())
+  self.assertIn("Action Needed clears",demo)

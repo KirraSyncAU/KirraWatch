@@ -42,7 +42,7 @@ html{scroll-behavior:smooth}
 <body>
 <div class="demo-banner">🧪 DEMO — SAMPLE DATA ONLY · Nothing here is real · No device is patched or rebooted · Resets on reload</div>
 <header id="top">
-  <h1>🛡️ KirraWatch <span class="sub">— Live Demo</span></h1>
+  <h1><a href="#top" onclick="window.scrollTo({top:0,behavior:'smooth'});return false" aria-label="KirraWatch home — back to top" style="color:inherit;text-decoration:none">🛡️ KirraWatch</a> <span class="sub">— Live Demo</span></h1>
   <p class="sub"><b>Monitor any firewall, router or server log in plain English.</b> Enterprise-grade SIEM / SOC, simplified — OS Logs, Investigate, Cases, Agent Actions, ticketing, auto-patch, weekly report. Click around — this is how the real portal feels, with invented demo devices.</p>
   <div class="row"><span>▶ Try before you install · <a href="https://github.com/KirraSyncAU/KirraWatch">GitHub</a> · MIT · By Kirra Sync AU</span>
   <span><button class="ghost" onclick="shareDemo()">🔗 Share demo</button></span></div>
@@ -230,6 +230,7 @@ Compare 2-4 weeks: same-event coverage · plain English · time to investigate �
   <p>LAN-only, open source (MIT), no subscription. Linux portal, native Windows GUI installer (no Docker/WSL), Windows/Linux agents (EXE/MSI build kits included).</p>
   <p><a href="https://github.com/KirraSyncAU/KirraWatch">github.com/KirraSyncAU/KirraWatch</a></p>
 </section>
+<section class="card searchable" data-k="action needed resolved closed false alarm ignore reopen logo top"><h2>Action Needed clears when handled</h2><p>Resolve / Close / False alarm / Ignore removes the entry and warning flag from Action Needed immediately. Reopen brings it back. Click the KirraWatch logo/title at the top from anywhere to return to Overview at the top.</p></section>
 </main>
 <footer>
   <p>Concept, idea and project management — Rasel Mahmud · Kirra Sync AU · MIT © Rasel Mahmud</p>

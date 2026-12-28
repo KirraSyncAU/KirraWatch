@@ -348,6 +348,10 @@ narrowest scope (device+category is best) and an expiry (30 days
 default), and write the reason. Matching alerts hide until expiry;
 events remain searchable. **Resolve/Reopen** manage the case. Every
 decision is recorded — remove a suppression anytime to see alerts again.
+**Action Needed clears immediately:** Resolve/Close/False alarm/Ignore
+removes the entry and warning flag straight away; **Reopen** brings it
+back. Click the **KirraWatch logo/title** at the top from any page to
+go to Overview at the top.
 
 ## 19. Log Forwarder — one gateway destination, many SIEMs
 

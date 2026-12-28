@@ -417,6 +417,11 @@ connectors yet; syslog TLS is planned, use LAN + allowlist meanwhile.
   events/cases are never deleted. Case timeline + audit_log +
   Agent Actions record actor/scope/expiry. Review active suppressions
   weekly (`GET /api/alerts/suppressions`); remove stale rules.
+  Action Needed/warnings: `pending_actions` excludes jobs whose case
+  is resolved/closed/false_alarm/ignored; `plain_summary` filters
+  warnings via `warning_handled` (suppression or handled case with no
+  newer matching events). Reopen/new events restore. Logo/title header
+  button `goHome()` = Overview + scroll top (reduced-motion aware).
   False alarm example: expected endpoint-manager login — scope
   device+category, short expiry, reason names the expected user/device.
 - Log Forwarder: gateway single SIEM destination -> KirraWatch syslog

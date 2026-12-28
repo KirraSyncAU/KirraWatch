@@ -151,7 +151,11 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   expiry (default 30 days) and reason — e.g. an expected endpoint-manager
   login red alert. Resolve/Reopen manage the case. Suppressed alerts are
   hidden until expiry/removal; **events stay stored and searchable**.
-  Every decision: case timeline + audit + Agent Actions.
+  Every decision: case timeline + audit + Agent Actions. Resolved/
+  closed/false-alarm/ignored cases leave **Action Needed** and the
+  warnings list immediately; Reopen brings them back (new matching
+  events after a resolution also return the warning). Click the
+  KirraWatch logo/title at the top from anywhere for Overview + top.
   API: `POST /api/alerts/disposition`, `GET /api/alerts/suppressions`.
 - **Log Forwarder — receive once, fan-out to many SIEM/SOC:** many
   gateways/firewalls allow only **one** SIEM/syslog destination. Point
