@@ -1647,6 +1647,12 @@ class T30(unittest.TestCase):
    self.assertIn("KirraWatchAgentTray.ps1",txt); self.assertIn("KirraWatchAgentTray",txt)
    self.assertIn("0.5.0",txt)
   self.assertIn("uninsdeletevalue",iss)
+  # WiX v5: .wxs well-formed XML, no <Condition> child (WIX0005, 28 Dec)
+  import xml.etree.ElementTree as ET
+  for f in ("agent/windows-installer/KirraWatchAgent.wxs",
+            "windows-server/KirraWatchServer.wxs"):
+   root=ET.parse(f).getroot()
+   self.assertEqual([e.tag for e in root.iter() if e.tag.endswith("}Condition")],[])
   agent=open("agent/kirrawatch_agent.py").read()
   self.assertIn("logs_paused",agent); self.assertIn("0.5.0",agent)
   plan=open("docs/TRAY-PLAN.md").read()

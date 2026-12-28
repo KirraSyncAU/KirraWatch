@@ -22,6 +22,17 @@ done
 grep -q '0.5.0' "$ROOT/windows-server/Build-KirraWatchServer.cmd"
 grep -q 'winget' "$ROOT/windows-server/build-windows-server.ps1"
 grep -q 'winget' "$ROOT/agent/windows-installer/build-windows.ps1"
+# WiX v5 schema guard: .wxs must be well-formed XML with no <Condition>
+# child element (WIX0005 broke agent MSI 28 Dec; server comment had '--')
+python3 - "$ROOT/agent/windows-installer/KirraWatchAgent.wxs" \
+          "$ROOT/windows-server/KirraWatchServer.wxs" <<'PY'
+import sys, xml.etree.ElementTree as ET
+for f in sys.argv[1:]:
+    root = ET.parse(f).getroot()
+    bad = [e.tag for e in root.iter() if e.tag.endswith('}Condition')]
+    assert not bad, f"{f}: <Condition> child element not allowed in WiX v5"
+    print("wxs OK:", f)
+PY
 rm -f "$OUT"
 (cd "$STAGE" && zip -qr "$OUT" "KirraWatch-BuildKit-$VER")
 unzip -l "$OUT" | tail -3

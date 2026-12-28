@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- KirraWatch Server for Windows - WiX v5 MSI (native, no Docker/WSL)
      Build: wix build KirraWatchServer.wxs -ext WixToolset.UI.wixext -o Output\KirraWatchServer-0.5.0.msi
-     Silent install: msiexec /i KirraWatchServer-0.5.0.msi /qn  (runs --install default plan)
+     Silent install: msiexec /i KirraWatchServer-0.5.0.msi /qn  (runs install default plan)
      Uninstall: msiexec /x KirraWatchServer-0.5.0.msi /qn (keeps ProgramData;
        add KIRRA_DELETE_DATA=1 for complete removal incl. data folder)
      Upgrade preserves C:\ProgramData\KirraWatch. Unsigned unless signed. -->

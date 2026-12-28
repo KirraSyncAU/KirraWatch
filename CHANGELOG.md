@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-28 — WiX MSI build fix (WIX0005)
+- Agent MSI failed: `<Condition>` child under Component is not WiX v5
+  syntax. Replaced DeleteData component with conditioned uninstall
+  CustomAction (config/token deleted only with KIRRA_DELETE_DATA=1).
+- Server .wxs comment contained `--`, invalid XML; fixed.
+- Kit builder + tests now validate both .wxs (well-formed, no Condition
+  child) before zipping.
+
 ## 2026-12-28 — BuildKit 0.5.0 standalone fix
 - Build kit now standalone: `app.py` + `assets/` at kit root beside `agent/`
   and `windows-server/` (first kit missed `app.py`, server build failed).

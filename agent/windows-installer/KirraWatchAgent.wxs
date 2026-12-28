@@ -43,13 +43,6 @@
                          Name="KirraWatchAgentTray" Type="string"
                          Value="powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]KirraWatchAgentTray.ps1&quot;" />
         </Component>
-        <Component Id="DeleteData" Guid="a1b2c3d4-1111-4000-8000-000000000004">
-          <Condition>REMOVE="ALL" AND KIRRA_DELETE_DATA="1"</Condition>
-          <RemoveFile Id="RemoveConfig" Name="kirrawatch-agent.json" On="uninstall" />
-          <RemoveFile Id="RemoveState" Name="kirrawatch-agent-state.json" On="uninstall" />
-          <RegistryValue Root="HKLM" Key="Software\KirraSyncAU\KirraWatchAgent"
-                         Name="DeleteDataMarker" Type="integer" Value="1" KeyPath="yes" />
-        </Component>
       </Directory>
     </StandardDirectory>
 
@@ -64,6 +57,12 @@
     <CustomAction Id="RemoveExecutorTask" Directory="INSTALLFOLDER" Execute="deferred"
                   Impersonate="no" Return="ignore"
                   ExeCommand="schtasks.exe /Delete /TN &quot;KirraWatch Patch Executor&quot; /F" />
+    <!-- Delete config/token+state only on uninstall with KIRRA_DELETE_DATA=1.
+         (WiX v5: no <Condition> child under Component - WIX0005; a conditioned
+         component would also never install, so use a conditioned action.) -->
+    <CustomAction Id="DeleteDataFiles" Directory="INSTALLFOLDER" Execute="deferred"
+                  Impersonate="no" Return="ignore"
+                  ExeCommand="cmd.exe /c del /q &quot;[INSTALLFOLDER]kirrawatch-agent.json&quot; &quot;[INSTALLFOLDER]kirrawatch-agent-state.json&quot;" />
     <InstallExecuteSequence>
       <Custom Action="ConfigureAgent" After="InstallFiles"
               Condition="NOT Installed AND SERVER AND TOKEN" />
@@ -71,10 +70,12 @@
               Condition="Installed AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RemoveExecutorTask" Before="RemoveFiles"
               Condition="Installed AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="DeleteDataFiles" After="RemoveFiles"
+              Condition="REMOVE=&quot;ALL&quot; AND KIRRA_DELETE_DATA=&quot;1&quot;" />
     </InstallExecuteSequence>
 
     <Feature Id="Main" Title="KirraWatch Agent" Level="1">
-      <ComponentRef Id="AgentExe" /><ComponentRef Id="SetupExe" /><ComponentRef Id="IconFile" /><ComponentRef Id="TrayPs1" /><ComponentRef Id="DeleteData" />
+      <ComponentRef Id="AgentExe" /><ComponentRef Id="SetupExe" /><ComponentRef Id="IconFile" /><ComponentRef Id="TrayPs1" />
     </Feature>
   </Package>
 </Wix>
