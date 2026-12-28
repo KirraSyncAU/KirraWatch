@@ -391,3 +391,77 @@ connectors yet; syslog TLS is planned, use LAN + allowlist meanwhile.
   portproxy/autostart documented; UDP into WSL2 unreliable — not default.
 - Honest state: sample/mock tested off-Windows; built/pushed ≠ released
   until desktop build + Windows test pass.
+
+## 17. Installed Apps inventory, alert disposition, Log Forwarder SOP
+
+![Sample screenshot: Apps suggestions, alert decisions, Log Forwarder](../docs/screenshots/20-apps-alerts-forwarder.png)
+
+- Apps: agent 0.4.0 `collect_installed_apps` (Windows uninstall registry
+  HKLM/HKCU + WOW6432, Linux dpkg/rpm/pacman, macOS /Applications;
+  start-up from Run/Startup, autostart .desktop, LaunchAgents; last-used
+  only where OS provides it — blank = unknown, never invented). Daily in
+  heartbeat (`apps_inventory_enabled`, state-throttled) or `--apps-once`;
+  `POST /api/agent/apps` (agent token) / heartbeat `installed_apps`.
+  Scoring `app_suggestion`: last-used age, size, start-up, duplicate
+  name/version, rubbish-name pattern, unknown publisher/version.
+  **No auto-uninstall anywhere** — status Keep/Ignore/Review later/
+  Remove confirmed is a human decision, audited + Agent Actions,
+  preserved across re-reports (upsert keeps status). Pre-image process:
+  review score>=50, confirm, uninstall in OS, restart, re-inventory,
+  record reclaimable MB before/after in the change note.
+- Alert disposition: `POST /api/alerts/disposition`
+  confirm/false_alarm/ignore/suppress/resolve/close/reopen. Suppression
+  scope rule|device|category|device_category (explicit fields only —
+  empty scope matches nothing), expiry 1-365 days (default 30), reason
+  required by process. `compute_alerts` filters suppressed alerts;
+  events/cases are never deleted. Case timeline + audit_log +
+  Agent Actions record actor/scope/expiry. Review active suppressions
+  weekly (`GET /api/alerts/suppressions`); remove stale rules.
+  False alarm example: expected endpoint-manager login — scope
+  device+category, short expiry, reason names the expected user/device.
+- Log Forwarder: gateway single SIEM destination -> KirraWatch syslog
+  5514 / flow 2055 (receive once). `Store.add` -> `LogForwarder.enqueue`
+  queues one copy per matching destination (`forward_queue`), background
+  drain + housekeeping `process_forward_queue`: formats syslog/CEF/
+  JSON/webhook, protocols UDP/TCP/TLS/HTTPS, filters min_severity/
+  categories/vendors/actions, per-destination rate_per_minute (deferred,
+  not dropped), retry 1/2/4/8m max 5, test per destination, queue/last
+  status in settings, outcomes in Agent Actions. Webhook secret
+  encrypted (notifications master key), masked in API, step-up to
+  change, HMAC `X-KirraWatch-Signature`. Legacy single Wazuh CEF forward
+  still honoured alongside fan-out. Destinations LAN/VPN or TLS/HTTPS
+  only; never port-forward KirraWatch receivers.
+- Gateway API honesty: vendor APIs typically expose device/client
+  inventory, names, firmware and health — not the complete security
+  event log (Wi-Fi/auth/firewall/IPS outcomes are push syslog/CEF).
+  Use API polling for enrichment only; do not promise event completeness
+  from API alone. Document per-site: receiver ports, destination list,
+  filters, test evidence, queue depth, suppression register.
+- Deploy state honesty: built/pushed != live. Verify after deploy:
+  Apps row + decision, suppression hides alert, forwarder test arrives
+  in each destination SIEM, Agent Actions shows all three.
+
+## 18. Comparison / trial mode SOP (existing provider stays)
+
+- Feed choice recorded in change note: A relay in the middle (gateway
+  single destination -> KirraWatch 5514/2055 -> Log Forwarder copy to
+  provider syslog/CEF/JSON/webhook; validate provider parsing/rules on
+  forwarded format before trial; rollback = gateway destination back
+  direct; monitor forward queue/Agent Actions), B provider collector
+  tee (second output to KirraWatch, production untouched), C SPAN/flow
+  duplicate (passive; flow metadata only, sFlow sampled, SPAN drop
+  risk), D API poll (inventory/client/health enrichment only — never
+  claim event parity from API alone).
+- Trial guardrails: read-only, no firewall/blocking/auto-patch change
+  from KirraWatch, LAN-only receivers + allowed_sources, retention and
+  data-deletion on exit agreed, secrets portal-only encrypted/masked.
+- Side-by-side evidence (same events/window, 2-4 weeks): counts by
+  category/device/severity both sides with gaps/duplicates explained,
+  ingestion lag test, timed investigation tasks (device/user,
+  blocked/allowed why, evidence, Create Case, false-alarm disposition),
+  false-alarm count + suppression register, weekly report manager
+  review, Agent Actions/Essential Eight, admin effort/cost. Scorecard
+  and success criteria agreed before start: docs/COMPARISON-TRIAL.md.
+- Exit: provider only (remove tee/relay, delete trial data), both
+  (plain-English layer + provider depth), or migrate with forwarder
+  already proven. Record decision + evidence in the change note.

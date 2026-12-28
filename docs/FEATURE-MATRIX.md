@@ -12,7 +12,9 @@ to clone heavy platforms; it integrates with them.
 | Detection rules | 3000+ MITRE | Suricata/Sigma | alerts | EQL/KQL/SPL | Sigma/VQL | responders | correlation | signatures/metadata | **scan, brute force, block spike, intel, beacon, risky ports** |
 | MITRE ATT&CK | yes | partial | no | yes | partial | tags | galaxies | no | **mapped category/technique per event** |
 | Threat intel | CDB/VT | STIX/MISP | lookup | TI module | no | Cortex | **core** | reputation | **IP/CIDR list GUI, MISP link config** |
-| Cases/incidents | no | SOC cases | no | cases | no | **core** | events | no | **built-in cases** |
+| Cases/incidents | no | SOC cases | no | cases | no | **core** | events | no | **built-in cases + Confirm/False alarm/Ignore-suppress disposition** |
+| Log forwarding/relay | syslog out | pipelines | outputs | HEC/syslog | no | no | no | no | **receive once, fan-out syslog/CEF/JSON/webhook, filters/queue/retry/test** |
+| Installed-apps cleanup | inventory | osquery | no | inventory | DFIR | no | no | no | **agent inventory + unused/rubbish score/reasons, user confirms, never auto-uninstall** |
 | Endpoint/FIM/vuln | **core** | osquery | no | agent | **DFIR core** | no | no | no | **KirraWatch Agent + endpoint-manager forward** |
 | Network IDS/NSM | no | **core** | no | packetbeat | no | no | no | **core** | **intrusion/connection JSON parsers (receive, not sensor)** |
 | Config GUI | dashboard | SOC | yes | yes | yes | yes | yes | rules files | **settings/intel/integrations GUI** |

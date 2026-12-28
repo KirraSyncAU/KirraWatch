@@ -85,6 +85,12 @@ DEFAULT_CONFIG = {
             "weekly": {"enabled": False, "weekday": 0, "time": "08:30", "last_sent_date": ""},
         },
     },
+    "log_forwarder": {  # receive once (e.g. gateway one SIEM destination), fan-out to many
+        "enabled": False,
+        "destinations": [],  # {id,name,enabled,format:syslog|cef|json|webhook,
+        # protocol:udp|tcp|tls|https,host,port,url,secret_enc,min_severity,
+        # categories:[],vendors:[],actions:[],rate_per_minute}
+    },
     "integrations": {k: {"enabled": False, "url": ""} for k in
         ["graylog","elastic","security_onion","velociraptor","thehive","misp","suricata","zeek","splunk","unifi_api","wazuh","kirrabackup"]},
 }
@@ -748,6 +754,25 @@ class Store:
             self.db.execute("""CREATE TABLE IF NOT EXISTS audit_log(
                 id INTEGER PRIMARY KEY, ts TEXT, actor TEXT DEFAULT '',
                 action TEXT, detail TEXT DEFAULT '')""")
+            self.db.execute("""CREATE TABLE IF NOT EXISTS installed_apps(
+                id INTEGER PRIMARY KEY, device_key TEXT, device TEXT, os TEXT DEFAULT '',
+                app_key TEXT, name TEXT, publisher TEXT DEFAULT '', version TEXT DEFAULT '',
+                size_mb REAL DEFAULT 0, install_date TEXT DEFAULT '', last_used TEXT DEFAULT '',
+                startup INTEGER DEFAULT 0, uninstall_hint TEXT DEFAULT '',
+                suggestion_score INTEGER DEFAULT 0, reasons TEXT DEFAULT '[]',
+                status TEXT DEFAULT 'review', status_by TEXT DEFAULT '', status_at TEXT DEFAULT '',
+                first_seen TEXT DEFAULT '', last_seen TEXT DEFAULT '', raw TEXT DEFAULT '{}',
+                UNIQUE(device_key,app_key))""")
+            self.db.execute("""CREATE TABLE IF NOT EXISTS alert_suppressions(
+                id INTEGER PRIMARY KEY, scope TEXT, device TEXT DEFAULT '',
+                category TEXT DEFAULT '', rule TEXT DEFAULT '', reason TEXT DEFAULT '',
+                created_by TEXT DEFAULT '', created TEXT DEFAULT '', expires TEXT DEFAULT '',
+                active INTEGER DEFAULT 1)""")
+            self.db.execute("""CREATE TABLE IF NOT EXISTS forward_queue(
+                id INTEGER PRIMARY KEY, created TEXT, destination TEXT, event_json TEXT DEFAULT '{}',
+                status TEXT DEFAULT 'pending', attempts INTEGER DEFAULT 0,
+                next_attempt TEXT DEFAULT '', last_error TEXT DEFAULT '', sent_at TEXT DEFAULT '')""")
+            self.db.execute("CREATE INDEX IF NOT EXISTS idx_forward_queue ON forward_queue(status,next_attempt)")
             # Task 25: device identity + reboot pending/snooze + verified closure.
             for table, cols in (
                 ("cases", [("device_ip","TEXT DEFAULT ''"),("closed_by","TEXT DEFAULT ''"),
@@ -842,6 +867,12 @@ def compute_alerts(store, cfg):
                        "detail":f"{r['src_ip']} blocked {r['c']}× on high-risk port {r['dst_port']}"})
     for a2 in alerts:
         a2.setdefault("severity","medium"); a2.setdefault("mitre","")
+    # User-confirmed ignore/suppress rules hide matching alerts (events stay
+    # stored/searchable; suppression is scoped + expiring, never deletion).
+    try:
+        alerts=[a2 for a2 in alerts if not alert_suppressed(store,a2)]
+    except Exception:
+        pass
     return alerts
 
 def fire_webhook(url, alerts):
@@ -2970,6 +3001,470 @@ NOTIFY_TRANSPORTS["ticketing_email"] = _smtp_send
 NOTIFY_TRANSPORTS["ticketing_webhook"] = _webhook_send
 
 
+
+# ---------------------------------------------------------------- apps inventory + alert disposition + log forwarder
+# Rasel 28 Dec 2026: (1) agent lists installed apps and suggests unused/
+# rubbish with reasons — NEVER auto-uninstall, user confirms Keep / Ignore /
+# Review later / Remove confirmed; (2) alert/case Confirm, False alarm,
+# Ignore/suppress (scoped + expiring), Resolve, Reopen with audit;
+# (3) Log Forwarder: a gateway/firewall often allows only ONE SIEM/syslog
+# destination, so KirraWatch receives once and fans out a filtered copy to
+# many SIEM/SOC destinations (syslog/CEF/JSON/webhook), queue + retry.
+APP_STATUSES = ("review", "keep", "ignore", "review_later", "remove_confirmed")
+_RUBBISH_RE = re.compile(r"(toolbar|browser helper|updater service|trial|free scanner|"
+                         r"registry cleaner|driver booster|coupon|shopping assistant|"
+                         r"adware|bundled|web companion|search protect)", re.I)
+def _app_date(v):
+    s=str(v or "").strip()
+    for fmt in ("%Y-%m-%d","%Y/%m/%d","%Y%m%d","%d/%m/%Y","%m/%d/%Y"):
+        try: return datetime.strptime(s[:10],fmt).date()
+        except Exception: pass
+    try: return datetime.fromisoformat(s.replace("Z","+00:00")).date()
+    except Exception: return None
+def app_suggestion(app, duplicates=0, now=None):
+    """Score 0-100 + plain-English reasons. Suggestion only — a person decides."""
+    now=(now or datetime.now(timezone.utc)).date(); score=0; reasons=[]
+    name=str(app.get("name") or ""); size=float(app.get("size_mb") or 0)
+    last=_app_date(app.get("last_used")); inst=_app_date(app.get("install_date"))
+    if last:
+        days=(now-last).days
+        if days>=365: score+=45; reasons.append(f"Not used for {days} days (last used {last})")
+        elif days>=180: score+=35; reasons.append(f"Not used for {days} days (last used {last})")
+        elif days>=90: score+=18; reasons.append(f"Not used for {days} days")
+    elif inst and (now-inst).days>=365:
+        score+=15; reasons.append(f"Installed {inst}, no last-used evidence — check if anyone still uses it")
+    if size>=2000: score+=20; reasons.append(f"Very large: {size:,.0f} MB — removing frees real space before imaging")
+    elif size>=500: score+=12; reasons.append(f"Large: {size:,.0f} MB")
+    if app.get("startup"):
+        score+=15; reasons.append("Starts automatically at logon/boot — slows start-up")
+    if duplicates>0:
+        score+=15; reasons.append(f"Duplicate/older version also installed ({duplicates} other copy/copies)")
+    if _RUBBISH_RE.search(name):
+        score+=30; reasons.append("Name matches common bundled/rubbish software (toolbar/trial/cleaner/helper)")
+    if not str(app.get("publisher") or "").strip():
+        score+=8; reasons.append("Publisher unknown — verify where it came from")
+    if not str(app.get("version") or "").strip():
+        score+=5; reasons.append("Version unknown — hard to patch, check if supported")
+    score=min(100,score)
+    label=("Likely unused/rubbish — review for removal" if score>=50 else
+           "Check if still needed" if score>=25 else "Looks in use / low concern")
+    return score, reasons, label
+def _app_key(app):
+    base="|".join(str(app.get(k) or "").strip().casefold() for k in ("name","publisher","version"))
+    return hashlib.sha256(base.encode()).hexdigest()[:24]
+def ingest_apps(store, items, device="", os_kind="", actor="agent"):
+    device=str(device or "unknown device")[:160]; os_kind=_os_norm(os_kind or "other")
+    items=[x for x in (items or []) if isinstance(x,dict) and str(x.get("name") or "").strip()][:2000]
+    names={}
+    for x in items: names[str(x["name"]).casefold()]=names.get(str(x["name"]).casefold(),0)+1
+    now=datetime.now(timezone.utc).isoformat(timespec="seconds"); stored=0
+    with store.lock:
+        for x in items:
+            app={"name":str(x["name"])[:200],"publisher":str(x.get("publisher") or "")[:160],
+                 "version":str(x.get("version") or "")[:80],
+                 "size_mb":float(x.get("size_mb") or x.get("size") or 0),
+                 "install_date":str(x.get("install_date") or "")[:40],
+                 "last_used":str(x.get("last_used") or "")[:40],
+                 "startup":1 if x.get("startup") else 0,
+                 "uninstall_hint":str(x.get("uninstall_hint") or x.get("uninstall") or "")[:300]}
+            dup=max(0,names.get(app["name"].casefold(),1)-1)
+            score,reasons,label=app_suggestion(app,dup)
+            key=_app_key(app)
+            # Preserve a human decision across agent re-reports.
+            store.db.execute(
+              "INSERT INTO installed_apps(device_key,device,os,app_key,name,publisher,version,size_mb,"
+              "install_date,last_used,startup,uninstall_hint,suggestion_score,reasons,status,first_seen,last_seen,raw)"
+              " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'review',?,?,?)"
+              " ON CONFLICT(device_key,app_key) DO UPDATE SET device=excluded.device,os=excluded.os,"
+              "size_mb=excluded.size_mb,install_date=excluded.install_date,last_used=excluded.last_used,"
+              "startup=excluded.startup,uninstall_hint=excluded.uninstall_hint,"
+              "suggestion_score=excluded.suggestion_score,reasons=excluded.reasons,"
+              "last_seen=excluded.last_seen,raw=excluded.raw",
+              (device.casefold(),device,os_kind,key,app["name"],app["publisher"],app["version"],
+               app["size_mb"],app["install_date"],app["last_used"],app["startup"],app["uninstall_hint"],
+               score,json.dumps(reasons),now,now,json.dumps({**app,"label":label})))
+            stored+=1
+        store.db.commit()
+    if stored:
+        log_agent_action(store,device,"apps_inventory","completed",
+            f"Installed-apps inventory received for {device}: {stored} app(s), "
+            f"{sum(1 for x in items if app_suggestion(x,max(0,names.get(str(x['name']).casefold(),1)-1))[0]>=50)} likely unused/rubbish suggestion(s). Nothing was uninstalled.",
+            actor=actor,sample=False,detail={"apps":stored,"os":os_kind,
+            "plain":"Suggestions only — a person confirms Keep / Ignore / Review later / Remove. KirraWatch never auto-uninstalls."})
+    return {"stored":stored,"device":device,"os":os_kind,
+            "plain":f"{stored} installed app(s) recorded for {device}. Suggestions only — nothing uninstalled."}
+def apps_list(store, device="", os_kind="", status="", q="", min_score=0, limit=500):
+    where,args=["1=1"],[]
+    if device: where.append("lower(device)=lower(?)"); args.append(device)
+    if os_kind: where.append("os=?"); args.append(_os_norm(os_kind))
+    if status: where.append("status=?"); args.append(status)
+    if q:
+        where.append("(name LIKE ? OR publisher LIKE ? OR device LIKE ?)")
+        args += ["%"+q+"%"]*3
+    if int(min_score or 0)>0: where.append("suggestion_score>=?"); args.append(int(min_score))
+    rows=store.query("SELECT * FROM installed_apps WHERE "+" AND ".join(where)+
+                     " ORDER BY suggestion_score DESC,size_mb DESC,name LIMIT ?",
+                     (*args,min(2000,int(limit or 500))))
+    for r in rows:
+        try: r["reasons"]=json.loads(r.get("reasons") or "[]")
+        except Exception: r["reasons"]=[]
+        r["label"]=("Likely unused/rubbish — review for removal" if r["suggestion_score"]>=50 else
+                    "Check if still needed" if r["suggestion_score"]>=25 else "Looks in use / low concern")
+        r.pop("raw",None)
+    total_mb=sum(float(r.get("size_mb") or 0) for r in rows)
+    reclaim=sum(float(r.get("size_mb") or 0) for r in rows
+                if r["suggestion_score"]>=50 and r["status"] in ("review","remove_confirmed"))
+    summary={"apps":len(rows),"total_mb":round(total_mb,1),
+             "likely_unused":sum(1 for r in rows if r["suggestion_score"]>=50),
+             "reclaimable_mb":round(reclaim,1),
+             "plain":(f"{len(rows)} app(s), {total_mb:,.0f} MB total. "
+                      f"{sum(1 for r in rows if r['suggestion_score']>=50)} likely unused/rubbish; "
+                      f"about {reclaim:,.0f} MB could be freed if you confirm removal. "
+                      "KirraWatch never auto-uninstalls — you decide each app.")}
+    return {"ok":True,"apps":rows,"summary":summary}
+def app_status_action(store, app_id, status, actor="", note=""):
+    if status not in APP_STATUSES:
+        return {"ok":False,"error":"status must be one of: "+", ".join(APP_STATUSES)}
+    rows=store.query("SELECT * FROM installed_apps WHERE id=?",(int(app_id or 0),))
+    if not rows: return {"ok":False,"error":"app not found"}
+    r=rows[0]; now=datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with store.lock:
+        store.db.execute("UPDATE installed_apps SET status=?,status_by=?,status_at=? WHERE id=?",
+                         (status,str(actor or ""),now,r["id"])); store.db.commit()
+    plain={"keep":"kept — suggestion dismissed by user","ignore":"ignored — will not be suggested again for this device",
+           "review_later":"marked review later","review":"back to review",
+           "remove_confirmed":"removal confirmed by user — uninstall it in the OS (KirraWatch does not auto-uninstall), then re-run inventory"}[status]
+    audit(store,actor,"apps.status",f"device={r['device']} app={r['name']} status={status} {note}"[:500])
+    log_agent_action(store,r["device"],"apps_status","completed",
+        f"App decision on {r['device']}: {r['name']} — {plain}.",actor=actor,sample=False,
+        detail={"app_id":r["id"],"app":r["name"],"version":r["version"],"status":status,
+                "score":r["suggestion_score"],"note":str(note or "")[:300]})
+    return {"ok":True,"id":r["id"],"status":status,
+            "message":f"{r['name']} on {r['device']}: {plain}."}
+
+# --- alert / case disposition ---
+ALERT_ACTIONS=("confirm","false_alarm","ignore","suppress","resolve","close","reopen")
+def _suppression_rows(store):
+    now=datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return store.query("SELECT * FROM alert_suppressions WHERE active=1 AND (expires='' OR expires>?)",(now,))
+def alert_suppressed(store, alert):
+    """True if an active user suppression matches this alert. Scope is
+    explicit: rule, device, category, or device+category — never global
+    by accident (a scope with no fields matches nothing)."""
+    rule=str(alert.get("rule") or ""); device=str(alert.get("device") or alert.get("src_ip") or "")
+    cat=str(alert.get("category") or "")
+    for s in _suppression_rows(store):
+        if s["scope"]=="rule" and s["rule"] and s["rule"]==rule: return s
+        if s["scope"]=="device" and s["device"] and s["device"].casefold()==device.casefold(): return s
+        if s["scope"]=="category" and s["category"] and s["category"]==cat: return s
+        if (s["scope"]=="device_category" and s["device"] and s["category"]
+                and s["device"].casefold()==device.casefold() and s["category"]==cat): return s
+    return None
+def suppressions_list(store):
+    return {"ok":True,"suppressions":_suppression_rows(store),
+            "plain":"Ignored/suppressed alerts are hidden until expiry; events stay stored and searchable. Remove a rule to see them again."}
+def suppression_remove(store, sid, actor=""):
+    rows=store.query("SELECT * FROM alert_suppressions WHERE id=?",(int(sid or 0),))
+    if not rows: return {"ok":False,"error":"suppression not found"}
+    with store.lock:
+        store.db.execute("UPDATE alert_suppressions SET active=0 WHERE id=?",(rows[0]["id"],))
+        store.db.commit()
+    audit(store,actor,"alert.suppression.removed",f"id={rows[0]['id']} scope={rows[0]['scope']}")
+    log_agent_action(store,rows[0].get("device",""),"alert_suppression_removed","completed",
+        f"Alert suppression removed (scope {rows[0]['scope']}) — matching alerts will show again.",
+        actor=actor,sample=False,detail={"suppression_id":rows[0]["id"]})
+    return {"ok":True,"message":"Suppression removed — matching alerts will show again."}
+def alert_disposition(store, cfg, action, actor="", case_id=None, event_id=None,
+                      rule="", device="", category="", scope="", expiry_days=30,
+                      reason=""):
+    """Confirm / False alarm / Ignore-suppress / Resolve / Reopen for an
+    alert or case, e.g. a red endpoint-manager login alert that is expected.
+    Every choice is audited + Agent Actions; suppression is scoped/expiring."""
+    action=str(action or "").strip().lower()
+    if action not in ALERT_ACTIONS:
+        return {"ok":False,"error":"action must be one of: "+", ".join(ALERT_ACTIONS)}
+    case=None
+    if case_id:
+        rows=store.query("SELECT * FROM cases WHERE id=?",(int(case_id),))
+        if not rows: return {"ok":False,"error":"case not found"}
+        case=rows[0]; device=device or case.get("device",""); category=category or case.get("category","")
+    elif event_id:
+        rows=store.query("SELECT * FROM events WHERE id=?",(int(event_id),))
+        if not rows: return {"ok":False,"error":"event not found"}
+        ev=rows[0]; device=device or ev.get("device") or ev.get("src_ip","")
+        category=category or ev.get("category","")
+        if action in ("confirm","false_alarm","resolve","close","reopen"):
+            r=create_case_from_event(store,ev,actor); case_id=r["id"]
+            case=store.query("SELECT * FROM cases WHERE id=?",(case_id,))[0]
+    now=datetime.now(timezone.utc); now_s=now.isoformat(timespec="seconds")
+    status_map={"confirm":"confirmed","false_alarm":"false_alarm","ignore":"ignored",
+                "suppress":"ignored","resolve":"resolved","close":"closed","reopen":"open"}
+    suppression_id=None
+    if action in ("ignore","suppress","false_alarm"):
+        scope=scope or ("rule" if rule else "device_category" if device and category else
+                        "device" if device else "category" if category else "")
+        if scope not in ("rule","device","category","device_category"):
+            return {"ok":False,"error":"Choose a suppression scope: rule, device, category, or device+category."}
+        if scope=="rule" and not rule: return {"ok":False,"error":"rule required for rule scope"}
+        if scope in ("device","device_category") and not device: return {"ok":False,"error":"device required for that scope"}
+        if scope in ("category","device_category") and not category: return {"ok":False,"error":"category required for that scope"}
+        days=max(1,min(365,int(expiry_days or 30)))
+        expires=(now+timedelta(days=days)).isoformat(timespec="seconds")
+        with store.lock:
+            cur=store.db.execute(
+              "INSERT INTO alert_suppressions(scope,device,category,rule,reason,created_by,created,expires,active)"
+              " VALUES(?,?,?,?,?,?,?,?,1)",
+              (scope,str(device or ""),str(category or ""),str(rule or ""),
+               str(reason or ("False alarm confirmed by user" if action=="false_alarm" else "Ignored by user"))[:300],
+               str(actor or ""),now_s,expires))
+            suppression_id=cur.lastrowid; store.db.commit()
+    if case_id:
+        new_status=status_map[action]
+        with store.lock:
+            store.db.execute("UPDATE cases SET status=?,updated=?,closed_by=?,closed_at=? WHERE id=?",
+                (new_status,now_s,actor if new_status in ("closed","resolved","false_alarm","ignored") else "",
+                 now_s if new_status in ("closed","resolved","false_alarm","ignored") else "",int(case_id)))
+            store.db.execute("INSERT INTO case_notes(case_id,created,author,kind,text) VALUES(?,?,?,?,?)",
+                (int(case_id),now_s,actor,"disposition",
+                 f"{action.replace('_',' ').title()} by {actor or 'user'}."
+                 +(f" Reason: {reason}" if reason else "")
+                 +(f" Suppression #{suppression_id} scope={scope} expires in {expiry_days} day(s); events stay searchable." if suppression_id else "")))
+            store.db.commit()
+    plain={"confirm":"Confirmed as real — case stays open for fix/verification.",
+           "false_alarm":"Marked false alarm — matching alerts suppressed for the chosen scope/expiry; events stay searchable.",
+           "ignore":"Ignored — matching alerts suppressed for the chosen scope/expiry; events stay searchable.",
+           "suppress":"Suppressed for the chosen scope/expiry; events stay searchable.",
+           "resolve":"Resolved — record verification in the case timeline.",
+           "close":"Closed.",
+           "reopen":"Reopened — back in the open list."}[action]
+    audit(store,actor,f"alert.{action}",
+          f"case={case_id or ''} rule={rule} device={device} category={category} scope={scope} suppression={suppression_id or ''} {reason}"[:500])
+    log_agent_action(store,device,f"alert_{action}","completed",
+        f"Alert {action.replace('_',' ')} by {actor or 'user'}"
+        +(f" — Case #{case_id}" if case_id else "")+f": {plain}",
+        actor=actor,case_id=case_id,sample=False,
+        detail={"action":action,"rule":rule,"category":category,"scope":scope,
+                "suppression_id":suppression_id,"reason":str(reason or "")[:300]})
+    _STATS_CACHE.update(at=0.0,data=None)
+    return {"ok":True,"action":action,"case_id":case_id,"suppression_id":suppression_id,
+            "status":status_map[action],"message":plain}
+
+# --- log forwarder: receive once, fan-out to many SIEM/SOC ---
+FORWARD_FORMATS=("syslog","cef","json","webhook")
+def forwarder_cfg(cfg):
+    f=cfg.setdefault("log_forwarder",dict(DEFAULT_CONFIG["log_forwarder"]))
+    f.setdefault("enabled",False); f.setdefault("destinations",[])
+    return f
+def _clean_destination(d, cfg, existing=None):
+    d=dict(d or {}); old=dict(existing or {})
+    fmt=str(d.get("format") or old.get("format") or "syslog").lower()
+    if fmt not in FORWARD_FORMATS: fmt="syslog"
+    proto=str(d.get("protocol") or old.get("protocol") or ("https" if fmt=="webhook" else "udp")).lower()
+    if proto not in ("udp","tcp","tls","https","http"): proto="udp"
+    def _list(v):
+        if isinstance(v,str): return [x.strip() for x in v.split(",") if x.strip()]
+        return [str(x).strip() for x in (v or []) if str(x).strip()]
+    out={"id":str(d.get("id") or old.get("id") or secrets.token_hex(4))[:40],
+         "name":str(d.get("name") or old.get("name") or "SIEM destination")[:80],
+         "enabled":bool(d.get("enabled",old.get("enabled",True))),
+         "format":fmt,"protocol":proto,
+         "host":str(d.get("host") or old.get("host") or "")[:200],
+         "port":max(1,min(65535,int(d.get("port") or old.get("port") or 514))),
+         "url":str(d.get("url") or old.get("url") or "")[:500],
+         "secret_enc":old.get("secret_enc",""),
+         "min_severity":max(1,min(10,int(d.get("min_severity") or old.get("min_severity") or 1))),
+         "categories":_list(d.get("categories",old.get("categories"))),
+         "vendors":_list(d.get("vendors",old.get("vendors"))),
+         "actions":_list(d.get("actions",old.get("actions"))),
+         "rate_per_minute":max(1,min(60000,int(d.get("rate_per_minute") or old.get("rate_per_minute") or 6000)))}
+    if d.get("secret"):
+        out["secret_enc"]=encrypt_secret(cfg,str(d["secret"]))
+    elif d.get("clear_secret"):
+        out["secret_enc"]=""
+    return out
+def public_forwarder(cfg, store=None):
+    f=forwarder_cfg(cfg); dests=[]
+    for d in f.get("destinations") or []:
+        p={k:v for k,v in d.items() if k!="secret_enc"}
+        p["secret_saved"]=bool(d.get("secret_enc")); p["secret"]="•••••••• (saved, encrypted)" if d.get("secret_enc") else ""
+        if store is not None:
+            q=store.query("SELECT status,COUNT(*) c FROM forward_queue WHERE destination=? GROUP BY status",(d.get("id",""),))
+            p["queue"]={r["status"]:r["c"] for r in q}
+            last=store.query("SELECT status,last_error,sent_at FROM forward_queue WHERE destination=? ORDER BY id DESC LIMIT 1",(d.get("id",""),))
+            p["last"]=last[0] if last else {}
+        dests.append(p)
+    return {"ok":True,"enabled":bool(f.get("enabled")),"destinations":dests,
+            "plain":("Point the gateway/firewall at KirraWatch once (its only SIEM destination), "
+                     "then KirraWatch forwards a filtered copy to every destination below. "
+                     "Queue + retry, rate limit per destination, every test/failure in Agent Actions. "
+                     "Gateway APIs usually give device/client inventory and health, not the full "
+                     "event log — events arrive by syslog/flow push, so the relay is the reliable path.")}
+def save_forwarder(cfg, body, cfg_path=None):
+    f=forwarder_cfg(cfg); old={d.get("id"):d for d in f.get("destinations") or []}
+    if "enabled" in (body or {}): f["enabled"]=bool(body["enabled"])
+    if isinstance((body or {}).get("destinations"),list):
+        f["destinations"]=[_clean_destination(d,cfg,old.get(str((d or {}).get("id") or "")))
+                           for d in body["destinations"][:20] if isinstance(d,dict)]
+    if cfg_path: save_config(cfg,cfg_path)
+    return public_forwarder(cfg)
+def destination_matches(dest, ev):
+    if not dest.get("enabled",True): return False
+    try: sev=int(ev.get("severity") or ev.get("severity_hint") or 1)
+    except Exception: sev=1
+    if sev<int(dest.get("min_severity") or 1): return False
+    for field,key in (("categories","category"),("vendors","vendor"),("actions","action")):
+        allowed=[str(x).casefold() for x in dest.get(field) or []]
+        if allowed and str(ev.get(key) or "").casefold() not in allowed: return False
+    return True
+def format_forward_event(ev, fmt):
+    fmt=str(fmt or "syslog").lower()
+    if fmt=="cef": return format_syslog_cef(ev)
+    if fmt in ("json","webhook"):
+        keys=("ts","vendor","source","device","user_name","action","src_ip","dst_ip","src_port",
+              "dst_port","protocol","country","threat","message","severity","category","mitre",
+              "service","format","explanation","os","os_channel","event_code","raw")
+        return json.dumps({"kirrawatch_forwarder":1,
+                           "event":{k:ev.get(k,"") for k in keys}},default=str)
+    ts=datetime.now().strftime("%b %d %H:%M:%S")
+    msg=str(ev.get("message") or ev.get("raw") or "event").replace("\n"," ")[:500]
+    return (f"<134>{ts} kirrawatch KirraWatch: device={ev.get('device','')} "
+            f"category={ev.get('category','')} action={ev.get('action','')} "
+            f"severity={ev.get('severity','')} src={ev.get('src_ip','')} dst={ev.get('dst_ip','')} "
+            f"dpt={ev.get('dst_port','')} msg={msg}")
+def enqueue_forward(store, cfg, ev, force_destination=""):
+    """Queue one copy per matching destination. Returns queue ids."""
+    f=forwarder_cfg(cfg)
+    if not f.get("enabled") and not force_destination: return []
+    ids=[]; now=datetime.now(timezone.utc).isoformat(timespec="seconds")
+    for dest in f.get("destinations") or []:
+        if force_destination and dest.get("id")!=force_destination: continue
+        if not force_destination and not destination_matches(dest,ev): continue
+        with store.lock:
+            cur=store.db.execute(
+              "INSERT INTO forward_queue(created,destination,event_json,status,next_attempt)"
+              " VALUES(?,?,?,'pending',?)",(now,dest.get("id",""),json.dumps(ev,default=str),now))
+            store.db.commit(); ids.append(cur.lastrowid)
+    return ids
+def _forward_send(cfg, dest, ev):
+    fmt=dest.get("format","syslog"); proto=dest.get("protocol","udp")
+    body=format_forward_event(ev,fmt)
+    if fmt=="webhook" or proto in ("https","http"):
+        url=dest.get("url") or ""
+        if not url: raise ValueError("webhook URL missing")
+        headers={"Content-Type":"application/json","X-KirraWatch-Forwarder":"1"}
+        secret=decrypt_secret(cfg,dest.get("secret_enc","")) if dest.get("secret_enc") else ""
+        if secret: headers["X-KirraWatch-Signature"]=webhook_signature(secret,body.encode())
+        _http_post(url,body.encode(),headers)
+        return {"destination":dest.get("name"),"format":fmt,"protocol":proto,"bytes":len(body)}
+    host=dest.get("host") or ""; port=int(dest.get("port") or 514)
+    if not host: raise ValueError("destination host missing")
+    data=(body+"\n").encode()
+    if proto=="udp":
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s: s.sendto(data,(host,port))
+    elif proto=="tls":
+        ctx=ssl.create_default_context()
+        with socket.create_connection((host,port),timeout=15) as raw:
+            with ctx.wrap_socket(raw,server_hostname=host) as s: s.sendall(data)
+    else:
+        with socket.create_connection((host,port),timeout=15) as s: s.sendall(data)
+    return {"destination":dest.get("name"),"format":fmt,"protocol":proto,
+            "host":host,"port":port,"bytes":len(data)}
+def process_forward_queue(store, cfg, now=None, transports=None, limit=50):
+    """Send due forwarded copies; retry 1/2/4/8m, max 5, per-destination
+    rate limit (deferred, not dropped). Outcomes -> Agent Actions."""
+    now=now or datetime.now(timezone.utc)
+    dests={d.get("id"):d for d in forwarder_cfg(cfg).get("destinations") or []}
+    rows=store.query("SELECT * FROM forward_queue WHERE status='pending' AND next_attempt<=? "
+                     "ORDER BY id LIMIT ?",(now.isoformat(timespec="seconds"),int(limit)))
+    results=[]
+    for r in rows:
+        dest=dests.get(r["destination"])
+        if not dest:
+            with store.lock:
+                store.db.execute("UPDATE forward_queue SET status='failed',last_error=? WHERE id=?",
+                                 ("Destination was removed from settings.",r["id"])); store.db.commit()
+            results.append({"id":r["id"],"status":"failed","error":"destination removed"}); continue
+        sent_min=store.query("SELECT COUNT(*) c FROM forward_queue WHERE destination=? AND status='sent' AND sent_at>=?",
+                             (r["destination"],(now-timedelta(minutes=1)).isoformat(timespec="seconds")))[0]["c"]
+        if sent_min>=int(dest.get("rate_per_minute") or 6000):
+            nxt=(now+timedelta(minutes=1)).isoformat(timespec="seconds")
+            with store.lock:
+                store.db.execute("UPDATE forward_queue SET next_attempt=?,last_error=? WHERE id=?",
+                                 (nxt,"Rate limit for this destination — deferred, not dropped.",r["id"]))
+                store.db.commit()
+            results.append({"id":r["id"],"status":"deferred_rate_limit"}); continue
+        try: ev=json.loads(r.get("event_json") or "{}")
+        except Exception: ev={}
+        started=time.time()
+        try:
+            sender=(transports or {}).get(dest.get("id")) or (transports or {}).get(dest.get("format")) or _forward_send
+            info=sender(cfg,dest,ev)
+            with store.lock:
+                store.db.execute("UPDATE forward_queue SET status='sent',attempts=attempts+1,sent_at=?,last_error='' WHERE id=?",
+                                 (now.isoformat(timespec="seconds"),r["id"])); store.db.commit()
+            log_agent_action(store,ev.get("device",""),"log_forward","completed",
+                f"Log forwarded to {dest.get('name')} ({dest.get('format')}/{dest.get('protocol')}): {str(ev.get('message',''))[:120]}",
+                sample=False,duration_s=round(time.time()-started,2),
+                detail={"destination":dest.get("name"),"destination_id":dest.get("id"),
+                        "format":dest.get("format"),"protocol":dest.get("protocol"),
+                        "queue_id":r["id"],"attempt":int(r["attempts"])+1,"tech":info})
+            results.append({"id":r["id"],"destination":dest.get("name"),"status":"sent","info":info})
+        except Exception as exc:
+            attempts=int(r["attempts"])+1; failed=attempts>=5
+            err=_scrub(str(exc)[:300],cfg)
+            nxt=(now+timedelta(minutes=min(60,2**(attempts-1)))).isoformat(timespec="seconds")
+            with store.lock:
+                store.db.execute("UPDATE forward_queue SET status=?,attempts=?,next_attempt=?,last_error=? WHERE id=?",
+                                 ("failed" if failed else "pending",attempts,nxt,err,r["id"])); store.db.commit()
+            log_agent_action(store,ev.get("device",""),"log_forward","failed" if failed else "blocked",
+                f"Log forward to {dest.get('name')} {'failed after 5 tries' if failed else 'will retry'}: {err}",
+                sample=False,duration_s=round(time.time()-started,2),
+                detail={"destination":dest.get("name"),"destination_id":dest.get("id"),
+                        "queue_id":r["id"],"attempt":attempts,"next_attempt":"" if failed else nxt})
+            results.append({"id":r["id"],"destination":dest.get("name"),
+                            "status":"failed" if failed else "retry","error":err,"attempts":attempts})
+    return results
+def forwarder_test(store, cfg, destination_id, actor="", transports=None):
+    dests={d.get("id"):d for d in forwarder_cfg(cfg).get("destinations") or []}
+    dest=dests.get(destination_id)
+    if not dest: return {"ok":False,"error":"destination not found — save settings first"}
+    ev={"ts":datetime.now(timezone.utc).isoformat(timespec="seconds"),"vendor":"kirrawatch",
+        "source":"KirraWatch Log Forwarder test","device":"kirrawatch","action":"info",
+        "src_ip":"","dst_ip":"","dst_port":None,"message":"KirraWatch log forwarder test — safe to ignore",
+        "raw":"KirraWatch log forwarder test","severity":5,"category":"test","format":"test",
+        "explanation":"Test copy from KirraWatch receive-once fan-out forwarder."}
+    ids=enqueue_forward(store,cfg,ev,force_destination=destination_id)
+    results=process_forward_queue(store,cfg,transports=transports)
+    mine=[r for r in results if r["id"] in ids]
+    ok=bool(mine and mine[0]["status"]=="sent")
+    audit(store,actor,"forwarder.test",f"destination={dest.get('name')} ok={ok}")
+    return {"ok":ok,"queued":ids,"results":mine,
+            "message":(f"Test sent to {dest.get('name')} — check that SIEM. Logged in Agent Actions."
+                       if ok else "Test did not send yet — it will retry; see Agent Actions / queue status.")}
+class LogForwarder:
+    """Store.add hook: queue fan-out copies + legacy single Wazuh CEF copy.
+    Background thread drains the queue so receivers never block ingestion."""
+    def __init__(self, store, cfg):
+        self.store=store; self.cfg=cfg
+        threading.Thread(target=self._run,daemon=True).start()
+    def enqueue(self, ev):
+        try: enqueue_forward(self.store,self.cfg,ev)
+        except Exception as e: print("log forwarder enqueue failed:",e,file=sys.stderr)
+        w=self.cfg.get("wazuh",{}) or {}
+        if w.get("forward_enabled"):
+            try:
+                msg=format_syslog_cef(ev).encode()
+                with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
+                    s.sendto(msg,(w.get("forward_host","127.0.0.1"),int(w.get("forward_port",514))))
+            except Exception as e:
+                print("wazuh forward failed:",e,file=sys.stderr)
+    def _run(self):
+        while True:
+            time.sleep(15)
+            try: process_forward_queue(self.store,self.cfg)
+            except Exception as e: print("log forwarder queue failed:",e,file=sys.stderr)
+
+
 # ---------------------------------------------------------------- stats
 def stats(store, cfg=None):
     day_ago = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
@@ -4108,6 +4603,14 @@ HELP_TOPICS=[
   "steps":["Boot ISO (when released), read the shell banner portal IP.","Open portal, setup wizard creates your admin — no default password.","Settings > Security: enable TOTP 2FA and/or passkey.","Point syslog 5514 / flow 2055 senders at the banner IP; enrol agents from Integrations.","Optional apps stay off unless you select them in iso/apps.conf."]},
  {"id":"windows-installer","title":"Windows GUI installer — native service, no Docker/WSL (sample)","plain":"KirraWatch on Windows with no Docker and no Linux experience: GUI wizard checks the PC, folders, admin, firewall LAN tickboxes, installs the KirraWatchServer service, health-checks and opens the portal. Tray app for Open/Status/Restart/Logs/Update/Backup.",
   "steps":["Run KirraWatchServer-Setup as admin. Unsigned sample: SmartScreen More info > Run anyway, only for a trusted build.","Wizard: 1 Checking this PC (Windows/RAM/disk/ports) 2 Folders (Program Files + ProgramData, data kept on upgrade) 3 Admin login (hashed) 4 Firewall LAN-only tickboxes portal 8767/HTTPS 9443/syslog 5514/flow 2055/sFlow 6343/SNMP 1162, optional enrol this PC as agent 5 Install service + health + open portal.","Finish: Settings > Security trust CA, enable TOTP/passkey. Point firewall syslog at this PC:5514. Never port-forward.","Tray icon: Open KirraWatch, Status, Restart service, Logs, Update, Backup. Upgrade keeps data; uninstall asks delete-data (silent keeps unless KIRRA_DELETE_DATA=1).","WSL is optional advanced only, not default — native service is the smooth route."]},
+ {"id":"apps","title":"Installed Apps — unused/rubbish suggestions, you confirm","plain":"Agent lists installed apps with size, publisher, version, install/last-used and start-up; KirraWatch scores likely unused/rubbish with reasons and reclaimable MB. It never auto-uninstalls: you confirm Keep, Ignore, Review later or Remove confirmed, then uninstall in the OS before imaging.",
+  "steps":["Apps tab (or floating dock Menu > Apps). Filter device/status/min score, search app/publisher.","Read score + reasons: not used 180+ days, large, starts at logon, duplicate version, bundled toolbar/trial/cleaner name, unknown publisher.","Decide each app: Keep dismisses suggestion, Ignore hides it for that device, Review later parks it, Remove confirmed records your decision (uninstall in Windows/Linux/macOS yourself; KirraWatch does not remove software).","Before taking a disk image: work the list top-down, check reclaimable MB, uninstall confirmed apps, restart, re-run agent inventory and confirm the list shrank.","Every decision is audited and logged in Agent Actions; agent re-reports preserve your decision."]},
+ {"id":"alert-decisions","title":"Alert decisions — Confirm, False alarm, Ignore/suppress","plain":"Expected red alert (for example an endpoint-manager/Wazuh login you recognise)? Confirm it is real, mark False alarm, or Ignore/suppress matching alerts by rule, device, category or device+category for an expiry. Events stay stored/searchable; Resolve/Reopen manage the case.",
+  "steps":["Cases tab > Alert decision card. Enter Case # if you have one, or Rule/Device/Category from the alert.","Confirm = real, case stays open for fix/verification. False alarm = not real, suppress matching alerts. Ignore/suppress = expected noise, hide matching alerts until expiry.","Choose the narrowest scope that fits (device+category beats category alone) and a short expiry (default 30 days) so real problems resurface.","Reason in plain English, for example Expected admin login from office PC. Decision + reason go to case timeline, audit and Agent Actions.","Remove a suppression in the active rules list to see matching alerts again immediately. Suppression never deletes events."]},
+ {"id":"log-forwarder","title":"Log Forwarder — receive once, fan-out to many SIEM/SOC","plain":"Many gateways/firewalls allow only one SIEM/syslog destination. Point that one destination at KirraWatch; KirraWatch stores/analyses and forwards a filtered copy to many SIEM/SOC destinations as syslog, CEF, JSON or signed webhook, with queue, retry and rate limits.",
+  "steps":["Gateway/firewall: set its single SIEM/syslog destination to KirraWatch IP port 5514 (UDP/TCP), NetFlow/IPFIX to 2055. Confirm events arrive in Overview/Events first.","Settings > Log Forwarder: turn on, Add destination per SIEM/SOC (name, format syslog/CEF/JSON/webhook, protocol UDP/TCP/TLS/HTTPS, host/port or webhook URL).","Filter each destination: min severity, categories, vendors, actions (blank = all), rate per minute. Save, then Send test and confirm arrival in that SIEM.","Queue + retry: failed sends retry 1/2/4/8 minutes, max 5, deferred (not dropped) at rate limit; every test/failure and queue status shows in Agent Actions/settings.","API note: gateway APIs usually provide device/client inventory, names and health — not the full event log. Events are push syslog/flow, so receive-once relay is the reliable way to feed a second SIEM; API polling can enrich names only.","Keep destinations LAN/VPN or TLS/webhook HTTPS; webhook secret encrypted, changing it needs Confirm it's you. Never port-forward KirraWatch itself."]},
+ {"id":"comparison-trial","title":"Comparison / trial mode — beside your existing provider","plain":"Keep your existing SIEM/SOC in production and run KirraWatch in parallel on the same events: relay in the middle, provider collector tee, SPAN/flow duplicate, or API poll (inventory/health only). Compare side by side — coverage, plain English, time to investigate, Cases, false alarms, weekly report — with no production disruption and a one-setting rollback.",
+  "steps":["Pick a feed: A relay in the middle (gateway one destination to KirraWatch, Log Forwarder copy to your provider — test provider parsing first, rollback is pointing the gateway back), B provider collector tee (production untouched), C SPAN/flow duplicate (passive metadata, sFlow sampled), D API poll (device/client names and health enrichment only, not the full event log).","Trial read-only for 2-4 weeks: no firewall/blocking/auto-patch changes from KirraWatch, LAN-only receivers, allowlist senders, retention agreed.","Compare the same events and window: counts by category/device/severity, ingestion lag, duplicates/gaps explained.","Stopwatch the same alert both sides: which device/user, blocked or allowed why, evidence, Create Case with checklist, mark expected login False alarm with scope/expiry.","Weekly: manager reads both weekly reports; record false-alarm count, Agent Actions, Essential Eight standing, admin effort and cost.","Decide with the scorecard in docs/COMPARISON-TRIAL.md: provider only, both together, or migrate later — exit removes the tee/relay and trial data."]},
  {"id":"settings","title":"Settings","plain":"Retention, webhook, thresholds and integrations. Change one thing, test, record in a Case/change note.",
   "steps":["Settings tab.","Change, save, send test event.","Confirm Overview still receiving."]},
 ]
@@ -4155,6 +4658,10 @@ def help_html():
       "os-logs":[("help-17-os-logs.png","Sample screenshot: OS Logs timeline Windows Linux macOS Android plain English with Investigate and Create Case")],
       "ticketing":[("help-17-os-logs.png","Sample screenshot: OS Logs weekly summary and ticketing email/webhook settings summary")],
       "windows-installer":[("help-19-windows-server-installer.png","Sample screenshot: Windows GUI installer wizard checks folders admin firewall LAN service health tray")],
+      "apps":[("help-20-apps-alerts-forwarder.png","Sample screenshot: Installed Apps suggestions with scores/reasons/decisions, alert Confirm/False alarm/Ignore, Log Forwarder destinations")],
+      "alert-decisions":[("help-20-apps-alerts-forwarder.png","Sample screenshot: alert decision Confirm False alarm Ignore suppress scope expiry")],
+      "log-forwarder":[("help-20-apps-alerts-forwarder.png","Sample screenshot: Log Forwarder receive once fan-out syslog CEF JSON webhook destinations queue test")],
+      "comparison-trial":[("help-20-apps-alerts-forwarder.png","Sample screenshot: Log Forwarder relay and alert decisions used in parallel comparison trial")],
       "iso":[("help-18-iso-first-boot.png","Sample screenshot: ISO first-boot shell banner logo version hostname portal IP")],
     }
     def shots(t):
@@ -4413,6 +4920,138 @@ OS_HTML_JS = """
 </script>
 """
 
+
+FEATURE_HTML_JS = """
+<script>
+(function(){
+ // --- Installed Apps tab: inventory + unused/rubbish suggestions ---
+ var navBtn=document.createElement('button');navBtn.dataset.t='apps';navBtn.textContent='Apps';
+ navBtn.onclick=function(){show('apps')};
+ var navEl=document.getElementById('nav');var spacer=navEl.querySelector('span');
+ if(spacer)navEl.insertBefore(navBtn,spacer);else navEl.appendChild(navBtn);
+ var dockMenu=document.getElementById('dockMenu');
+ if(dockMenu){var db=document.createElement('button');db.type='button';db.setAttribute('role','menuitem');
+  db.dataset.dock='apps';db.textContent='Apps';
+  db.onclick=function(){if(typeof dockCloseMenu=='function')dockCloseMenu();show('apps');window.scrollTo({top:0,behavior:'smooth'})};
+  dockMenu.appendChild(db);}
+ var tab=document.createElement('div');tab.className='tab';tab.id='t-apps';
+ tab.innerHTML=`<div class=card><h3>Installed Apps — unused / rubbish suggestions</h3>
+ <p class=muted>Agent lists installed apps (name, publisher, version, size, install date, last used where the OS provides it, start-up). KirraWatch suggests likely unused/rubbish with plain-English reasons — <b>it never auto-uninstalls</b>. You confirm each app: Keep, Ignore, Review later, or Remove confirmed (then uninstall in the OS before imaging).</p>
+ <p id=appsSummary class=muted>Loading…</p>
+ <label>Device <input id=appsDevice size=18 placeholder="hostname"></label>
+ <label>Search <input id=appsQ size=20></label>
+ <label>Status <select id=appsStatus><option value="">All</option><option value=review>Review</option><option value=keep>Keep</option><option value=ignore>Ignore</option><option value=review_later>Review later</option><option value=remove_confirmed>Remove confirmed</option></select></label>
+ <label>Min score <input id=appsScore type=number value=0 min=0 max=100 size=4></label>
+ <button class=btn onclick=loadApps()>Search apps</button> <span id=appsMsg></span>
+ <div class=tablewrap><table><thead><tr><th>Score</th><th>App</th><th>Device / OS</th><th>Size</th><th>Installed / last used</th><th>Why suggested</th><th>Your decision</th></tr></thead><tbody id=appsRows></tbody></table></div></div>`;
+ var osTab=document.getElementById('t-oslogs');
+ if(osTab&&osTab.parentNode)osTab.parentNode.insertBefore(tab,osTab.nextSibling);
+ else document.querySelector('main').appendChild(tab);
+ window.loadApps=async function(){
+  var qs=new URLSearchParams({device:appsDevice.value,q:appsQ.value,status:appsStatus.value,min_score:appsScore.value||0,limit:500});
+  var d=await (await fetch('/api/apps?'+qs)).json();
+  appsSummary.textContent=(d.summary&&d.summary.plain)||'';
+  appsRows.innerHTML=(d.apps||[]).map(function(a){
+   var btns=['keep','ignore','review_later','remove_confirmed'].map(function(st){
+    return '<button class="btn casebtn" onclick="appDecision('+a.id+',\\''+st+'\\')">'+st.replace('_',' ')+'</button>';}).join('');
+   return '<tr><td><b>'+esc(a.suggestion_score)+'</b><br><small>'+esc(a.label)+'</small></td><td><b>'+esc(a.name)+'</b><br><small>'+esc(a.publisher||'publisher unknown')+' · '+esc(a.version||'version unknown')+(a.startup?' · starts at logon':'')+'</small></td><td>'+esc(a.device)+'<br><small>'+esc(a.os)+'</small></td><td>'+esc(Math.round(a.size_mb||0))+' MB</td><td><small>Installed '+esc(a.install_date||'unknown')+'<br>Last used '+esc(a.last_used||'unknown')+'</small></td><td><small>'+(a.reasons||[]).map(esc).join('<br>')+'</small></td><td><span class=pill>'+esc(a.status)+'</span><br>'+btns+'</td></tr>';
+  }).join('')||'<tr><td colspan=7>No app inventory yet — update/run the agent (apps inventory), or POST /api/agent/apps.</td></tr>';
+ };
+ window.appDecision=async function(id,status){
+  if(status=='remove_confirmed'&&!confirm('Confirm removal decision? KirraWatch will not uninstall it — you uninstall in the OS, then re-run inventory.'))return;
+  var d=await post('/api/apps/status',{id:id,status:status});
+  appsMsg.textContent=d.message||d.error||'';loadApps();};
+
+ // --- Alert disposition card in Cases: Confirm / False alarm / Ignore ---
+ var casesTab=document.getElementById('t-cases');
+ if(casesTab){var card=document.createElement('div');card.className='card';card.id='alertDispositionCard';
+  card.innerHTML=`<h3>Alert decision — Confirm, False alarm, Ignore</h3>
+  <p class=muted>Red alert expected (for example an endpoint-manager login you recognise)? Confirm it is real, mark False alarm, or Ignore/suppress matching alerts for a scope + expiry. Events stay stored and searchable; every decision is audited in Agent Actions. Resolve/Reopen work on a case.</p>
+  <label>Case # <input id=adCase size=8></label>
+  <label>Rule <input id=adRule size=22 placeholder="repeated-auth-failures"></label>
+  <label>Device/IP <input id=adDevice size=18></label>
+  <label>Category <input id=adCat size=16 placeholder="authentication"></label><br>
+  <label>Suppress scope <select id=adScope><option value="">Auto</option><option value=rule>Rule</option><option value=device>Device</option><option value=category>Category</option><option value=device_category>Device + category</option></select></label>
+  <label>Expiry days <input id=adDays type=number value=30 min=1 max=365 size=5></label>
+  <label>Reason <input id=adReason size=34 placeholder="Expected admin login from office PC"></label><br>
+  <button class=btn onclick="alertDecision('confirm')">Confirm</button>
+  <button class=btn onclick="alertDecision('false_alarm')">False alarm</button>
+  <button class=btn onclick="alertDecision('ignore')">Ignore / suppress</button>
+  <button class=btn onclick="alertDecision('resolve')">Resolve</button>
+  <button class=btn onclick="alertDecision('reopen')">Reopen</button>
+  <span id=adMsg></span><div id=adSuppressions></div>`;
+  var grid=casesTab.querySelector('.grid')||casesTab;grid.appendChild(card);}
+ window.loadSuppressions=async function(){try{
+  var d=await (await fetch('/api/alerts/suppressions')).json();
+  adSuppressions.innerHTML='<h4>Active ignore/suppress rules</h4>'+((d.suppressions||[]).map(function(s){
+   return '<p><span class=pill>'+esc(s.scope)+'</span> '+esc(s.rule||s.device||s.category)+' '+esc(s.category)+' — '+esc(s.reason)+' <small>by '+esc(s.created_by)+' until '+esc(s.expires)+'</small> <button class="btn casebtn" onclick="removeSuppression('+s.id+')">Remove</button></p>';
+  }).join('')||'<p class=muted>None. '+esc(d.plain||'')+'</p>');}catch(e){}};
+ window.removeSuppression=async function(id){var d=await post('/api/alerts/suppressions/remove',{id:id});
+  adMsg.textContent=d.message||d.error||'';loadSuppressions();if(typeof load=='function')load();};
+ window.alertDecision=async function(action){
+  var d=await post('/api/alerts/disposition',{action:action,case_id:adCase.value||null,
+   rule:adRule.value,device:adDevice.value,category:adCat.value,scope:adScope.value,
+   expiry_days:+adDays.value||30,reason:adReason.value});
+  adMsg.textContent=d.message||d.error||'';loadSuppressions();
+  if(typeof loadCases=='function')loadCases();if(typeof load=='function')load();};
+
+ // --- Log Forwarder settings card (after Ticketing/Notifications) ---
+ var anchor=document.getElementById('ticketingCard')||document.getElementById('notificationsCard');
+ if(anchor){var fc=document.createElement('div');fc.className='card';fc.id='forwarderCard';
+  fc.innerHTML=`<h3>Log Forwarder — receive once, fan-out to many SIEM/SOC</h3>
+  <p class=muted id=fwPlain>Gateway/firewall allows only one SIEM destination? Point it at KirraWatch once (syslog 5514, flow 2055); KirraWatch forwards a filtered copy to every destination below — syslog, CEF, JSON or webhook, with queue + retry and per-destination rate limit. Gateway APIs give inventory/health, not the full event log, so push + relay is the reliable path.</p>
+  <label><input type=checkbox id=fwOn> Log Forwarder on</label>
+  <div id=fwDests></div>
+  <button class=btn onclick=fwAdd()>Add destination</button>
+  <button class=btn onclick=fwSave()>Save forwarder</button> <span id=fwMsg></span>
+  <p class=muted>Filters: min severity, categories/vendors/actions (comma separated, blank = all). Webhook secret is encrypted, never shown; changing it needs Confirm it's you.</p>`;
+  anchor.parentNode.insertBefore(fc,anchor.nextSibling);}
+ window._fwDests=[];
+ function fwRow(d,i){
+  return '<fieldset style="margin:8px 0"><legend>'+esc(d.name||('Destination '+(i+1)))+'</legend>'
+  +'<label><input type=checkbox id=fwEn'+i+(d.enabled?' checked':'')+'> On</label> '
+  +'<label>Name <input id=fwName'+i+' size=18 value="'+esc(d.name||'')+'"></label> '
+  +'<label>Format <select id=fwFmt'+i+'>'+['syslog','cef','json','webhook'].map(function(f){return '<option'+(d.format==f?' selected':'')+'>'+f+'</option>'}).join('')+'</select></label> '
+  +'<label>Protocol <select id=fwProto'+i+'>'+['udp','tcp','tls','https'].map(function(p){return '<option'+(d.protocol==p?' selected':'')+'>'+p+'</option>'}).join('')+'</select></label><br>'
+  +'<label>Host <input id=fwHost'+i+' size=24 value="'+esc(d.host||'')+'"></label> '
+  +'<label>Port <input id=fwPort'+i+' type=number size=6 value="'+esc(d.port||514)+'"></label> '
+  +'<label>Webhook URL <input id=fwUrl'+i+' size=36 value="'+esc(d.url||'')+'"></label> '
+  +'<label>Secret <input id=fwSecret'+i+' type=password size=16 placeholder="'+(d.secret_saved?'saved — blank keeps':'optional')+'"></label><br>'
+  +'<label>Min severity <input id=fwSev'+i+' type=number min=1 max=10 size=4 value="'+esc(d.min_severity||1)+'"></label> '
+  +'<label>Categories <input id=fwCats'+i+' size=22 value="'+esc((d.categories||[]).join(', '))+'"></label> '
+  +'<label>Vendors <input id=fwVendors'+i+' size=18 value="'+esc((d.vendors||[]).join(', '))+'"></label> '
+  +'<label>Actions <input id=fwActions'+i+' size=16 value="'+esc((d.actions||[]).join(', '))+'"></label> '
+  +'<label>Rate/min <input id=fwRate'+i+' type=number size=7 value="'+esc(d.rate_per_minute||6000)+'"></label><br>'
+  +'<small>Queue: '+esc(JSON.stringify(d.queue||{}))+' Last: '+esc(JSON.stringify(d.last||{}))+'</small> '
+  +'<button class=btn onclick="fwTest(\\''+esc(d.id||'')+'\\')">Send test</button> '
+  +'<button class=btn onclick="fwRemove('+i+')">Remove</button></fieldset>';}
+ window.fwRender=function(){fwDests.innerHTML=window._fwDests.map(fwRow).join('')||'<p class=muted>No destinations yet — Add destination.</p>';};
+ window.fwCollect=function(){return window._fwDests.map(function(d,i){return {id:d.id,
+  enabled:document.getElementById('fwEn'+i).checked,name:document.getElementById('fwName'+i).value,
+  format:document.getElementById('fwFmt'+i).value,protocol:document.getElementById('fwProto'+i).value,
+  host:document.getElementById('fwHost'+i).value,port:+document.getElementById('fwPort'+i).value||514,
+  url:document.getElementById('fwUrl'+i).value,secret:document.getElementById('fwSecret'+i).value,
+  min_severity:+document.getElementById('fwSev'+i).value||1,
+  categories:document.getElementById('fwCats'+i).value,vendors:document.getElementById('fwVendors'+i).value,
+  actions:document.getElementById('fwActions'+i).value,
+  rate_per_minute:+document.getElementById('fwRate'+i).value||6000};});};
+ window.fwAdd=function(){window._fwDests=fwCollect();window._fwDests.push({name:'SIEM '+(window._fwDests.length+1),enabled:true,format:'cef',protocol:'udp',port:514,min_severity:1,rate_per_minute:6000});fwRender();};
+ window.fwRemove=function(i){window._fwDests=fwCollect();window._fwDests.splice(i,1);fwRender();};
+ window.loadForwarder=async function(){try{var d=await (await fetch('/api/forwarder')).json();
+  fwOn.checked=d.enabled;window._fwDests=d.destinations||[];fwPlain.textContent=d.plain||fwPlain.textContent;fwRender();}catch(e){}};
+ window.fwSave=async function(){var d=await post('/api/forwarder/settings',{enabled:fwOn.checked,destinations:fwCollect()});
+  fwMsg.textContent=d.message||d.error||'';if(d.forwarder){window._fwDests=d.forwarder.destinations;fwRender();}};
+ window.fwTest=async function(id){await fwSave();var d=await post('/api/forwarder/test',{destination_id:id});
+  fwMsg.textContent=d.message||d.error||'';loadForwarder();};
+
+ var _show2=show;
+ show=function(id){_show2(id);if(id=='apps')loadApps();if(id=='cases')loadSuppressions();
+  if(id=='settings')loadForwarder();};
+ loadSuppressions();loadForwarder();
+})();
+</script>
+"""
+
 def render_page(store,cfg=None):
     """Server-render initial stats into the page: summary/cards show on first
     paint even before (or if) the /api/stats fetch completes."""
@@ -4422,7 +5061,7 @@ def render_page(store,cfg=None):
         init="{}"
     page = PAGE.replace("__INITIAL_STATS__",init).replace("__HELP_CARDS__",help_html())
     page = page.replace("<div class=card><h3>Security — HTTPS", NOTIFY_HTML + "<div class=card><h3>Security — HTTPS", 1)
-    return page.replace("</body></html>", NOTIFY_JS + OS_HTML_JS + "</body></html>", 1)
+    return page.replace("</body></html>", NOTIFY_JS + OS_HTML_JS + FEATURE_HTML_JS + "</body></html>", 1)
 
 def hash_password(pw,salt=None):
     salt=salt or secrets.token_hex(16)
@@ -4553,6 +5192,9 @@ def ingest_payload_detailed(store, body_bytes, expect="", sender_ip="", filename
     if items is not None:
         for it in items:
             if isinstance(it,dict) and it.get("kirrawatch_agent"):
+                if isinstance(it.get("installed_apps"),list) and it["installed_apps"]:
+                    result["apps"]=ingest_apps(store,it["installed_apps"],
+                        it.get("hostname",""),(it.get("inventory") or {}).get("os",""))["stored"]
                 add(parse_line(json.dumps(it),sender_ip=sender_ip))
                 for sub in it.get("events",[]) or []:
                     if isinstance(sub,dict):
@@ -4985,6 +5627,15 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                 return self._send(200, os_weekly_summary(store))
             if u.path == "/api/ticketing":
                 return self._send(200, public_ticketing(cfg), headers={"Cache-Control":"no-store"})
+            if u.path == "/api/apps":
+                q=parse_qs(u.query)
+                return self._send(200, apps_list(store,q.get("device",[""])[0],q.get("os",[""])[0],
+                    q.get("status",[""])[0],q.get("q",[""])[0],
+                    int(q.get("min_score",["0"])[0] or 0),int(q.get("limit",["500"])[0] or 500)))
+            if u.path == "/api/alerts/suppressions":
+                return self._send(200, suppressions_list(store))
+            if u.path == "/api/forwarder":
+                return self._send(200, public_forwarder(cfg,store), headers={"Cache-Control":"no-store"})
             if u.path == "/api/config":
                 safe={k:cfg.get(k) for k in ("web_port","syslog_port","syslog_udp","syslog_tcp","retention_days","webhook_url","alerts","threat_intel","integrations")}
                 safe["auth_enabled"]=bool(cfg.get("auth",{}).get("password_hash")); safe["demo"]=demo
@@ -5165,7 +5816,7 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     if cfg_path: save_config(cfg,cfg_path)
                     return self._send(200,{"ok":True,"message":"Passkey removed."})
                 return self._send(404,{"error":"not found"})
-            if u.path in ("/api/ingest","/api/ingest/file","/api/wazuh/webhook","/api/ingest/wazuh","/api/agent/heartbeat","/api/agent/events","/api/agent/os-logs"):
+            if u.path in ("/api/ingest","/api/ingest/file","/api/wazuh/webhook","/api/ingest/wazuh","/api/agent/heartbeat","/api/agent/events","/api/agent/os-logs","/api/agent/apps"):
                 kind="universal" if u.path in ("/api/ingest","/api/ingest/file") else "wazuh" if "wazuh" in u.path else "agent"
                 if kind=="wazuh" and not (cfg.get("wazuh",{}) or {}).get("receive_enabled",True):
                     return self._send(403, {"error":"Wazuh receiving is turned off in Integrations"})
@@ -5175,6 +5826,13 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                 if length>5_000_000: return self._send(413, {"error":"payload too large"})
                 if not _ingest_allowed(cfg,self.client_address[0],length):
                     return self._send(429, {"error":"ingestion rate limit or source not allowed — check ingestion.allowed_sources / rate_limit_per_minute"})
+                if u.path == "/api/agent/apps":
+                    try: payload=json.loads(self.rfile.read(length) or b"{}")
+                    except Exception: payload={}
+                    r=ingest_apps(store,payload.get("apps") or payload.get("installed_apps") or [],
+                                  payload.get("device") or payload.get("hostname",""),
+                                  payload.get("os",""))
+                    return self._send(200,{"ok":True,**r})
                 if u.path == "/api/agent/os-logs":
                     try: payload=json.loads(self.rfile.read(length) or b"{}")
                     except Exception: payload={}
@@ -5200,7 +5858,7 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     **({"warning":warn} if warn else {})})
             if not self._authed():
                 return self._send(401, {"error":"login required"})
-            if not (u.path.startswith("/api/wazuh/") or u.path in ("/api/agent/token/show","/api/cases","/api/cases/from-event","/api/cases/checklist","/api/patch/stepup","/api/security/policy","/api/security/passkey/stepup/options","/api/security/passkey/stepup/verify","/api/patch/consent","/api/patch/consent/revoke","/api/patch/run","/api/patch/reboot-consent","/api/patch/reboot-snooze","/api/patch/dry-run","/api/patch/key/revoke","/api/cases/status","/api/cases/update","/api/cases/note","/api/config","/api/notifications/settings","/api/notifications/test","/api/notifications/weekly/send-now","/api/os-logs/import","/api/ticketing/settings","/api/ticketing/test","/api/ticketing/weekly/send-now")):
+            if not (u.path.startswith("/api/wazuh/") or u.path in ("/api/agent/token/show","/api/cases","/api/cases/from-event","/api/cases/checklist","/api/patch/stepup","/api/security/policy","/api/security/passkey/stepup/options","/api/security/passkey/stepup/verify","/api/patch/consent","/api/patch/consent/revoke","/api/patch/run","/api/patch/reboot-consent","/api/patch/reboot-snooze","/api/patch/dry-run","/api/patch/key/revoke","/api/cases/status","/api/cases/update","/api/cases/note","/api/config","/api/notifications/settings","/api/notifications/test","/api/notifications/weekly/send-now","/api/os-logs/import","/api/ticketing/settings","/api/ticketing/test","/api/ticketing/weekly/send-now","/api/apps/status","/api/alerts/disposition","/api/alerts/suppressions/remove","/api/forwarder/settings","/api/forwarder/test")):
                 return self._send(404, {"error": "not found"})
             if not self._guard():
                 return self._send(403, {"error": "cross-site POST blocked"})
@@ -5545,6 +6203,55 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     return self._send(400,{"error":"Ticketing not ready — turn it on, add recipients/webhook, save, then send."})
                 return self._send(200,{"ok":True,"queued":ids,
                     "message":f"Weekly OS logs queued/sent on {len(ids)} ticketing channel(s). See Agent Actions."})
+            if u.path in ("/api/apps/status","/api/alerts/disposition",
+                          "/api/alerts/suppressions/remove",
+                          "/api/forwarder/settings","/api/forwarder/test"):
+                actor=(self._session() or {}).get("username","") or str(body.get("actor",""))
+                if u.path == "/api/apps/status":
+                    r=app_status_action(store,body.get("id"),str(body.get("status","")),actor,
+                                        str(body.get("note","")))
+                    return self._send(200 if r.get("ok") else 400,r)
+                if u.path == "/api/alerts/disposition":
+                    r=alert_disposition(store,cfg,str(body.get("action","")),actor,
+                        case_id=body.get("case_id") or body.get("id"),
+                        event_id=body.get("event_id"),rule=str(body.get("rule","")),
+                        device=str(body.get("device","")),category=str(body.get("category","")),
+                        scope=str(body.get("scope","")),
+                        expiry_days=int(body.get("expiry_days") or 30),
+                        reason=str(body.get("reason","")))
+                    return self._send(200 if r.get("ok") else 400,r)
+                if u.path == "/api/alerts/suppressions/remove":
+                    r=suppression_remove(store,body.get("id"),actor)
+                    return self._send(200 if r.get("ok") else 404,r)
+                if not self._admin_session():
+                    return self._send(403,{"error":"Admin only: sign in as the KirraWatch admin first."},
+                        headers={"Cache-Control":"no-store"})
+                if u.path == "/api/forwarder/settings":
+                    secret_change=any(isinstance(d,dict) and (d.get("secret") or d.get("clear_secret"))
+                                      for d in body.get("destinations") or [])
+                    if secret_change:
+                        info=stepup_info(body.get("elevation_token",""),actor)
+                        if not info:
+                            ok,err,method,warn=verify_stepup(cfg,actor,body.get("password",""),
+                                body.get("totp",""),typed_username=body.get("username",""),
+                                client_ip=self.client_address[0])
+                            if not ok:
+                                audit(store,actor,"forwarder.secret_change.stepup_failed",f"method={method}")
+                                return self._send(401,{"error":"Confirm it's you to change a forwarder secret: "+err,
+                                    "method":method,"warning":warn,"stepup":stepup_status(cfg)},
+                                    headers={"Cache-Control":"no-store"})
+                    pub=save_forwarder(cfg,body,cfg_path)
+                    audit(store,actor,"forwarder.settings.changed",
+                          f"enabled={pub['enabled']} destinations={len(pub['destinations'])}")
+                    log_agent_action(store,"","log_forwarder_settings","completed",
+                        f"Log Forwarder settings saved by {actor}: {len(pub['destinations'])} destination(s), "
+                        f"{'on' if pub['enabled'] else 'off'}. Receive once, fan-out to many SIEM/SOC.",
+                        actor=actor,sample=False,detail={"destinations":[d.get("name") for d in pub["destinations"]]})
+                    return self._send(200,{"ok":True,"forwarder":pub,
+                        "message":"Log Forwarder saved. Send a test to each destination."},
+                        headers={"Cache-Control":"no-store"})
+                r=forwarder_test(store,cfg,str(body.get("destination_id") or body.get("id") or ""),actor)
+                return self._send(200 if r.get("ok") else 502,r)
             if u.path == "/api/config":
                 for k in ("retention_days","webhook_url"):
                     if k in body: cfg[k]=body[k]
@@ -5626,7 +6333,7 @@ def load_config(path):
     if path and os.path.exists(path):
         with open(path) as f:
             user = json.load(f)
-        cfg.update({k: v for k, v in user.items() if k not in ("alerts", "wazuh", "agent", "auth", "threat_intel", "integrations", "notifications", "ingestion")})
+        cfg.update({k: v for k, v in user.items() if k not in ("alerts", "wazuh", "agent", "auth", "threat_intel", "integrations", "notifications", "ingestion", "log_forwarder")})
         cfg["alerts"] = {**DEFAULT_CONFIG["alerts"], **user.get("alerts", {})}
         cfg["wazuh"] = {**DEFAULT_CONFIG["wazuh"], **user.get("wazuh", {})}
         cfg["agent"] = {**DEFAULT_CONFIG["agent"], **user.get("agent", {})}
@@ -5638,6 +6345,7 @@ def load_config(path):
         cfg["kirranas_sso"] = {**DEFAULT_CONFIG["kirranas_sso"], **user.get("kirranas_sso", {})}
         cfg["notifications"] = _deep_merge(DEFAULT_CONFIG["notifications"], user.get("notifications") or {})
         cfg["ingestion"] = {**DEFAULT_CONFIG["ingestion"], **(user.get("ingestion") or {})}
+        cfg["log_forwarder"] = _deep_merge(DEFAULT_CONFIG["log_forwarder"], user.get("log_forwarder") or {})
         if user.get("admin"): cfg["admin"] = user["admin"]
         if user.get("setup_done"): cfg["setup_done"] = True
     return cfg
@@ -5703,10 +6411,12 @@ def main():
             except Exception as e: print("weekly ticketing failed:",e,file=sys.stderr)
             try: process_notification_queue(store,cfg)
             except Exception as e: print("notification queue failed:",e,file=sys.stderr)
+            try: process_forward_queue(store,cfg)
+            except Exception as e: print("log forwarder queue failed:",e,file=sys.stderr)
     threading.Thread(target=housekeeping, daemon=True).start()
     global FORWARDER
     if not args.demo:
-        FORWARDER = WazuhForwarder(cfg)
+        FORWARDER = LogForwarder(store, cfg)
         if cfg.get("wazuh", {}).get("forward_enabled"):
             print(f"Wazuh forwarding on -> {cfg['wazuh'].get('forward_host')}:{cfg['wazuh'].get('forward_port')} (syslog/CEF)")
     handler=make_handler(store, cfg, cfg_path=args.config, demo=args.demo)

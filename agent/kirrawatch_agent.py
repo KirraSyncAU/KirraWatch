@@ -46,7 +46,7 @@ def inventory():
             "arch": platform.machine(), "python": platform.python_version(),
             "user": getpass.getuser(), "ip": local_ip(),
             "disk_total_gb": round(total/1e9, 1), "disk_free_gb": round(free/1e9, 1),
-            "memory": mem, "agent_version": "0.3.0"}
+            "memory": mem, "agent_version": "0.4.0"}
 
 def patch_status():
     """Best-effort pending-update count. Honest: 'unknown' when the OS tool
@@ -280,6 +280,121 @@ iOS: IMPORT sysdiagnose/logarchive text/ndjson + device health only — no
 All: bookmark/offset dedupe, offline queue capped, rate limit per cycle,
   privacy scrub of password/token values, plain-English portal timeline."""
 
+
+
+# --- Installed-apps inventory: suggest unused/rubbish, user confirms ---
+# KirraWatch NEVER auto-uninstalls. Agent only lists; portal scores with
+# reasons and a person decides Keep/Ignore/Review later/Remove confirmed.
+def _startup_names():
+    names=set(); system=platform.system()
+    try:
+        if system=="Windows":
+            out=run('powershell -NoProfile -Command "Get-CimInstance Win32_StartupCommand | Select-Object -ExpandProperty Name"',60)
+            names={x.strip().casefold() for x in out.splitlines() if x.strip()}
+        elif system=="Linux":
+            for d in (os.path.expanduser("~/.config/autostart"),"/etc/xdg/autostart"):
+                if os.path.isdir(d):
+                    for fn in os.listdir(d):
+                        if fn.endswith(".desktop"): names.add(fn[:-8].casefold())
+        elif system=="Darwin":
+            for d in (os.path.expanduser("~/Library/LaunchAgents"),"/Library/LaunchAgents"):
+                if os.path.isdir(d):
+                    for fn in os.listdir(d): names.add(fn.rsplit(".",1)[0].casefold())
+    except Exception:
+        pass
+    return names
+def collect_installed_apps(cfg=None):
+    """Best-effort installed apps: name/publisher/version/size/install date/
+    last used where the OS honestly provides it/startup. Unknown stays blank."""
+    cfg=cfg or {}; system=platform.system(); apps=[]; startup=_startup_names()
+    try:
+        if system=="Windows":
+            ps=("Get-ItemProperty 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',"
+                "'HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',"
+                "'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue | "
+                "Where-Object {$_.DisplayName} | Select-Object DisplayName,Publisher,DisplayVersion,"
+                "EstimatedSize,InstallDate,UninstallString | ConvertTo-Json -Compress")
+            rows=json.loads(run('powershell -NoProfile -Command "%s"'%ps.replace('"','\\"'),90) or "[]")
+            if isinstance(rows,dict): rows=[rows]
+            for r in rows or []:
+                name=str(r.get("DisplayName") or "").strip()
+                if not name: continue
+                apps.append({"name":name,"publisher":str(r.get("Publisher") or ""),
+                    "version":str(r.get("DisplayVersion") or ""),
+                    "size_mb":round(float(r.get("EstimatedSize") or 0)/1024,1),
+                    "install_date":str(r.get("InstallDate") or ""),"last_used":"",
+                    "startup":name.casefold() in startup,
+                    "uninstall_hint":"Windows Settings > Apps (or vendor uninstaller)"})
+        elif system=="Linux":
+            if shutil.which("dpkg-query"):
+                out=run(["dpkg-query","-W","-f=${Package}\t${Version}\t${Installed-Size}\t${Maintainer}\n"],90)
+                for ln in out.splitlines():
+                    p=ln.split("\t")
+                    if len(p)>=3 and p[0]:
+                        apps.append({"name":p[0],"publisher":p[3] if len(p)>3 else "",
+                            "version":p[1],"size_mb":round(float(p[2] or 0)/1024,1),
+                            "install_date":"","last_used":"",
+                            "startup":p[0].casefold() in startup,
+                            "uninstall_hint":"apt remove (admin, after user confirms)"})
+            elif shutil.which("rpm"):
+                out=run(["rpm","-qa","--queryformat","%{NAME}\t%{VERSION}\t%{SIZE}\t%{VENDOR}\n"],90)
+                for ln in out.splitlines():
+                    p=ln.split("\t")
+                    if len(p)>=3 and p[0]:
+                        apps.append({"name":p[0],"publisher":p[3] if len(p)>3 else "",
+                            "version":p[1],"size_mb":round(float(p[2] or 0)/1048576,1),
+                            "install_date":"","last_used":"",
+                            "startup":p[0].casefold() in startup,
+                            "uninstall_hint":"dnf remove (admin, after user confirms)"})
+            elif shutil.which("pacman"):
+                for ln in run(["pacman","-Q"],60).splitlines():
+                    p=ln.split()
+                    if len(p)>=2:
+                        apps.append({"name":p[0],"publisher":"","version":p[1],"size_mb":0,
+                            "install_date":"","last_used":"",
+                            "startup":p[0].casefold() in startup,
+                            "uninstall_hint":"pacman -R (admin, after user confirms)"})
+        elif system=="Darwin":
+            for base in ("/Applications",os.path.expanduser("~/Applications")):
+                if not os.path.isdir(base): continue
+                for fn in sorted(os.listdir(base)):
+                    if not fn.endswith(".app"): continue
+                    path=os.path.join(base,fn); name=fn[:-4]
+                    try: mtime=datetime.fromtimestamp(os.path.getmtime(path),timezone.utc).date().isoformat()
+                    except Exception: mtime=""
+                    apps.append({"name":name,"publisher":"","version":"","size_mb":0,
+                        "install_date":mtime,"last_used":"",
+                        "startup":name.casefold() in startup,
+                        "uninstall_hint":"Drag app to Trash / vendor uninstaller (after user confirms)"})
+    except Exception as e:
+        return [{"name":"KirraWatch apps inventory error","publisher":"KirraWatch",
+                 "version":"","size_mb":0,"install_date":"","last_used":"",
+                 "startup":False,"uninstall_hint":str(e)[:200]}]
+    # Dedupe exact name+version, cap payload.
+    seen=set(); out=[]
+    for a in apps:
+        k=(a["name"].casefold(),a["version"])
+        if k in seen: continue
+        seen.add(k); out.append(a)
+    return out[:int(cfg.get("apps_max",1000))]
+def send_apps(cfg, apps=None):
+    url=cfg["server"].rstrip("/")+"/api/agent/apps"
+    payload={"device":socket.gethostname(),
+             "os":{"Windows":"windows","Linux":"linux","Darwin":"macos"}.get(platform.system(),"other"),
+             "apps":apps if apps is not None else collect_installed_apps(cfg)}
+    ctx=ssl.create_default_context(cafile=cfg.get("ca_bundle") or None) if cfg.get("verify_tls",True) else ssl._create_unverified_context()
+    req=urllib.request.Request(url,data=json.dumps(payload).encode(),
+        headers={"Content-Type":"application/json","X-KirraWatch-Token":cfg.get("token","")})
+    with urllib.request.urlopen(req,timeout=30,context=ctx) as r:
+        return json.loads(r.read() or b"{}")
+APPS_PLAN="""KirraWatch Installed Apps — suggestions only, user confirms
+Agent lists name/publisher/version/size/install date/last used (where OS
+provides it)/start-up for Windows (uninstall registry), Linux (dpkg/rpm/
+pacman) and macOS (/Applications). Portal scores likely unused/rubbish
+with plain-English reasons + reclaimable MB. KirraWatch NEVER
+auto-uninstalls: Keep / Ignore / Review later / Remove confirmed, then
+uninstall in the OS before imaging and re-run inventory."""
+
 def collect(cfg):
     inv = inventory()
     pending, patch_msg = patch_status()
@@ -292,7 +407,13 @@ def collect(cfg):
         events.append({"kind": "antivirus", "severity": 8,
                        "message": f"Antivirus/firewall warning on {inv['hostname']}: {av}"})
     events += fim_events(cfg.get("watch_files"))
-    return {"kirrawatch_agent": 1, "kind": "heartbeat",
+    apps=[]
+    if cfg.get("apps_inventory_enabled", True):
+        state=_state(); last=float(state.get("apps_sent_at") or 0)
+        if cfg.get("apps_force") or time.time()-last>86400:
+            apps=collect_installed_apps(cfg)
+            state["apps_sent_at"]=time.time(); _save_state(state)
+    return {"kirrawatch_agent": 1, "installed_apps": apps, "kind": "heartbeat",
             "hostname": inv["hostname"], "ip": inv["ip"],
             "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "message": (f"Heartbeat {inv['hostname']} ({inv['os']} {inv['os_release']}, "
@@ -355,12 +476,14 @@ def main():
     ap.add_argument("--install-plan", action="store_true")
     ap.add_argument("--version", action="store_true")
     ap.add_argument("--os-logs-once", action="store_true", help="capture + send OS logs once")
+    ap.add_argument("--apps-once", action="store_true", help="send installed-apps inventory once (suggestions only, never uninstalls)")
+    ap.add_argument("--apps-plan", action="store_true", help="print installed-apps capability")
     ap.add_argument("--os-logs-plan", action="store_true", help="print OS Logs capability by OS")
     ap.add_argument("--windows-patch-plan", action="store_true",
                     help="print SAMPLE Windows Update/winget dry-run plan (mock, patches nothing)")
     a = ap.parse_args()
     if a.version:
-        print("KirraWatch Agent 0.3.0"); return
+        print("KirraWatch Agent 0.4.0"); return
     if a.windows_patch_plan:
         total, used, free = shutil.disk_usage(os.path.abspath(os.sep))
         print(json.dumps({"sample": True, "device": socket.gethostname(),
@@ -373,6 +496,8 @@ def main():
         print(INSTALL_PLAN); return
     if a.os_logs_plan:
         print(OS_LOGS_PLAN); return
+    if a.apps_plan:
+        print(APPS_PLAN); return
     cfg = {}
     if os.path.exists(a.config):
         cfg = json.load(open(a.config))
@@ -384,6 +509,8 @@ def main():
         print(json.dumps(collect(cfg), indent=2)); return
     if a.os_logs_once:
         print(json.dumps(send_os_logs(cfg), indent=2)); return
+    if a.apps_once:
+        print(json.dumps(send_apps(cfg), indent=2)); return
     if a.tray:
         tray(cfg); return
     while True:

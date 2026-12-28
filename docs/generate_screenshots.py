@@ -405,4 +405,23 @@ s.callout(1, 40, 116)
 s.text(40, 688, "1  Boot ISO, read banner IP, open portal, setup wizard. Sample only — ISO not built yet.", 15, True, GOLD, 112)
 s.save("18-iso-first-boot.png", "ISO first-boot shell banner, sample data")
 
+# 20 apps + alert decisions + log forwarder
+s = Shot("Apps", "Unused/rubbish suggestions - you confirm")
+y = s.card(40, 116, 1160, 520, "Installed Apps - suggestions only, never auto-uninstall")
+y = s.text(64, y, "214 apps, 48,210 MB total. 9 likely unused/rubbish; about 6,340 MB reclaimable if you confirm removal.", 16, True, GOLD, 96)
+rows = [
+    ("92  Old Toolbar Helper", "demo-office-pc - 840 MB - not used 410 days - starts at logon - bundled toolbar name  [Keep] [Ignore] [Review later] [Remove confirmed]"),
+    ("71  Trial Registry Cleaner", "demo-office-pc - 1,250 MB - publisher unknown - trial/cleaner  [Keep] [Ignore] [Review later] [Remove confirmed]"),
+    ("18  Office Suite", "demo-office-pc - used yesterday - looks in use  [Keep]"),
+]
+y += 8
+for title, detail in rows:
+    x = s.badge(64, y, title, RED if title.startswith("92") else AMBER if title.startswith("71") else GREEN)
+    y = s.text(64, y + 38, detail, 15, False, INK, 100); y += 8
+y = s.text(64, y + 2, "Alert decision: Confirm / False alarm / Ignore-suppress (scope device+category, 30 days) / Resolve / Reopen - audited, events stay searchable.", 16, True, INK, 96)
+y = s.text(64, y + 4, "Log Forwarder: gateway one SIEM destination -> KirraWatch once -> fan-out CEF/UDP, JSON/HTTPS webhook, syslog/TLS. Queue+retry, test, Agent Actions.", 16, True, GOLD, 96)
+s.callout(1, 40, 116)
+s.text(40, 688, "1  Work the list before imaging: confirm each app, uninstall in the OS, re-run inventory.", 15, True, GOLD, 112)
+s.save("20-apps-alerts-forwarder.png", "apps suggestions, alert decisions, log forwarder")
+
 print("done", len(os.listdir(OUT)))

@@ -325,3 +325,47 @@ only), installs the KirraWatch service, checks it answers and opens the
 portal. Tray icon near the clock: Open, Status, Restart, Logs, Update,
 Backup. Upgrades keep your data; uninstall asks whether to delete it.
 WSL is optional advanced — you do not need it.
+
+## 17. Installed Apps — clean up before imaging (you confirm)
+
+![Sample screenshot: Installed Apps suggestions, alert decisions, Log Forwarder](../docs/screenshots/20-apps-alerts-forwarder.png)
+
+Open **Apps**. The agent lists what is installed; KirraWatch suggests
+likely unused/rubbish apps with a score and reasons (not used for months,
+very large, starts at logon, duplicate version, toolbar/trial/cleaner
+name, unknown publisher) and shows how many MB you could reclaim.
+**KirraWatch never uninstalls anything.** For each app choose **Keep**,
+**Ignore**, **Review later**, or **Remove confirmed** — then uninstall it
+yourself in Windows/Linux/macOS, restart, and re-run the agent inventory
+to confirm the list shrank before taking a disk image.
+
+## 18. Alert decisions — Confirm, False alarm, Ignore
+
+Red alert you expected (for example a manager login by you)? Cases →
+**Alert decision**: enter the Case # or rule/device/category, choose
+**Confirm** (real), **False alarm**, or **Ignore/suppress** with the
+narrowest scope (device+category is best) and an expiry (30 days
+default), and write the reason. Matching alerts hide until expiry;
+events remain searchable. **Resolve/Reopen** manage the case. Every
+decision is recorded — remove a suppression anytime to see alerts again.
+
+## 19. Log Forwarder — one gateway destination, many SIEMs
+
+If your gateway/firewall allows only one SIEM/syslog destination, point
+it at KirraWatch. Settings → **Log Forwarder**: add each other SIEM/SOC
+(syslog, CEF, JSON or webhook), set filters (severity/category/vendor/
+action) and rate limit, Save, **Send test**, and confirm arrival there.
+Failures retry automatically and show in Agent Actions. A gateway API
+usually lists devices/clients and health — it does not replace the
+syslog/flow event stream, which is why KirraWatch relays it.
+
+## 20. Comparison trial — keep your current provider
+
+You do not replace anything to try KirraWatch. Your existing SIEM/SOC
+stays in production; KirraWatch receives the same events in parallel —
+relay in the middle (gateway's one destination to KirraWatch, forwarded
+copy to your provider), provider collector tee, SPAN/flow duplicate, or
+API poll for names/health only. For 2–4 weeks compare the same alerts:
+which explanation is plainer, which investigation is faster, false
+alarms, Cases, and the weekly report. No production changes; rollback
+is one setting. Full guide: `docs/COMPARISON-TRIAL.md`.

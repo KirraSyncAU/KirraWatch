@@ -4,7 +4,8 @@
 
 **Monitor any firewall, router or server log in plain English.**
 Enterprise-grade SIEM / SOC, simplified: Investigate, Cases, Agent Actions,
-OS Logs for every device, ticketing to your own system, consent-first
+OS Logs for every device, installed-apps cleanup suggestions you confirm,
+log forwarding to many SIEMs, ticketing to your own system, consent-first
 auto-patch and weekly reports — on Linux, ISO, or native Windows (no Docker/WSL) — traffic-light status, what
 happened, what to do next, Network Health and ASD Essential Eight standing,
 with HTTPS, TOTP 2FA, passkey login and KirraNAS single sign-on.
@@ -13,8 +14,8 @@ By Rasel Mahmud / Kirra Sync AU.
 ▶ **Try the live demo** (sample data, nothing to install): https://kirrasyncau.github.io/KirraWatch/demo/
 
 > **GitHub About (repo description):** Monitor any firewall, router or
-> server log in plain English — OS Logs, Investigate, Cases, Agent
-> Actions, ticketing, auto-patch, weekly reports, Essential Eight.
+> server log in plain English — OS Logs, Apps cleanup, Log Forwarder,
+> Investigate, Cases, Agent Actions, ticketing, auto-patch, weekly reports.
 > Native Windows GUI installer (no Docker/WSL), Linux + ISO. LAN-only.
 > (Owner: paste this exact text into GitHub About ⚙ — code cannot set it.)
 
@@ -30,6 +31,8 @@ Most portals hide agent work in raw logs. KirraWatch shows it: a visible **Agent
 
 ![Sample screenshot: KirraWatch Windows GUI installer — checks, folders, admin, firewall LAN tickboxes, service + health, tray](docs/screenshots/19-windows-server-installer.png)
 
+![Sample screenshot: Installed Apps unused/rubbish suggestions you confirm, alert Confirm/False alarm/Ignore, Log Forwarder fan-out](docs/screenshots/20-apps-alerts-forwarder.png)
+
 ## Screenshots
 
 ![KirraWatch plain-English summary (demo data)](docs/screenshot-summary-sample.png)
@@ -43,7 +46,8 @@ Most portals hide agent work in raw logs. KirraWatch shows it: a visible **Agent
 Live at Rasel's site 27 Dec 2026: dedicated LXC, gateway syslog + flow
 records, 10 agents (9 Linux + Windows), Report/Network Health/Essential
 Eight, Cases, Help Centre, HTTPS own CA, TOTP 2FA, passkey, KirraNAS SSO.
-Universal log ingestion + OS Logs + ticketing added 28 Dec 2026
+Universal log ingestion + OS Logs + ticketing + Apps/alert decisions/
+Log Forwarder added 28 Dec 2026
 (built/pushed; **live deploy pending owner desktop step — not live yet**).
 Update process: [docs/UPDATE-SOP.md](docs/UPDATE-SOP.md) · [CHANGELOG.md](CHANGELOG.md)
 
@@ -129,6 +133,48 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   {severity}`), PDF/CSV attachment option, weekly schedule you manage,
   test button, queue + retry/backoff + dedupe, every send/failure in
   Agent Actions.
+- **Installed Apps — unused/rubbish suggestions, you confirm:** agent
+  0.4.0 lists installed apps (Windows uninstall registry, Linux
+  dpkg/rpm/pacman, macOS /Applications): name, publisher, version, size,
+  install date, last used where the OS provides it, start-up. Portal
+  **Apps** tab scores likely unused/rubbish (not used 180+ days, large,
+  start-up, duplicate version, bundled toolbar/trial/cleaner, unknown
+  publisher) with plain-English reasons + reclaimable MB. **Never
+  auto-uninstalls** — Keep / Ignore / Review later / Remove confirmed,
+  then uninstall in the OS before imaging and re-run inventory. Decisions
+  audited + Agent Actions, preserved across agent re-reports.
+  API: `POST /api/agent/apps`, `GET /api/apps`, `POST /api/apps/status`;
+  agent `--apps-once`, `--apps-plan`.
+- **Alert decisions — Confirm / False alarm / Ignore:** Cases → Alert
+  decision card. Confirm real, mark False alarm, or Ignore/suppress
+  matching alerts by rule, device, category or device+category with
+  expiry (default 30 days) and reason — e.g. an expected endpoint-manager
+  login red alert. Resolve/Reopen manage the case. Suppressed alerts are
+  hidden until expiry/removal; **events stay stored and searchable**.
+  Every decision: case timeline + audit + Agent Actions.
+  API: `POST /api/alerts/disposition`, `GET /api/alerts/suppressions`.
+- **Log Forwarder — receive once, fan-out to many SIEM/SOC:** many
+  gateways/firewalls allow only **one** SIEM/syslog destination. Point
+  that one destination at KirraWatch (syslog 5514, flow 2055);
+  KirraWatch stores/analyses and forwards a filtered copy to many
+  destinations — **syslog, CEF, JSON or signed webhook** over
+  UDP/TCP/TLS/HTTPS, per-destination min-severity/category/vendor/action
+  filters, rate limit, queue + retry/backoff (max 5, deferred not
+  dropped), test button, queue status, every test/failure in Agent
+  Actions. Webhook secret encrypted, step-up to change. Gateway APIs
+  usually give device/client inventory + health, **not** the full event
+  log — events are push syslog/flow, so receive-once relay is the
+  reliable path to a second SIEM; API polling enriches names only.
+  Settings → Log Forwarder. API: `GET/POST /api/forwarder*`.
+- **Comparison / trial mode — keep your existing provider:** run
+  KirraWatch in parallel on the same events, no production disruption.
+  Four feeds: relay in the middle (gateway's one SIEM destination →
+  KirraWatch → Log Forwarder copy to your provider), provider collector
+  tee, SPAN/flow duplicate, or API poll (inventory/health enrichment
+  only, not the full event log). Side-by-side report over 2–4 weeks:
+  same-event coverage, plain-English verdict, time to investigate,
+  Cases, false-alarm handling, weekly report — prove better analysis,
+  not more alerts. Guide: [docs/COMPARISON-TRIAL.md](docs/COMPARISON-TRIAL.md).
 - **ISO sample scaffold (planned, no ISO published yet):** same Debian
   live-build base as KirraNAS — KirraWatch default main app, optional
   user-choice Wazuh/KirraNAS/KirraBackup/KirraGate/KirraNVR

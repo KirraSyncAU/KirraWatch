@@ -1017,7 +1017,7 @@ class T22(unittest.TestCase):
   # version + build kit + installer preserve/optional-delete + workflow verify
   base=os.path.dirname(os.path.abspath(app.__file__))
   def read(rel): return open(os.path.join(base,rel),errors="ignore").read()
-  self.assertIn('"agent_version": "0.3.0"',read("agent/kirrawatch_agent.py"))
+  self.assertIn('"agent_version": "0.4.0"',read("agent/kirrawatch_agent.py"))
   cmd=read("agent/windows-installer/Build-KirraWatchAgent.cmd")
   self.assertIn("build-windows.ps1",cmd); self.assertIn("ExecutionPolicy Bypass",cmd)
   self.assertNotIn("TOKEN=",cmd.replace("No token",""))
@@ -1358,7 +1358,7 @@ class T25(unittest.TestCase):
   self.assertIn("OS Logs + ticketing SOP",open(os.path.join(base,"docs/TECH-SOP.md")).read())
   agent=open(os.path.join(base,"agent/kirrawatch_agent.py")).read()
   for frag in ["WINDOWS_OS_CHANNELS","journal_cursor","Unified Log","OS_LOGS_PLAN",
-               "offline","0.3.0"]:
+               "offline","0.4.0"]:
    self.assertIn(frag,agent)
 
 
@@ -1459,3 +1459,131 @@ class T27(unittest.TestCase):
   self.assertEqual(demo,read("docs/demo/index.html"))
   self.assertIn("Windows GUI installer sample",read("README.md"))
   self.assertIn("Windows GUI installer sample",read("CHANGELOG.md"))
+
+class T28(unittest.TestCase):
+ def test_apps_alert_decisions_forwarder(self):
+  import copy, threading, urllib.request, urllib.error
+  from http.server import ThreadingHTTPServer
+  from datetime import datetime, timedelta, timezone
+  # scoring
+  old=(datetime.now(timezone.utc)-timedelta(days=410)).isoformat()
+  sc,why,lab=app.app_suggestion({"name":"Old Toolbar Helper","publisher":"","version":"","size_mb":900,"last_used":old,"startup":True},duplicates=1)
+  self.assertGreaterEqual(sc,50); self.assertIn("Likely unused",lab)
+  self.assertTrue(any("410" in w or "Not used" in w for w in why))
+  sc2,_,lab2=app.app_suggestion({"name":"Office Suite","publisher":"Example","version":"1.0","size_mb":200,"last_used":datetime.now(timezone.utc).isoformat()})
+  self.assertLess(sc2,25)
+  with tempfile.TemporaryDirectory() as td:
+   st=app.Store(os.path.join(td,"t.db")); cfg=copy.deepcopy(app.DEFAULT_CONFIG)
+   items=[{"name":"Old Toolbar Helper","publisher":"","version":"1.0","size_mb":840,"last_used":old,"startup":True},
+          {"name":"Office Suite","publisher":"Example","version":"2.0","size_mb":1200,"last_used":datetime.now(timezone.utc).isoformat()}]
+   r=app.ingest_apps(st,items,device="demo-office-pc",os_kind="windows")
+   self.assertEqual(r["stored"],2)
+   lst=app.apps_list(st); self.assertEqual(lst["summary"]["apps"],2)
+   self.assertGreaterEqual(lst["summary"]["reclaimable_mb"],840)
+   self.assertIn("never auto-uninstalls",lst["summary"]["plain"])
+   aid=lst["apps"][0]["id"]
+   out=app.app_status_action(st,aid,"remove_confirmed",actor="rasel")
+   self.assertIn("does not auto-uninstall",out["message"])
+   # re-report preserves human decision
+   app.ingest_apps(st,items,device="demo-office-pc",os_kind="windows")
+   self.assertEqual(app.apps_list(st)["apps"][0]["status"],"remove_confirmed")
+   self.assertTrue(any(a["action"].startswith("apps_") for a in app.agent_actions_list(st)))
+   self.assertTrue(st.query("SELECT id FROM audit_log WHERE action='apps.status'"))
+   self.assertFalse(app.app_status_action(st,aid,"uninstall_now")["ok"])
+   # alert disposition: seed event, false alarm suppress device+category
+   ev=app.parse_line('Dec 28 demo CEF:0|Vendor|Manager|1|1|Login|8|src=192.0.2.10 act=allowed UNIFIsrcClientHostname=demo-office-pc msg=manager login')
+   ev["device"]="demo-office-pc"; ev["category"]="authentication"; ev["severity"]=8
+   st.add(ev); eid=st.query("SELECT MAX(id) id FROM events")[0]["id"]
+   out=app.alert_disposition(st,cfg,"false_alarm",event_id=eid,scope="device_category",expiry_days=30,reason="expected manager login",actor="rasel")
+   self.assertEqual(out["status"],"false_alarm"); self.assertTrue(out["suppression_id"])
+   sup=app.suppressions_list(st)["suppressions"]; self.assertEqual(len(sup),1); self.assertEqual(sup[0]["scope"],"device_category")
+   self.assertTrue(app.alert_suppressed(st,{"device":"demo-office-pc","category":"authentication","kind":"x","title":"y"}))
+   self.assertFalse(app.alert_suppressed(st,{"device":"other-pc","category":"authentication","kind":"x","title":"y"}))
+   self.assertTrue(st.query("SELECT id FROM events WHERE id=?",(eid,)))  # events kept
+   cid=out["case_id"]
+   self.assertEqual(app.alert_disposition(st,cfg,"reopen",case_id=cid,actor="rasel")["status"],"open")
+   self.assertEqual(app.alert_disposition(st,cfg,"confirm",case_id=cid,actor="rasel")["status"],"confirmed")
+   self.assertEqual(app.alert_disposition(st,cfg,"resolve",case_id=cid,actor="rasel")["status"],"resolved")
+   self.assertTrue(app.suppression_remove(st,sup[0]["id"],actor="rasel")["ok"])
+   self.assertEqual(app.suppressions_list(st)["suppressions"],[])
+   self.assertTrue(any(a["action"].startswith("alert_") for a in app.agent_actions_list(st)))
+   # forwarder: destinations, secret masking, filters, formats, queue retry/rate/test
+   app.save_forwarder(cfg,{"enabled":True,"destinations":[
+     {"name":"SIEM A","enabled":True,"format":"cef","protocol":"udp","host":"192.0.2.50","port":514,"min_severity":5},
+     {"name":"SOC hook","enabled":True,"format":"webhook","protocol":"https","url":"https://soc.example/hook","secret":"hook-secret","categories":["authentication"]},
+     {"name":"Off","enabled":False,"format":"json","protocol":"tcp","host":"192.0.2.51","port":514}]})
+   pub=app.public_forwarder(cfg,st)
+   self.assertNotIn("hook-secret",json.dumps(pub)); self.assertTrue(pub["destinations"][1]["secret_saved"])
+   self.assertIn("only SIEM destination",pub["plain"]); self.assertIn("not the full event log",pub["plain"])
+   ids=app.enqueue_forward(st,cfg,ev)
+   self.assertEqual(len(ids),2)  # cef + webhook, disabled excluded
+   sent=[]
+   def ok_send(c,dest,ev_):
+    payload=app.format_forward_event(ev_,dest["format"]); sent.append((dest["name"],payload)); return {"ok":True}
+   res=app.process_forward_queue(st,cfg,transports={"cef":ok_send,"webhook":ok_send})
+   self.assertEqual(sum(1 for x in res if x["status"]=="sent"),2)
+   self.assertTrue(any("CEF:0|" in p for n,p in sent))
+   self.assertTrue(any('"category": "authentication"' in p for n,p in sent))
+   # filter mismatch queues nothing
+   ev2=dict(ev,category="dns",severity=3)
+   self.assertEqual(app.enqueue_forward(st,cfg,ev2),[])
+   # failure retry then give up after 5
+   ids=app.enqueue_forward(st,cfg,ev)
+   def boom(c,dest,ev_): raise RuntimeError("siem down")
+   for i in range(5):
+    st.db.execute("UPDATE forward_queue SET next_attempt='2000-01-01' WHERE status='pending'"); st.db.commit()
+    app.process_forward_queue(st,cfg,transports={"cef":boom,"webhook":boom})
+   q=st.query("SELECT status,attempts FROM forward_queue WHERE id=?",(ids[0],))[0]
+   self.assertEqual((q["status"],q["attempts"]),("failed",5))
+   # rate limit defers not drops
+   cfg["log_forwarder"]["destinations"][0]["rate_per_minute"]=1
+   ids=app.enqueue_forward(st,cfg,ev)
+   res=app.process_forward_queue(st,cfg,transports={"cef":ok_send,"webhook":ok_send})
+   self.assertGreaterEqual(sum(1 for x in res if x["status"]=="deferred_rate_limit"),1)
+   cfg["log_forwarder"]["destinations"][0]["rate_per_minute"]=0
+   # test button path
+   out=app.forwarder_test(st,cfg,destination_id=cfg["log_forwarder"]["destinations"][1]["id"],actor="rasel",transports={"cef":ok_send,"webhook":ok_send})
+   self.assertTrue(out["ok"]); self.assertIn("test",out["message"].lower())
+   self.assertTrue(any(a["action"].startswith("log_forward") for a in app.agent_actions_list(st)))
+   # formats
+   d=cfg["log_forwarder"]["destinations"][0]
+   self.assertIn("KirraWatch",app.format_forward_event(ev,"syslog"))
+   self.assertIn('"device": "demo-office-pc"',app.format_forward_event(ev,"json"))
+   # API routes + auth
+   cfg["agent"]={"token":"agent-secret","heartbeat_minutes":5}
+   cfg["_ingest_guard"]=app.IngestGuard(cfg)
+   srv=ThreadingHTTPServer(("127.0.0.1",0),app.make_handler(st,cfg))
+   threading.Thread(target=srv.serve_forever,daemon=True).start()
+   try:
+    base=f"http://127.0.0.1:{srv.server_address[1]}"
+    req=urllib.request.Request(base+"/api/agent/apps",data=json.dumps({"device":"demo-win3","os":"windows","apps":[{"name":"Trial Cleaner","size_mb":500}]}).encode(),headers={"Content-Type":"application/json","X-KirraWatch-Token":"agent-secret"})
+    with urllib.request.urlopen(req,timeout=5) as resp: self.assertEqual(json.loads(resp.read())["stored"],1)
+    class NoRedir(urllib.request.HTTPRedirectHandler):
+     def redirect_request(self,*a,**k): return None
+    try:
+     urllib.request.build_opener(NoRedir).open(base+"/api/apps",timeout=5); self.fail("apps should need login")
+    except urllib.error.HTTPError as e: self.assertIn(e.code,(301,302,401,403))
+   finally:
+    srv.shutdown(); srv.server_close()
+  # UI/help/docs/demo/screenshot/agent
+  for needle in ["Installed Apps","Alert decision","Log Forwarder","never auto-uninstall","False alarm","one SIEM"]:
+   self.assertIn(needle,app.PAGE+app.FEATURE_HTML_JS)
+  for tid in ["apps","alert-decisions","log-forwarder","comparison-trial"]:
+   self.assertIn(tid,[t["id"] for t in app.HELP_TOPICS])
+  self.assertTrue(os.path.exists("docs/screenshots/20-apps-alerts-forwarder.png"))
+  self.assertTrue(os.path.exists("assets/help-20-apps-alerts-forwarder.png"))
+  demo=open("demo/index.html").read(); self.assertEqual(demo,open("docs/demo/index.html").read())
+  for needle in ["Installed Apps","Alert decisions","Log Forwarder","never auto-uninstalls"]:
+   self.assertIn(needle,demo)
+  for path in ["README.md","docs/END-USER-GUIDE.md","docs/TECH-SOP.md","CHANGELOG.md"]:
+   txt=open(path).read()
+   for needle in ["Installed Apps","False alarm","Log Forwarder"]:
+    self.assertIn(needle,txt,path)
+  trial=open("docs/COMPARISON-TRIAL.md").read()
+  for needle in ["provider stays in production","Relay in the middle","collector tee","SPAN","API poll","Side-by-side","Time to investigate","False alarms","Weekly report","No rip-and-replace","Rollback"]:
+   self.assertIn(needle,trial)
+  for needle in ["Comparison trial","existing provider"]:
+   self.assertIn(needle,demo)
+  agent=open("agent/kirrawatch_agent.py").read()
+  for needle in ["collect_installed_apps","--apps-once","--apps-plan","NEVER auto-uninstalls","0.4.0"]:
+   self.assertIn(needle,agent)

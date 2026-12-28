@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-28 — Apps cleanup + alert decisions + Log Forwarder (built/pushed, not live yet)
+- Installed Apps: agent 0.4.0 inventory (Windows/Linux/macOS), portal Apps
+  tab scores unused/rubbish with reasons + reclaimable MB, user confirms
+  Keep/Ignore/Review later/Remove confirmed — never auto-uninstalls,
+  decisions audited/Agent Actions and preserved on re-report.
+- Alert decisions: Confirm / False alarm / Ignore-suppress (rule/device/
+  category/device+category scope + expiry + reason) / Resolve / Reopen;
+  suppressed alerts hidden, events stay searchable; timeline/audit/
+  Agent Actions.
+- Log Forwarder: receive once (gateway single SIEM destination) and
+  fan-out filtered copies to many SIEM/SOC — syslog/CEF/JSON/webhook,
+  UDP/TCP/TLS/HTTPS, filters, rate limit, queue+retry, test, encrypted
+  webhook secret + step-up, Agent Actions. Gateway API limits documented
+  (inventory/health, not full event log).
+- Comparison/trial mode docs: existing provider stays, KirraWatch
+  parallel via relay/collector tee/SPAN-flow duplicate/API poll
+  (limited), side-by-side same-events report, no production disruption
+  (docs/COMPARISON-TRIAL.md, Help, demo, guides).
+- Screenshot 20, Help topics, guides, demo, description/Features/About
+  updated per docs/UPDATE-SOP.md. Deploy pending desktop ACL step.
+
 ## 2026-12-28 — Windows GUI installer sample (native service, no Docker/WSL)
 - `windows-server/`: GUI wizard (checks Windows/RAM/disk/ports, folders,
   admin hashed, firewall LAN tickboxes 8767/9443/5514/2055/6343/1162,

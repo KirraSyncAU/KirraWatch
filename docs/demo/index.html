@@ -181,6 +181,50 @@ First open: create admin, enable TOTP/passkey, enrol agents</pre>
   <button onclick="toast('Sample only — demo installs nothing on Windows')">Install on Windows (sample)</button>
 </section>
 
+<section class="card searchable" id="apps" data-k="installed apps unused rubbish cleanup confirm remove imaging inventory">
+  <h2>🧹 Installed Apps — unused/rubbish suggestions, you confirm</h2>
+  <p class="sub">Agent lists installed apps; KirraWatch scores likely unused/rubbish with reasons and reclaimable MB. It <b>never auto-uninstalls</b> — you decide each app, then uninstall in the OS before imaging.</p>
+  <pre class="mono">92  Old Toolbar Helper — 840 MB · not used 410 days · starts at logon · bundled toolbar
+71  Trial Registry Cleaner — 1,250 MB · publisher unknown · trial/cleaner
+18  Office Suite — used yesterday · looks in use
+9 likely unused · about 6,340 MB reclaimable if you confirm removal</pre>
+  <button onclick="toast('Sample: Keep / Ignore / Review later / Remove confirmed — nothing uninstalled')">Keep</button>
+  <button onclick="toast('Sample: removal confirmed by user — uninstall in the OS, KirraWatch never auto-uninstalls')">Remove confirmed (sample)</button>
+</section>
+
+<section class="card searchable" id="alert-decisions" data-k="alert confirm false alarm ignore suppress expiry resolve reopen wazuh login">
+  <h2>✅ Alert decisions — Confirm, False alarm, Ignore</h2>
+  <p class="sub">Expected red alert (for example a manager login you recognise)? Confirm it is real, mark False alarm, or Ignore/suppress matching alerts by rule/device/category with an expiry. Events stay searchable; every decision is audited.</p>
+  <button onclick="toast('Sample: confirmed as real — case stays open for fix')">Confirm</button>
+  <button onclick="toast('Sample: false alarm — suppressed device+category for 30 days')">False alarm</button>
+  <button onclick="toast('Sample: ignored — matching alerts hidden until expiry, events kept')">Ignore / suppress</button>
+  <button onclick="toast('Sample: resolved — verification recorded in case timeline')">Resolve</button>
+  <button onclick="toast('Sample: reopened — back in the open list')">Reopen</button>
+</section>
+
+<section class="card searchable" id="log-forwarder" data-k="log forwarder relay fan out siem soc syslog cef json webhook unifi one destination">
+  <h2>🔀 Log Forwarder — receive once, fan-out to many SIEM/SOC</h2>
+  <p class="sub">Gateway allows only one SIEM destination? Point it at KirraWatch once; KirraWatch forwards a filtered copy to every other SIEM — syslog, CEF, JSON or signed webhook, queue + retry, rate limit, test button, Agent Actions log.</p>
+  <pre class="mono">Gateway (one destination) -> KirraWatch syslog 5514 / flow 2055
+  -> SIEM A: CEF over UDP 514 (severity >= 5)
+  -> SIEM B: JSON webhook HTTPS (categories: authentication, intrusion)
+  -> SOC: syslog over TLS (all events, rate 6000/min)
+Queue retries 1/2/4/8 min, max 5 — deferred at rate limit, never dropped silently.</pre>
+  <p class="sub">Gateway APIs give device/client inventory and health, not the full event log — events are push syslog/flow, so the relay is the reliable path.</p>
+  <button onclick="toast('Sample: test sent to destination — check that SIEM, logged in Agent Actions')">Send test (sample)</button>
+</section>
+
+<section class="card searchable" id="comparison-trial" data-k="comparison trial existing provider parallel relay tee span flow api poll side by side">
+  <h2>⚖️ Comparison trial — keep your existing provider</h2>
+  <p class="sub">KirraWatch runs in parallel on the same events. No rip-and-replace, no production disruption, rollback is one setting. Prove better analysis — not more alerts.</p>
+  <pre class="mono">A Relay in the middle: gateway (one destination) -> KirraWatch -> copy to your provider
+B Collector tee: your provider also forwards a copy to KirraWatch (production untouched)
+C SPAN/flow duplicate: passive mirror / second flow target (metadata, sFlow sampled)
+D API poll: device/client names + health only — not the full event log
+Compare 2-4 weeks: same-event coverage · plain English · time to investigate · Cases · false alarms · weekly report</pre>
+  <button onclick="toast('Sample scorecard: same alert both sides — device? blocked why? evidence? case? false alarm? Record minutes and clicks.')">Side-by-side scorecard (sample)</button>
+</section>
+
 <section class="card searchable" id="install" data-k="install github download windows exe msi linux">
   <h2>Like the feel? Install the real thing</h2>
   <p>LAN-only, open source (MIT), no subscription. Linux portal, native Windows GUI installer (no Docker/WSL), Windows/Linux agents (EXE/MSI build kits included).</p>
@@ -196,7 +240,7 @@ First open: create admin, enable TOTP/passkey, enrol agents</pre>
   <a href="#overview" id="menuAction">⚠ Action Needed (<span id="menuCount">2</span>)</a>
   <a href="#overview" aria-current="page">Overview</a><a href="#events">Events / Hunt</a>
   <a href="#cases">Cases</a><a href="#agent-actions">Agent Actions</a>
-  <a href="#report">Weekly Report</a><a href="#universal-logs">Universal Logs</a><a href="#os-logs">OS Logs</a><a href="#iso">ISO</a><a href="#windows">Windows</a><a href="#notifications">Notifications</a><a href="#install">Install</a>
+  <a href="#report">Weekly Report</a><a href="#universal-logs">Universal Logs</a><a href="#os-logs">OS Logs</a><a href="#apps">Apps</a><a href="#alert-decisions">Alert decisions</a><a href="#log-forwarder">Log Forwarder</a><a href="#comparison-trial">Comparison trial</a><a href="#iso">ISO</a><a href="#windows">Windows</a><a href="#notifications">Notifications</a><a href="#install">Install</a>
   <a href="#" onclick="toggleMenu();return false">✕ Close</a>
 </nav>
 <div class="dock">
