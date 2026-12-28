@@ -235,7 +235,7 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   KirraWatch webhook (token) or syslog JSON/CEF 5514 — setup guide GUI,
   downloadable integrator script, test alert (compatibility detail in
   docs/WAZUH.md)
-- **KirraWatch Agent 0.3.0** (`agent/`): lightweight Windows/Linux/macOS direct
+- **KirraWatch Agent 0.5.0** (`agent/`): lightweight Windows/Linux/macOS direct
   agent — heartbeat inventory, patch, antivirus, firewall, login, FIM,
   **OS Logs capture** (`--os-logs-once`, `--os-logs-plan`), token + TLS,
   tray/status GUI, sample installers
