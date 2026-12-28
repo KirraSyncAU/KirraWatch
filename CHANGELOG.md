@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-28 — Dropdown panel no longer cut short
+- Dropdown panel is fixed-position above cards (was clipped by card overflow), full responsive width/height with internal scroll, flips up near screen bottom, status text never wraps. Screenshot 25.
+
 ## 2026-12-28 — Grouped searchable dropdowns everywhere
 - Grouped searchable dropdowns: device (grouped by OS + reporting/recent/stale), OS category, user/Event ID/channel, Apps status/score, Agent Actions device/action/status and Patching device/platform/scope are searchable comboboxes with counts, an All option, recent/favourite in this browser, and free-text fallback. Options build automatically from live data (`/api/filter-options`) — no manual list to maintain, so new devices/categories appear on their own and long lists stay short by grouping. Screenshot 24.
 

@@ -5273,7 +5273,7 @@ FILTER_JS = """
  // always allowed if a value is not listed yet.
  var FO=null, panels={};
  var css=document.createElement('style');
- css.textContent='.kwcombo{position:relative;display:inline-block}.kwpanel{position:absolute;z-index:60;left:0;top:100%;min-width:300px;max-width:min(92vw,460px);max-height:340px;overflow:auto;background:#1d1438;border:1px solid #7b5cff;border-radius:10px;padding:8px;box-shadow:0 10px 30px rgba(0,0,0,.5)}.kwpanel h5{margin:8px 4px 4px;color:#f2c14e;font-size:12px;text-transform:uppercase;letter-spacing:.04em}.kwopt{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;background:transparent;color:#f4f1ff;border:0;border-radius:7px;padding:7px 8px;cursor:pointer}.kwopt:hover,.kwopt:focus{background:#3b2566}.kwopt small{color:#b9aede}.kwfav{padding:7px 9px}';
+ css.textContent='.kwcombo{position:relative;display:inline-block}.kwpanel{position:fixed;z-index:9999;min-width:min(320px,calc(100vw - 16px));max-width:min(94vw,520px);max-height:min(70vh,440px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;background:#1d1438;border:1px solid #7b5cff;border-radius:10px;padding:8px;box-shadow:0 14px 40px rgba(0,0,0,.65)}.kwpanel h5{margin:8px 4px 4px;color:#f2c14e;font-size:12px;text-transform:uppercase;letter-spacing:.04em;overflow-wrap:anywhere}.kwopt{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;width:100%;text-align:left;background:transparent;color:#f4f1ff;border:0;border-radius:7px;padding:7px 8px;cursor:pointer}.kwopt:hover,.kwopt:focus{background:#3b2566}.kwopt span{min-width:0;overflow-wrap:anywhere}.kwopt small{color:#b9aede;white-space:nowrap;flex:0 0 auto;padding-top:2px}.kwfav{padding:7px 9px}';
  document.head.appendChild(css);
  function flat(groups){var out=[];(groups||[]).forEach(function(g){(g.options||[]).forEach(function(o){out.push(Object.assign({group:g.group},o))})});return out}
  function storeGet(k){try{return JSON.parse(localStorage.getItem(k)||'[]')}catch(e){return[]}}
@@ -5297,7 +5297,22 @@ FILTER_JS = """
    fav.textContent=f.indexOf(v)>=0?'★':'☆';renderPanel();};
   wrap.appendChild(fav);
   var panel=document.createElement('div');panel.className='kwpanel';panel.hidden=true;
-  panel.setAttribute('role','listbox');wrap.appendChild(panel);panels[input.id]=panel;
+  panel.setAttribute('role','listbox');document.body.appendChild(panel);panels[input.id]=panel;
+  function placePanel(){
+   var r=input.getBoundingClientRect(),vw=window.innerWidth,vh=window.innerHeight;
+   var w=Math.min(Math.max(320,r.width+70),vw-16);
+   panel.style.width=w+'px';
+   panel.style.left=Math.max(8,Math.min(r.left,vw-w-8))+'px';
+   var below=vh-r.bottom-10,above=r.top-10;
+   if(below>=220||below>=above){panel.style.top=(r.bottom+4)+'px';panel.style.bottom='auto';
+    panel.style.maxHeight=Math.max(160,Math.min(440,below))+'px';}
+   else{panel.style.top='auto';panel.style.bottom=(vh-r.top+4)+'px';
+    panel.style.maxHeight=Math.max(160,Math.min(440,above))+'px';}
+  }
+  function showPanel(){renderPanel();panel.hidden=false;placePanel();
+   input.setAttribute('aria-expanded','true')}
+  window.addEventListener('resize',function(){if(!panel.hidden)placePanel()});
+  window.addEventListener('scroll',function(){if(!panel.hidden)placePanel()},true);
   function pick(v,o){input.value=v;remember(input.id,v);panel.hidden=true;
    input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));
    if(onPick)onPick(v,o||{});}
@@ -5322,8 +5337,9 @@ FILTER_JS = """
   }
   input.setAttribute('role','combobox');input.setAttribute('aria-expanded','false');
   input.setAttribute('list',input.id+'-list');input.autocomplete='off';
-  input.addEventListener('focus',function(){renderPanel();panel.hidden=false;input.setAttribute('aria-expanded','true')});
-  input.addEventListener('input',function(){renderPanel();panel.hidden=false;
+  input.addEventListener('focus',showPanel);
+  input.addEventListener('click',showPanel);
+  input.addEventListener('input',function(){showPanel();
    fav.textContent=storeGet('kw-fav-'+input.id).indexOf(input.value.trim())>=0?'★':'☆'});
   input.addEventListener('change',function(){remember(input.id,input.value.trim())});
   input.addEventListener('blur',function(){setTimeout(function(){panel.hidden=true;input.setAttribute('aria-expanded','false')},180)});

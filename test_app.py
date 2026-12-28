@@ -1749,6 +1749,8 @@ class T33(unittest.TestCase):
                        for g in fo["patch_platforms"] for o in g["options"]))
    page=app.render_page(st)
    for frag in ["/api/filter-options","kwcombo","All devices","Favourites",
-                "free text allowed","osDevice","appsScore","patchDevice","dropdowns"]:
+                "free text allowed","osDevice","appsScore","patchDevice","dropdowns",
+                ".kwpanel{position:fixed;z-index:9999","document.body.appendChild(panel)",
+                "placePanel","max-height:min(70vh,440px)","white-space:nowrap"]:
     self.assertIn(frag,page)
   self.assertTrue(os.path.exists("docs/screenshots/24-dropdowns.png"))
