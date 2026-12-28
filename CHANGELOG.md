@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-28 — Events table compressed columns fix
+- Events/Hunt + Investigate evidence tables: minimum table width,
+  horizontal scroll, Time/IP/Action/Port nowrap (monospace IPs),
+  Category/Message readable minimum widths, Create Case nowrap.
+  No more per-character IP wrapping.
+
 ## 2026-12-28 — Report visual summary + Essential Eight expanded + PDF new tab
 - Report tab at a glance: status, KPI numbers, action-mix donut,
   weekly/category bars, Essential Eight donut/gauge/bars, Network

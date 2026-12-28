@@ -87,11 +87,11 @@ html{scroll-behavior:smooth}
 
 <section class="card searchable" id="events" data-k="events hunt create case evidence">
   <h2>Events / Hunt</h2>
-  <table><tr><th>Time</th><th>Device</th><th>What happened (plain English)</th><th></th></tr>
+  <div style="overflow-x:auto"><table style="min-width:900px"><tr><th style="white-space:nowrap">Time</th><th>Device / IP</th><th>What happened (plain English)</th><th></th></tr>
   <tr><td>09:41</td><td>demo-unknown<br><span class="mono">192.0.2.77</span></td><td>Unknown device joined Wi-Fi <span class="badge b-amber">check</span></td><td><button onclick="createCase('Unknown device demo-unknown')">Create Case</button></td></tr>
   <tr><td>09:12</td><td>demo-office-pc<br><span class="mono">192.0.2.41</span></td><td>6 security updates waiting <span class="badge b-red">patch</span></td><td><button onclick="createCase('Patch demo-office-pc')">Create Case</button></td></tr>
-  <tr><td>08:57</td><td>demo-server<br><span class="mono">192.0.2.10</span></td><td>Blocked port scan from 198.51.100.23 — stopped, nothing got in <span class="badge b-green">blocked</span></td><td><button onclick="createCase('Port scan blocked')">Create Case</button></td></tr></table>
-  <p class="sub">One button creates a Case with evidence, mitigation suggestions and a tickable checklist already filled in.</p>
+  <tr><td>08:57</td><td>demo-server<br><span class="mono">192.0.2.10</span></td><td>Blocked port scan from 198.51.100.23 — stopped, nothing got in <span class="badge b-green">blocked</span></td><td><button onclick="createCase('Port scan blocked')">Create Case</button></td></tr></table></div>
+  <p class="sub">Events table scrolls sideways on narrow screens — time and IPs stay on one line, no compressed columns. One button creates a Case with evidence, mitigation suggestions and a tickable checklist already filled in.</p>
 </section>
 
 <section class="card searchable" id="cases" data-k="cases checklist auto-close verified">

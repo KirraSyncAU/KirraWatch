@@ -413,3 +413,5 @@ Security standard (all Kirra apps, Essential Eight): [docs/SECURITY-ESSENTIAL-EI
 - Settings left submenu: General, Notifications, Ticketing, Log Forwarder, Security, Log Receiver — one panel at a time.
 
 **Report at a glance:** Report tab opens with a visual summary — status, big KPI numbers (events/blocked/allowed/serious/failed logins/open cases/Essential Eight/warnings), donut chart for action mix and Essential Eight, bar charts for weekly totals and top categories, Network Health chart, and all 8 Essential Eight controls expanded with evidence bars (evidence seen, not a maturity score; evidence/gap/action/source each). **Open detailed report (new tab)** and **Open PDF (new tab)** show the full formatted report (warnings, evidence, devices, Network Health, Agent Actions, Essential Eight); **Download PDF** saves it. Screenshot 29 (sample).
+
+**Events table:** fixed compressed columns — table has a minimum width with horizontal scroll on narrow screens; Time, Action, Source/Dest IP and Port stay on one line (monospace IPs), Category/Message keep readable minimum widths, Create Case button never wraps. Same for Investigate evidence table.

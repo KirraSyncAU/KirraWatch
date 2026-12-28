@@ -2067,3 +2067,21 @@ class T41(unittest.TestCase):
    for frag in ["Report — at a glance","6/8","Essential Eight — all expanded",
                 "Open PDF (new tab)"]:
     self.assertIn(frag,demo)
+
+class T42(unittest.TestCase):
+ def test_events_table_not_compressed_ip_nowrap_scroll(self):
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   page=app.render_page(st)
+   for frag in ["#events,.evtable{min-width:1420px",
+                "#events td,#events th,.evtable td,.evtable th{overflow-wrap:normal",
+                "min-width:148px;white-space:nowrap;font-family:ui-monospace",
+                "#events th:nth-child(9),#events td:nth-child(9){min-width:340px",
+                "#events .casebtn,.evtable .casebtn{white-space:nowrap}",
+                "Table scrolls sideways on narrow screens",
+                "class=evtable"]:
+    self.assertIn(frag,page)
+   demo=open("demo/index.html").read()
+   self.assertEqual(demo,open("docs/demo/index.html").read())
+   self.assertIn("overflow-x:auto",demo)
+   self.assertIn("no compressed columns",demo)
