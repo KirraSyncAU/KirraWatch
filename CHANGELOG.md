@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-28 — Integrations: KirraWatch main settings first
+- Integrations now opens on ⭐ KirraWatch — main settings (first
+  submenu panel, default): live status, agent token show/copy/hide +
+  generate new (moved out of the Wazuh card), receiver ports table
+  (portal, HTTPS, syslog, NetFlow/IPFIX, sFlow, SNMP traps, API/
+  webhook/file import, KirraWatch Agent) with per-receiver status,
+  agents reporting and heartbeat interval from /api/config main
+  (no secrets exposed). Wazuh/others follow as optional add-ons.
+  Demo/docs updated.
+
 ## 2026-12-28 — Events table compressed columns fix
 - Events/Hunt + Investigate evidence tables: minimum table width,
   horizontal scroll, Time/IP/Action/Port nowrap (monospace IPs),

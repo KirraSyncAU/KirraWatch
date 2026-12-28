@@ -2085,3 +2085,18 @@ class T42(unittest.TestCase):
    self.assertEqual(demo,open("docs/demo/index.html").read())
    self.assertIn("overflow-x:auto",demo)
    self.assertIn("no compressed columns",demo)
+
+class T43(unittest.TestCase):
+ def test_integrations_main_settings_first(self):
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db")); page=app.render_page(st)
+   for frag in ["id=kwMainCard","⭐ KirraWatch — main settings","kw_main_state",
+                "kw_port_syslog","kw_port_netflow","kw_port_sflow","kw_port_snmp",
+                "kw_st_agent","default:'kirrawatch-main'",
+                "{id:'kirrawatch-main',label:'⭐ KirraWatch — main settings'"]:
+    self.assertIn(frag,page)
+   self.assertLess(page.index("kwMainCard"),page.index("Wazuh SIEM"))
+   self.assertLess(page.index("agent_token_password"),page.index("Wazuh SIEM"))
+   demo=open("demo/index.html").read()
+   self.assertEqual(demo,open("docs/demo/index.html").read())
+   self.assertIn("main settings first",demo)
