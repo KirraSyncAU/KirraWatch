@@ -79,7 +79,11 @@ class PatchExecutor:
         if p["nonce"] in self.seen:
             raise JobRejected("replayed job rejected")
         pkgs = p.get("packages") or []
-        if not isinstance(pkgs, list) or any(not PKG_RE.match(str(x)) for x in pkgs):
+        if not isinstance(pkgs, list):
+            raise JobRejected("package list contains an invalid name")
+        if action in ("app_startup_toggle","app_open_location"):
+            validate_app_packages(action, pkgs)  # strict per-action rules below
+        elif any(not PKG_RE.match(str(x)) for x in pkgs):
             raise JobRejected("package list contains an invalid name")
         if p.get("reboot") and action != "reboot_device":
             raise JobRejected("reboot is never bundled with patching — separate consent")
@@ -91,9 +95,11 @@ class PatchExecutor:
         p = self.verify(job, now=now)
         if p.get("action", "").startswith(("windows_", "winget_")):
             validate_windows_packages(p["action"], p.get("packages") or [])
+        if p.get("action", "").startswith("app_"):
+            validate_app_packages(p["action"], p.get("packages") or [])
         self.seen.add(p["nonce"])  # consume before running: no retry-replay
         runner = self.runner
-        if p.get("action", "").startswith(("windows_", "winget_")) and isinstance(runner, MockAptExecutor):
+        if p.get("action", "").startswith(("windows_", "winget_", "app_")) and isinstance(runner, MockAptExecutor):
             runner = MockWindowsExecutor()
         return runner.run(p)
 
@@ -179,12 +185,35 @@ ALLOWED_ACTIONS.update({
     "winget_app_update": "apps",
     "winget_check_update": "apps_check",   # read-only check
     "winget_app_uninstall": "apps_uninstall",  # one-time consent only
+    "app_startup_toggle": "apps_startup",      # one-time consent only
+    "app_open_location": "apps_open_location", # one-time consent only
 })
+STARTUP_ENTRY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 +._-]{0,159}$")
+# Install location: Windows path, no quotes/semicolons/newlines/shell chars.
+LOCATION_RE = re.compile(r"^[A-Za-z]:\\[^\"<>:|?*;\r\n]{1,490}$")
+
+def validate_app_packages(action, packages):
+    pkgs = [str(x) for x in (packages or [])]
+    if len(pkgs) != 1:
+        raise JobRejected("app action job must name exactly one app/entry")
+    if action == "app_startup_toggle" and not STARTUP_ENTRY_RE.match(pkgs[0]):
+        raise JobRejected(f"invalid startup entry name: {pkgs[0]!r}")
+    if action == "app_open_location" and not LOCATION_RE.match(pkgs[0]):
+        raise JobRejected(f"invalid install location: {pkgs[0]!r}")
+    return pkgs
 KB_RE = re.compile(r"^KB\d{6,8}$", re.I)
 WINGET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._-]*(\.[A-Za-z0-9][A-Za-z0-9+._-]*)+$")
 
 def validate_windows_packages(action, packages):
     pkgs = [str(x) for x in (packages or [])]
+    if action == "app_open_location":
+        return [["explorer.exe", "/select,", validate_app_packages(action, packages)[0]]]
+    if action == "app_startup_toggle":
+        # Fixed script constant; entry name is a validated argument only.
+        return [["powershell.exe", "-NoProfile", "-NonInteractive",
+                 "-ExecutionPolicy", "Bypass", "-Command",
+                 WINDOWS_STARTUP_SCRIPT, "-Entry",
+                 validate_app_packages(action, packages)[0]]]
     if action in ("windows_security_update", "windows_all_update"):
         bad = [x for x in pkgs if not KB_RE.match(x)]
     elif action in ("winget_app_update","winget_check_update","winget_app_uninstall"):
@@ -230,11 +259,30 @@ def windows_argv(action, packages):
     if action == "winget_app_uninstall":
         return [["winget", "uninstall", "--id", x, "--exact", "--silent",
                  "--accept-source-agreements", "--disable-interactivity"] for x in pkgs]
+    if action == "app_open_location":
+        return [["explorer.exe", "/select,", validate_app_packages(action, packages)[0]]]
+    if action == "app_startup_toggle":
+        # Fixed script constant; entry name is a validated argument only.
+        return [["powershell.exe", "-NoProfile", "-NonInteractive",
+                 "-ExecutionPolicy", "Bypass", "-Command",
+                 WINDOWS_STARTUP_SCRIPT, "-Entry",
+                 validate_app_packages(action, packages)[0]]]
     if action in ("windows_security_update", "windows_all_update"):
         return [["powershell.exe", "-NoProfile", "-NonInteractive",
                  "-ExecutionPolicy", "Bypass", "-Command",
                  WINDOWS_UPDATE_SCRIPT, "-Kb"] + pkgs]
     raise JobRejected(f"action not allowlisted: {action!r}")
+
+# Fixed script (never portal-supplied): report the named startup entry.
+# Toggling is intentionally NOT implemented for real yet — sample/mock
+# only until verified on a named test device (registry Run / Startup
+# folder / Task Scheduler entries differ; guessing could break sign-in).
+WINDOWS_STARTUP_SCRIPT = r"""
+param([Parameter(Mandatory=$true)][string]$Entry)
+$found = Get-CimInstance Win32_StartupCommand | Where-Object { $_.Name -eq $Entry }
+if ($found) { Write-Output ("startup entry found: " + $found.Name + " at " + $found.Location) }
+else { Write-Output 'startup entry not found'; exit 2 }
+"""
 
 def parse_winget_upgrade(text):
     """Parse `winget upgrade` table -> [{id,name,version,available}]."""
@@ -262,14 +310,16 @@ class MockWindowsExecutor:
     sample = True
     def run(self, payload):
         action = payload.get("action")
-        pkgs = validate_windows_packages(action, payload.get("packages") or [])
+        pkgs = (validate_app_packages(action, payload.get("packages") or [])
+                if str(action).startswith("app_") else
+                validate_windows_packages(action, payload.get("packages") or []))
         updates = payload.get("updates") or []
         reboot = any(u.get("reboot") for u in updates)
         return {"ok": True, "sample": True, "patched": pkgs,
                 "reboot_required": reboot, "reboot_done": False,
                 "restore_point": "sample — real run creates a restore point first where System Protection is on",
                 "message": (f"SAMPLE: simulated Windows {payload.get('scope')} "
-                            f"{'check' if action=='winget_check_update' else 'uninstall' if action=='winget_app_uninstall' else 'update'} of "
+                            f"{'check' if action=='winget_check_update' else 'uninstall' if action=='winget_app_uninstall' else 'startup toggle' if action=='app_startup_toggle' else 'open location' if action=='app_open_location' else 'update'} of "
                             f"{len(pkgs)} item(s) ({', '.join(pkgs)}); nothing was changed."),
                 "rollback_note": "Sample — no rollback needed. Real: restore point + update history; no automatic rollback promise."}
 
@@ -284,6 +334,9 @@ class WindowsExecutor:
                               "on a named test device with Rasel's approval")
         if payload.get("action") == "reboot_device":
             raise JobRejected("real reboot disabled (sample) — separate confirmation on a named test device only")
+        if str(payload.get("action")).startswith("app_"):
+            raise JobRejected("real startup-toggle/open-location disabled (sample) — "
+                              "enable only after verification on a named test device")
         import subprocess
         results = []
         for argv in windows_argv(payload["action"], payload.get("packages") or []):

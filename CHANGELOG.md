@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-28 — Apps Action menu expanded
+- Row Action ▾ now grouped: Investigate app (score reasons, related
+  Events/OS Logs counts, duplicates, next steps, copyable summary),
+  Create Case (open, deduped), Search Events, Search OS Logs, Copy
+  details; Keep / Ignore / Review later; Check update / Update /
+  Uninstall (winget); Turn startup on/off + Open location as signed
+  allowlisted SAMPLE agent jobs (one-time consent + Confirm-it's-you,
+  executor validation, real run refused until named test device).
+- Agent reports install location + startup entry name; last winget
+  check preserved across inventory re-reports. Demo/docs updated.
+
 ## 2026-12-28 — Settings submenu redesign
 - Settings: left submenu General / Notifications / Ticketing / Log Forwarder / Security / Log Receiver, one panel at a time (was all cards everywhere), last choice remembered, mobile sideways scroll, floating dock unchanged. Apps text wraps, no right-side cut.
 

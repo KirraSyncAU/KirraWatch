@@ -446,7 +446,7 @@ connectors yet; syslog TLS is planned, use LAN + allowlist meanwhile.
   Apps row + decision, suppression hides alert, forwarder test arrives
   in each destination SIEM, Agent Actions shows all three.
 
-**Action menu (28 Dec 2026):** each Apps row has **Action ▾ — Check update / Update… / Uninstall…**. Check update is winget read-only and flags older → newer. Update/Uninstall need your consent (Update: this once or always app updates; Uninstall: one-time only) plus Confirm-it's-you, and run as a signed allowlisted winget job on the device agent — no arbitrary shell/PowerShell from the portal, unknown winget id is blocked (use Windows Settings > Apps). Every action creates/links a Case, logs Agent Actions in plain English, and auto-closes only when verified. SAMPLE mock executor for now: nothing really updates/uninstalls until the real executor is enabled on a named test device.
+**Action menu (28 Dec 2026):** each Apps row has **Action ▾ — Investigate app (score reasons, related Events/OS Logs, next steps), Create Case, Search Events, Search OS Logs, Copy details, Keep / Ignore / Review later, Check update (winget read-only, older → newer), Update/Uninstall, Turn startup on/off and Open location — device actions only with consent (Update: once or always app updates; Uninstall/startup/open-location: one-time only) + Confirm-it's-you, signed allowlisted agent job, no arbitrary shell, unknown winget id/location blocked plainly, Case + Agent Actions (SAMPLE mock executor — nothing really changes yet). Agent reports install location + startup entry name (update agent + re-run inventory to fill them).
 
 ## 18. Comparison / trial mode SOP (existing provider stays)
 

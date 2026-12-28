@@ -301,20 +301,21 @@ All: bookmark/offset dedupe, offline queue capped, rate limit per cycle,
 # KirraWatch NEVER auto-uninstalls. Agent only lists; portal scores with
 # reasons and a person decides Keep/Ignore/Review later/Remove confirmed.
 def _startup_names():
-    names=set(); system=platform.system()
+    """casefold name -> original entry name (for startup toggle jobs)."""
+    names={}; system=platform.system()
     try:
         if system=="Windows":
             out=run('powershell -NoProfile -Command "Get-CimInstance Win32_StartupCommand | Select-Object -ExpandProperty Name"',60)
-            names={x.strip().casefold() for x in out.splitlines() if x.strip()}
+            names={x.strip().casefold():x.strip() for x in out.splitlines() if x.strip()}
         elif system=="Linux":
             for d in (os.path.expanduser("~/.config/autostart"),"/etc/xdg/autostart"):
                 if os.path.isdir(d):
                     for fn in os.listdir(d):
-                        if fn.endswith(".desktop"): names.add(fn[:-8].casefold())
+                        if fn.endswith(".desktop"): names[fn[:-8].casefold()]=fn[:-8]
         elif system=="Darwin":
             for d in (os.path.expanduser("~/Library/LaunchAgents"),"/Library/LaunchAgents"):
                 if os.path.isdir(d):
-                    for fn in os.listdir(d): names.add(fn.rsplit(".",1)[0].casefold())
+                    for fn in os.listdir(d): names[fn.rsplit(".",1)[0].casefold()]=fn.rsplit(".",1)[0]
     except Exception:
         pass
     return names
@@ -328,7 +329,7 @@ def collect_installed_apps(cfg=None):
                 "'HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',"
                 "'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue | "
                 "Where-Object {$_.DisplayName} | Select-Object DisplayName,Publisher,DisplayVersion,"
-                "EstimatedSize,InstallDate,UninstallString | ConvertTo-Json -Compress")
+                "EstimatedSize,InstallDate,InstallLocation,UninstallString | ConvertTo-Json -Compress")
             rows=json.loads(run('powershell -NoProfile -Command "%s"'%ps.replace('"','\\"'),90) or "[]")
             if isinstance(rows,dict): rows=[rows]
             for r in rows or []:
@@ -339,6 +340,8 @@ def collect_installed_apps(cfg=None):
                     "size_mb":round(float(r.get("EstimatedSize") or 0)/1024,1),
                     "install_date":str(r.get("InstallDate") or ""),"last_used":"",
                     "startup":name.casefold() in startup,
+                    "startup_name":startup.get(name.casefold(),""),
+                    "install_location":str(r.get("InstallLocation") or ""),
                     "uninstall_hint":"Windows Settings > Apps (or vendor uninstaller)"})
         elif system=="Linux":
             if shutil.which("dpkg-query"):
@@ -350,6 +353,7 @@ def collect_installed_apps(cfg=None):
                             "version":p[1],"size_mb":round(float(p[2] or 0)/1024,1),
                             "install_date":"","last_used":"",
                             "startup":p[0].casefold() in startup,
+                            "startup_name":startup.get(p[0].casefold(),""),
                             "uninstall_hint":"apt remove (admin, after user confirms)"})
             elif shutil.which("rpm"):
                 out=run(["rpm","-qa","--queryformat","%{NAME}\t%{VERSION}\t%{SIZE}\t%{VENDOR}\n"],90)
@@ -360,6 +364,7 @@ def collect_installed_apps(cfg=None):
                             "version":p[1],"size_mb":round(float(p[2] or 0)/1048576,1),
                             "install_date":"","last_used":"",
                             "startup":p[0].casefold() in startup,
+                            "startup_name":startup.get(p[0].casefold(),""),
                             "uninstall_hint":"dnf remove (admin, after user confirms)"})
             elif shutil.which("pacman"):
                 for ln in run(["pacman","-Q"],60).splitlines():
@@ -368,6 +373,7 @@ def collect_installed_apps(cfg=None):
                         apps.append({"name":p[0],"publisher":"","version":p[1],"size_mb":0,
                             "install_date":"","last_used":"",
                             "startup":p[0].casefold() in startup,
+                            "startup_name":startup.get(p[0].casefold(),""),
                             "uninstall_hint":"pacman -R (admin, after user confirms)"})
         elif system=="Darwin":
             for base in ("/Applications",os.path.expanduser("~/Applications")):
@@ -380,6 +386,8 @@ def collect_installed_apps(cfg=None):
                     apps.append({"name":name,"publisher":"","version":"","size_mb":0,
                         "install_date":mtime,"last_used":"",
                         "startup":name.casefold() in startup,
+                        "startup_name":startup.get(name.casefold(),""),
+                        "install_location":path,
                         "uninstall_hint":"Drag app to Trash / vendor uninstaller (after user confirms)"})
     except Exception as e:
         return [{"name":"KirraWatch apps inventory error","publisher":"KirraWatch",
@@ -404,11 +412,15 @@ def send_apps(cfg, apps=None):
         return json.loads(r.read() or b"{}")
 APPS_PLAN="""KirraWatch Installed Apps — suggestions only, user confirms
 Agent lists name/publisher/version/size/install date/last used (where OS
-provides it)/start-up for Windows (uninstall registry), Linux (dpkg/rpm/
-pacman) and macOS (/Applications). Portal scores likely unused/rubbish
-with plain-English reasons + reclaimable MB. KirraWatch NEVER
-auto-uninstalls: Keep / Ignore / Review later / Remove confirmed, then
-uninstall in the OS before imaging and re-run inventory."""
+provides it)/start-up (+ entry name)/install location for Windows
+(uninstall registry), Linux (dpkg/rpm/pacman) and macOS (/Applications).
+Portal scores likely unused/rubbish with plain-English reasons +
+reclaimable MB. KirraWatch NEVER auto-uninstalls: Keep / Ignore /
+Review later / Remove confirmed, then uninstall in the OS before
+imaging and re-run inventory. Row Action menu: Investigate, Create
+Case, Search Events/OS Logs, Copy details, Check update, Update/
+Uninstall/startup-toggle/open-location only with consent +
+Confirm-it's-you as signed allowlisted sample jobs."""
 
 def collect(cfg):
     inv = inventory()

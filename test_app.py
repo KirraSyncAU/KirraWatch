@@ -1826,3 +1826,63 @@ class T34(unittest.TestCase):
                 "/api/apps/action","always app updates","no arbitrary shell",
                 "setnav","setpanel","Log Receiver","kirrawatch-settings","overflow-wrap:anywhere"]:
     self.assertIn(frag,page)
+
+class T35(unittest.TestCase):
+ def test_apps_action_investigate_case_startup_open_location(self):
+  import copy, sys
+  sys.path.insert(0,"agent")
+  import patch_executor as pe
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db")); cfg=copy.deepcopy(app.DEFAULT_CONFIG)
+   app.ingest_apps(st,[{"name":"ShareX","publisher":"ShareX Team","version":"16.1.0",
+                        "size_mb":20,"startup":True,"startup_name":"ShareX",
+                        "install_location":r"C:\Program Files\ShareX"},
+                       {"name":"Mystery App","publisher":"","version":"1.0","startup":True}],
+                   "demo-office-pc","windows")
+   apps={a["name"]:a for a in app.apps_list(st)["apps"]}
+   sharex, mystery = apps["ShareX"], apps["Mystery App"]
+   self.assertEqual(sharex["install_location"],r"C:\Program Files\ShareX")
+   self.assertEqual(sharex["startup_name"],"ShareX")
+   # Investigate: read-only, no winget needed, related counts + next steps
+   r=app.app_action(st,cfg,mystery["id"],"investigate","rasel")
+   self.assertTrue(r["ok"] and r["next_steps"] and "Mystery App" in r["copy_text"],r)
+   # Create Case: open, deduped, not auto-closed
+   c1=app.app_action(st,cfg,sharex["id"],"create_case","rasel")
+   c2=app.app_action(st,cfg,sharex["id"],"create_case","rasel")
+   self.assertTrue(c1["ok"] and c1["case_created"] and not c1["auto_closed"],c1)
+   self.assertEqual(c1["case_id"],c2["case_id"]); self.assertFalse(c2["case_created"])
+   # Startup toggle: one-time consent only, sample signed job
+   self.assertFalse(app.app_action(st,cfg,sharex["id"],"startup_toggle","rasel")["ok"])
+   self.assertFalse(app.app_action(st,cfg,sharex["id"],"startup_toggle","rasel",consent="always_apps")["ok"])
+   r2=app.app_action(st,cfg,sharex["id"],"startup_toggle","rasel",consent="once")
+   self.assertTrue(r2["ok"] and r2["sample"] and "startup OFF" in r2["message"],r2)
+   # Open location: known location sample; unknown blocked plainly
+   r3=app.app_action(st,cfg,sharex["id"],"open_location","rasel",consent="once")
+   self.assertTrue(r3["ok"] and "Explorer" in r3["message"],r3)
+   r4=app.app_action(st,cfg,mystery["id"],"open_location","rasel",consent="once")
+   self.assertFalse(r4["ok"]); self.assertIn("No install location",r4["error"])
+   acts={a["action"] for a in app.agent_actions_list(st)}
+   self.assertTrue({"apps_investigate","apps_create_case","apps_startup_toggle",
+                    "apps_open_location"}<=acts,acts)
+   jobs=[j["action"] for j in st.query("SELECT action FROM patch_jobs ORDER BY id")]
+   self.assertEqual(jobs,["app_startup_toggle","app_open_location"])
+   # Executor allowlist/validation, mock only, no shell
+   key=pe.derive_device_key("m","demo-office-pc")
+   for action,scope,pkg in [("app_startup_toggle","apps_startup","ShareX"),
+                            ("app_open_location","apps_open_location",r"C:\Program Files\ShareX")]:
+    job=pe.sign_job({"job_id":"j-"+action,"device":"demo-office-pc","action":action,
+      "scope":scope,"packages":[pkg],"nonce":"n-"+action,
+      "expires_at":9999999999,"reboot":False},key)
+    out=pe.PatchExecutor("demo-office-pc",key).run(job)
+    self.assertTrue(out["ok"] and out["sample"],out)
+   with self.assertRaises(pe.JobRejected):
+    pe.validate_app_packages("app_open_location",[r'C:\x"; rm -rf'])
+   with self.assertRaises(pe.JobRejected):
+    pe.validate_app_packages("app_startup_toggle",["bad;name"])
+   with self.assertRaises(pe.JobRejected):
+    pe.WindowsExecutor(allow_real=True).run({"action":"app_startup_toggle","packages":["ShareX"]})
+   page=app.render_page(st)
+   for frag in ["Investigate app","Create Case","Search Events","Search OS Logs",
+                "Copy details","Turn startup","Open location","appInvestigatePanel",
+                "appCopyDetails","appSearchOsLogs","Your decision"]:
+    self.assertIn(frag,page)

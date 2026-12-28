@@ -143,11 +143,7 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   auto-uninstalls** — Keep / Ignore / Review later / Remove confirmed,
   then uninstall in the OS before imaging and re-run inventory. Decisions
   audited + Agent Actions, preserved across agent re-reports.
-  Each row **Action ▾**: Check update (winget read-only, older → newer),
-  Update/Uninstall only with consent (once / always app updates;
-  uninstall one-time) + Confirm-it's-you, signed allowlisted winget job,
-  no arbitrary shell, unknown winget id blocked, Case + Agent Actions
-  (SAMPLE mock executor). API: `POST /api/agent/apps`, `GET /api/apps`,
+  Each row **Action ▾**: Investigate app (score reasons, related Events/OS Logs, next steps), Create Case, Search Events, Search OS Logs, Copy details, Keep / Ignore / Review later, Check update (winget read-only, older → newer), Update/Uninstall, Turn startup on/off and Open location — device actions only with consent (Update: once or always app updates; Uninstall/startup/open-location: one-time only) + Confirm-it's-you, signed allowlisted agent job, no arbitrary shell, unknown winget id/location blocked plainly, Case + Agent Actions (SAMPLE mock executor — nothing really changes yet). API: `POST /api/agent/apps`, `GET /api/apps`,
   `POST /api/apps/status`, `POST /api/apps/action`;
   agent `--apps-once`, `--apps-plan`.
 - **Alert decisions — Confirm / False alarm / Ignore:** Cases → Alert

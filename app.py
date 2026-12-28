@@ -3175,10 +3175,22 @@ def ingest_apps(store, items, device="", os_kind="", actor="agent"):
                  "last_used":str(x.get("last_used") or "")[:40],
                  "startup":1 if x.get("startup") else 0,
                  "uninstall_hint":str(x.get("uninstall_hint") or x.get("uninstall") or "")[:300],
+                 "install_location":str(x.get("install_location") or x.get("location") or "")[:500],
+                 "startup_name":str(x.get("startup_name") or "")[:160],
                  "winget_id":str(x.get("winget_id") or "")[:120]}
             dup=max(0,names.get(app["name"].casefold(),1)-1)
             score,reasons,label=app_suggestion(app,dup)
             key=_app_key(app)
+            # Preserve last winget check across agent re-reports.
+            _old=store.query("SELECT raw FROM installed_apps WHERE device_key=? AND app_key=?",
+                             (device.casefold(),key))
+            if _old:
+                try: _oraw=json.loads(_old[0].get("raw") or "{}")
+                except Exception: _oraw={}
+                for _k in ("latest_version","update_available","update_checked_at"):
+                    if _k in _oraw: app[_k]=_oraw[_k]
+                if not app.get("winget_id") and _oraw.get("winget_id"):
+                    app["winget_id"]=_oraw["winget_id"]
             # Preserve a human decision across agent re-reports.
             store.db.execute(
               "INSERT INTO installed_apps(device_key,device,os,app_key,name,publisher,version,size_mb,"
@@ -3225,6 +3237,8 @@ def apps_list(store, device="", os_kind="", status="", q="", min_score=0, limit=
         r["latest_version"]=_raw.get("latest_version","")
         r["update_available"]=_raw.get("update_available")
         r["update_checked_at"]=_raw.get("update_checked_at","")
+        r["install_location"]=_raw.get("install_location","")
+        r["startup_name"]=_raw.get("startup_name","")
         r.pop("raw",None)
     total_mb=sum(float(r.get("size_mb") or 0) for r in rows)
     reclaim=sum(float(r.get("size_mb") or 0) for r in rows
@@ -3397,7 +3411,12 @@ WINGET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._-]*(\.[A-Za-z0-9][A-Za-z0-9
 WINGET_SAMPLE_LATEST = {"Google.Chrome":"131.0.6778.86","Microsoft.VisualStudioCode":"1.96.2",
  "ShareX.ShareX":"17.0.0","OpenShot.OpenShot":"3.3.0","Mozilla.Firefox":"133.0"}
 APP_ACTION_KINDS = {"check":"winget_check_update","update":"winget_app_update",
-                    "uninstall":"winget_app_uninstall"}
+                    "uninstall":"winget_app_uninstall",
+                    "startup_toggle":"app_startup_toggle",
+                    "open_location":"app_open_location",
+                    "investigate":None,"create_case":None}
+# Device-changing / device-touching kinds: one-time consent + step-up.
+APP_STEPUP_KINDS = ("update","uninstall","startup_toggle","open_location")
 def winget_id_for(app):
     wid=str((app or {}).get("winget_id") or "").strip()
     if WINGET_ID_RE.match(wid): return wid
@@ -3414,10 +3433,12 @@ def _app_case(store, app, actor, kind):
       "AND lower(device)=lower(?) AND category='apps' AND title LIKE ? ORDER BY id DESC LIMIT 1",
       (app["device"],"%"+app["name"][:60]+"%"))
     checklist=[{"text":t,"done":False} for t in (
-      "Consent + Confirm-it's-you recorded (Update/Uninstall only)",
-      "Signed allowlisted winget job verified by agent (no arbitrary shell)",
+      "Investigate: score reasons, publisher/version, related Events + OS Logs checked",
+      "Decide Keep / Ignore / Review later / Update / Uninstall / startup off",
+      "Consent + Confirm-it's-you recorded for any device action",
+      "Signed allowlisted agent job verified (no arbitrary shell)",
       "Result reported in plain English + Agent Actions",
-      "Re-check inventory/version verified before closing",
+      "Re-check inventory/version/startup verified before closing",
       "Close only when verified; reopen if it returns")]
     if rows:
         cid=rows[0]["id"]
@@ -3431,8 +3452,9 @@ def _app_case(store, app, actor, kind):
           "INSERT INTO cases(created,updated,title,severity,status,assignee,notes,event_ref,due,evidence,source,device,device_ip,category,event_fingerprint,checklist)"
           " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           (now,now,f"App {kind}: {app['name']} — {label}","medium","open",actor,
-           "Mitigation: check winget update first; update/uninstall only with consent + Confirm-it's-you; "
-           "signed allowlisted job; verify version/inventory after; close only when verified.",
+           "Mitigation: Investigate first (score reasons, related Events/OS Logs); Keep/Ignore/Review, "
+           "or check winget update; update/uninstall/startup/open-location only with consent + "
+           "Confirm-it's-you, signed allowlisted job; verify inventory after; close only when verified.",
            f"apps:{app['device'].casefold()}:{app['id']}","",
            f"App: {app['name']} {app.get('version','')}\nDevice: {label}\nWinget: {winget_id_for(app) or 'unknown'}",
            label,app["device"],"","apps",f"apps:{app['device'].casefold()}:{app['id']}",
@@ -3442,21 +3464,103 @@ def _app_case(store, app, actor, kind):
           (cid,now,label,"created",f"App case auto-created for {app['name']} on {label}. Auto-closes only when verified."))
         store.db.commit()
     return cid, True, label
+def app_investigate(store, app):
+    """Plain-English app investigation: score reasons, duplicates, related
+    Events/OS Logs on the device, update state, next steps. Read-only."""
+    label=agent_label(store,app["device"],"")
+    try: raw=json.loads(app.get("raw") or "{}")
+    except Exception: raw={}
+    try: reasons=json.loads(app.get("reasons") or "[]")
+    except Exception: reasons=[]
+    wid=winget_id_for({**app,**raw})
+    like="%"+str(app["name"])[:80]+"%"
+    ev=store.query("SELECT COUNT(*) c,MAX(ts) last FROM events WHERE lower(device)=lower(?) "
+                   "AND (message LIKE ? OR raw LIKE ? OR explanation LIKE ?)",
+                   (app["device"],like,like,like))[0]
+    osl=store.query("SELECT COUNT(*) c,MAX(ts) last FROM events WHERE vendor='os-log' "
+                    "AND lower(device)=lower(?) AND (message LIKE ? OR raw LIKE ? OR explanation LIKE ?)",
+                    (app["device"],like,like,like))[0]
+    dups=store.query("SELECT device,version,status FROM installed_apps WHERE lower(name)=lower(?) "
+                     "AND id!=? ORDER BY device,version LIMIT 50",(app["name"],app["id"]))
+    score=int(app.get("suggestion_score") or 0)
+    verdict=("Likely unused/rubbish — review for removal" if score>=50 else
+             "Check if still needed" if score>=25 else "Looks in use / low concern")
+    steps=[]
+    if raw.get("update_available"):
+        steps.append(f"Update available ({app.get('version','?')} -> {raw.get('latest_version','?')}): Action > Update with consent + Confirm-it's-you.")
+    elif wid:
+        steps.append("Action > Check update (winget, read-only) to see if a newer version exists.")
+    else:
+        steps.append("No known winget id: update/uninstall in Windows Settings > Apps; KirraWatch will not guess commands.")
+    if app.get("startup"):
+        steps.append("Starts at logon: Action > Turn startup off (consent + Confirm-it's-you, sample) if it slows sign-in.")
+    steps.append("Decide Keep / Ignore / Review later, or Create Case to track removal before imaging.")
+    if ev["c"] or osl["c"]:
+        steps.append("Related activity found: Action > Search Events / Search OS Logs for the timeline.")
+    plain=(f"{app['name']} {app.get('version') or '(version unknown)'} on {label} "
+           f"({app.get('os') or 'unknown OS'}), publisher {app.get('publisher') or 'unknown'}, "
+           f"{float(app.get('size_mb') or 0):,.0f} MB, installed {app.get('install_date') or 'unknown'}, "
+           f"last used {app.get('last_used') or 'unknown'}, "
+           f"{'starts at logon' if app.get('startup') else 'does not start at logon'}, "
+           f"decision: {app.get('status','review')}. Score {score}/100 — {verdict}. "
+           +(("Reasons: "+"; ".join(reasons)+". ") if reasons else "No suggestion reasons. ")
+           +f"Related on this device: {ev['c']} event(s), {osl['c']} OS Log event(s) mentioning it. "
+           +f"Same app elsewhere/other versions: {len(dups)}. "
+           +(f"Install location: {raw.get('install_location')}. " if raw.get("install_location") else
+             "Install location not reported yet (agent update + inventory refresh fills it). ")
+           +(f"Winget: {wid}." if wid else "Winget: no known id."))
+    copy_text=(plain+"\nNext steps:\n"+"\n".join("- "+s for s in steps)
+               +f"\nDevice: {app['device']}  App id: {app['id']}  Agent: {label}")
+    return {"ok":True,"kind":"investigate","agent_label":label,"winget_id":wid,
+            "score":score,"verdict":verdict,"reasons":reasons,
+            "related_events":ev["c"],"related_events_last":ev["last"] or "",
+            "related_os_logs":osl["c"],"related_os_logs_last":osl["last"] or "",
+            "duplicates":dups,"next_steps":steps,
+            "install_location":raw.get("install_location",""),
+            "startup":bool(app.get("startup")),"status":app.get("status","review"),
+            "message":plain,"copy_text":copy_text}
 def app_action(store, cfg, app_id, kind, actor, consent="", cfg_path=None):
-    """kind check|update|uninstall. Caller verified admin session and, for
-    update/uninstall, Confirm-it's-you step-up. Consent enforced here."""
+    """kind investigate|create_case|check|update|uninstall|startup_toggle|
+    open_location. Caller verified admin session and, for APP_STEPUP_KINDS,
+    Confirm-it's-you step-up. Consent enforced here. Investigate/Create
+    Case/Keep-Ignore-Review (status endpoint) need no winget id."""
     kind=str(kind or "").strip().lower()
     if kind not in APP_ACTION_KINDS:
-        return {"ok":False,"error":"action must be check, update or uninstall"}
+        return {"ok":False,"error":"action must be investigate, create_case, check, update, uninstall, startup_toggle or open_location"}
     rows=store.query("SELECT * FROM installed_apps WHERE id=?",(int(app_id or 0),))
     if not rows: return {"ok":False,"error":"app not found"}
     app=rows[0]; label=agent_label(store,app["device"],"")
-    wid=winget_id_for(app)
+    try: _raw0=json.loads(app.get("raw") or "{}")
+    except Exception: _raw0={}
+    wid=winget_id_for({**app,**_raw0})
+    if kind=="investigate":
+        r=app_investigate(store,app)
+        audit(store,actor,"apps.investigate",f"agent={label} app={app['name']} score={r['score']}")
+        log_agent_action(store,app["device"],"apps_investigate","completed",
+          f"App investigated: {app['name']} on {label} — score {r['score']}/100, {r['verdict']}. "
+          f"{r['related_events']} related event(s), {r['related_os_logs']} OS Log event(s). Read-only, nothing changed.",
+          actor=actor,sample=False,detail={"agent_label":label,"app_id":app["id"],
+          "app":app["name"],"winget_id":wid,"plain":r["message"]})
+        return r
+    if kind=="create_case":
+        cid,created,_=_app_case(store,app,actor,"review")
+        plain=(f"Case #{cid} {'created' if created else 'already open — linked, no duplicate'} for "
+               f"{app['name']} on {label}. Checklist: investigate, decide Keep/Ignore/Review/Update/"
+               "Uninstall/startup, consent + Confirm-it's-you for any device action, verify before closing.")
+        audit(store,actor,"apps.create_case",f"agent={label} app={app['name']} case={cid} created={created}")
+        log_agent_action(store,app["device"],"apps_create_case","completed",
+          f"App case #{cid} {'auto-created' if created else 'linked (already open)'}: {app['name']} on {label} by {actor}.",
+          actor=actor,case_id=cid,sample=False,
+          detail={"agent_label":label,"app_id":app["id"],"app":app["name"],"plain":plain})
+        return {"ok":True,"kind":kind,"case_id":cid,"case_created":created,
+                "auto_closed":False,"agent_label":label,"message":plain}
     if str(app.get("os") or "")!="windows":
         return {"ok":False,"agent_label":label,
-          "error":f"{app['name']} is on {label} ({app.get('os') or 'unknown OS'}). Winget actions are Windows-only; "
+          "error":f"{app['name']} is on {label} ({app.get('os') or 'unknown OS'}). Winget/startup/open-location actions are Windows-only for now; "
                   "use the OS package manager / Patching for Linux/macOS. Nothing was changed."}
-    if not wid:
+    if kind in ("startup_toggle","open_location"):
+        pass  # no winget id needed; validated below
+    elif not wid:
         log_agent_action(store,app["device"],"apps_"+kind,"blocked",
           f"Cannot {kind} {app['name']} on {label}: no known winget id, so no safe allowlisted job can be built. Nothing was changed.",
           actor=actor,sample=False,detail={"app_id":app["id"],"app":app["name"],
@@ -3464,11 +3568,19 @@ def app_action(store, cfg, app_id, kind, actor, consent="", cfg_path=None):
         return {"ok":False,"agent_label":label,"winget_id":"",
           "error":f"No known winget id for {app['name']} — KirraWatch will not guess or run arbitrary uninstall commands. "
                   "Use Windows Settings > Apps for this one. Logged in Agent Actions."}
-    # Consent: check is read-only; update once/always_apps; uninstall once only.
+    # Consent: check read-only; update once/always_apps; uninstall,
+    # startup toggle and open-location always one-time only.
     if kind=="update" and consent not in ("once","always_apps"):
         return {"ok":False,"error":"Choose consent first: update this once, or always app updates for this device."}
-    if kind=="uninstall" and consent!="once":
-        return {"ok":False,"error":"Uninstall is always one-time consent for this app only — there is no always-uninstall."}
+    if kind in ("uninstall","startup_toggle","open_location") and consent!="once":
+        return {"ok":False,"error":f"{kind.replace('_',' ').title()} is always one-time consent for this app only — there is no always-{kind.replace('_','-')}."}
+    if kind=="open_location" and not str(_raw0.get("install_location") or "").strip():
+        log_agent_action(store,app["device"],"apps_open_location","blocked",
+          f"Cannot open location for {app['name']} on {label}: agent has not reported an install location yet. Nothing was changed.",
+          actor=actor,sample=False,detail={"app_id":app["id"],"app":app["name"],
+          "mitigation":"Update the agent and re-run apps inventory; location is then reported from the uninstall registry."})
+        return {"ok":False,"agent_label":label,
+          "error":f"No install location reported for {app['name']} yet — update the agent and re-run inventory, then try again. Logged in Agent Actions."}
     if kind in ("update","uninstall"):
         # Record/verify device consent row for always_apps; once is this job.
         if consent=="always_apps":
@@ -3483,10 +3595,18 @@ def app_action(store, cfg, app_id, kind, actor, consent="", cfg_path=None):
           actor=actor,case_id=cid,sample=False,detail={"app_id":app["id"],"winget_id":wid})
         return {"ok":False,"case_id":cid,"agent_label":label,
           "error":"This device's patch key was revoked — re-pair the agent first. Case stays open."}
-    scope={"check":"apps_check","update":"apps","uninstall":"apps_uninstall"}[kind]
+    scope={"check":"apps_check","update":"apps","uninstall":"apps_uninstall",
+           "startup_toggle":"apps_startup","open_location":"apps_open_location"}[kind]
+    startup_entry=str(_raw0.get("startup_name") or app["name"])[:160]
+    install_location=str(_raw0.get("install_location") or "")[:500]
+    job_packages=([wid] if kind in ("check","update","uninstall") else
+                  [startup_entry] if kind=="startup_toggle" else [install_location])
     payload={"job_id":secrets.token_hex(8),"device":app["device"],"device_ip":"",
       "agent_label":label,"action":APP_ACTION_KINDS[kind],"scope":scope,
-      "packages":[wid],"app_id":app["id"],"app_name":app["name"],
+      "packages":job_packages,"app_id":app["id"],"app_name":app["name"],
+      "startup_entry":startup_entry if kind=="startup_toggle" else "",
+      "startup_enabled":(not bool(app.get("startup"))) if kind=="startup_toggle" else None,
+      "install_location":install_location if kind=="open_location" else "",
       "version_before":app.get("version",""),"nonce":secrets.token_hex(16),
       "expires_at":time.time()+900,"reboot":False,"key_version":ver,
       "sample":True,"case_id":cid,"platform":"windows","consent":consent or "read-only"}
@@ -3519,11 +3639,22 @@ def app_action(store, cfg, app_id, kind, actor, consent="", cfg_path=None):
         plain=(f"SAMPLE: signed winget update job for {app['name']} ({wid}) on {label} approved by {actor} "
                f"({consent.replace('_',' ')} consent). Mock executor — nothing was really updated; "
                "real run verifies the new version in inventory before closing.")
-    else:
+    elif kind=="uninstall":
         status="completed"
         plain=(f"SAMPLE: signed winget uninstall job for {app['name']} ({wid}) on {label} approved by {actor} "
                "(one-time consent). Mock executor — nothing was really uninstalled; "
                "real run verifies it is gone from inventory before closing.")
+    elif kind=="startup_toggle":
+        status="completed"
+        plain=(f"SAMPLE: signed startup-toggle job for {app['name']} on {label} approved by {actor} "
+               f"(one-time consent) — would turn startup {'OFF' if app.get('startup') else 'ON'} "
+               f"for entry '{startup_entry}'. Mock executor — nothing was really changed; "
+               "real run verifies the startup entry in the next inventory before closing.")
+    else:  # open_location
+        status="completed"
+        plain=(f"SAMPLE: signed open-location job for {app['name']} on {label} approved by {actor} "
+               f"(one-time consent) — would open {install_location} in Explorer on that device. "
+               "Mock executor — nothing was really opened.")
     result={"ok":True,"sample":True,"kind":kind,"winget_id":wid,"latest_version":latest,
             "update_available":update_avail,"message":plain}
     with store.lock:
@@ -3531,7 +3662,7 @@ def app_action(store, cfg, app_id, kind, actor, consent="", cfg_path=None):
           "INSERT INTO patch_jobs(job_uid,device,device_ip,scope,action,status,packages,case_id,created_by,created,nonce,result,reboot_required,rescan_pending,device_healthy,sample)"
           " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,0,1,1)",
           (payload["job_id"],app["device"],"",scope,payload["action"],status,
-           json.dumps([wid]),cid,actor,now,payload["nonce"],json.dumps(result)))
+           json.dumps(job_packages),cid,actor,now,payload["nonce"],json.dumps(result)))
         jid=cur2.lastrowid; store.db.commit()
     audit(store,actor,f"apps.{kind}.sample",
           f"agent={label} app={app['name']} winget={wid} consent={consent or 'read-only'} job={payload['job_id']} case={cid}")
@@ -3542,6 +3673,9 @@ def app_action(store, cfg, app_id, kind, actor, consent="", cfg_path=None):
       detail={"agent_label":label,"app_id":app["id"],"app":app["name"],"winget_id":wid,
         "version_before":cur,"latest_version":latest,"update_available":update_avail,
         "signed_action":payload["action"],"scope":scope,"consent":consent or "read-only",
+        "startup_entry":payload.get("startup_entry",""),
+        "startup_enabled":payload.get("startup_enabled"),
+        "install_location":payload.get("install_location",""),
         "step_up_by":actor if kind!="check" else "","sample":True,
         "plain":plain,"no_arbitrary_shell":True})
     # Tick checklist + auto-close only when verified (sample verification).
@@ -5029,7 +5163,7 @@ HELP_TOPICS=[
   "steps":["Boot ISO (when released), read the shell banner portal IP.","Open portal, setup wizard creates your admin — no default password.","Settings > Security: enable TOTP 2FA and/or passkey.","Point syslog 5514 / flow 2055 senders at the banner IP; enrol agents from Integrations.","Optional apps stay off unless you select them in iso/apps.conf."]},
  {"id":"windows-installer","title":"Windows GUI installer — native service, no Docker/WSL (sample)","plain":"KirraWatch on Windows with no Docker and no Linux experience: GUI wizard checks the PC, folders, admin, firewall LAN tickboxes, installs the KirraWatchServer service, health-checks and opens the portal. Tray app for Open/Status/Restart/Logs/Update/Backup.",
   "steps":["Run KirraWatchServer-Setup as admin. Unsigned sample: SmartScreen More info > Run anyway, only for a trusted build.","Wizard: 1 Checking this PC (Windows/RAM/disk/ports) 2 Folders (Program Files + ProgramData, data kept on upgrade) 3 Admin login (hashed) 4 Firewall LAN-only tickboxes portal 8767/HTTPS 9443/syslog 5514/flow 2055/sFlow 6343/SNMP 1162, optional enrol this PC as agent 5 Install service + health + open portal.","Finish: Settings > Security trust CA, enable TOTP/passkey. Point firewall syslog at this PC:5514. Never port-forward.","Tray icon: Open KirraWatch, Status, Restart service, Logs, Update, Backup. Upgrade keeps data; uninstall asks delete-data (silent keeps unless KIRRA_DELETE_DATA=1).","WSL is optional advanced only, not default — native service is the smooth route."]},
- {"id":"apps","title":"Installed Apps — unused/rubbish suggestions, you confirm","plain":"Agent lists installed apps with size, publisher, version, install/last-used and start-up; KirraWatch scores likely unused/rubbish with reasons and reclaimable MB. It never auto-uninstalls: you confirm Keep, Ignore, Review later or Remove confirmed, then uninstall in the OS before imaging.",
+ {"id":"apps","title":"Installed Apps — unused/rubbish suggestions, you confirm","plain":"Agent lists installed apps with size, publisher, version, install/last-used, start-up and install location; KirraWatch scores likely unused/rubbish with reasons and reclaimable MB. It never auto-uninstalls. Each row Action menu: Investigate app, Create Case, Search Events/OS Logs, Copy details, Keep/Ignore/Review later, Check update, and Update/Uninstall/startup-toggle/open-location only with consent + Confirm-it's-you as signed allowlisted sample jobs (nothing really changes until the real executor is enabled on a named test device).",
   "steps":["Apps tab (or floating dock Menu > Apps). Filter device/status/min score, search app/publisher.","Read score + reasons: not used 180+ days, large, starts at logon, duplicate version, bundled toolbar/trial/cleaner name, unknown publisher.","Decide each app: Keep dismisses suggestion, Ignore hides it for that device, Review later parks it, Remove confirmed records your decision (uninstall in Windows/Linux/macOS yourself; KirraWatch does not remove software).","Before taking a disk image: work the list top-down, check reclaimable MB, uninstall confirmed apps, restart, re-run agent inventory and confirm the list shrank.","Every decision is audited and logged in Agent Actions; agent re-reports preserve your decision."]},
  {"id":"alert-decisions","title":"Alert decisions — Confirm, False alarm, Ignore/suppress","plain":"Expected red alert (for example an endpoint-manager/Wazuh login you recognise)? Confirm it is real, mark False alarm, or Ignore/suppress matching alerts by rule, device, category or device+category for an expiry. Events stay stored/searchable; Resolve/Reopen manage the case.",
   "steps":["Cases tab > Alert decision card. Enter Case # if you have one, or Rule/Device/Category from the alert.","Confirm = real, case stays open for fix/verification. False alarm = not real, suppress matching alerts. Ignore/suppress = expected noise, hide matching alerts until expiry.","Choose the narrowest scope that fits (device+category beats category alone) and a short expiry (default 30 days) so real problems resurface.","Reason in plain English, for example Expected admin login from office PC. Decision + reason go to case timeline, audit and Agent Actions.","Remove a suppression in the active rules list to see matching alerts again immediately. Suppression never deletes events."]},
@@ -5362,9 +5496,14 @@ FEATURE_HTML_JS = """
  <label>Username <input id=appStepUser size=14 autocomplete=username></label>
  <label>Password <input id=appStepPass type=password size=16 autocomplete=current-password></label>
  <label>Authenticator code <input id=appStepTotp size=8 inputmode=numeric></label>
- <p class=muted>Confirm it's you: passkey if enrolled, else password + authenticator, else re-enter full login credentials. No master password. Signed allowlisted winget job only — no arbitrary shell. SAMPLE mock executor: nothing really updates/uninstalls until real executor is enabled on a named test device.</p>
+ <p class=muted>Confirm it's you: passkey if enrolled, else password + authenticator, else re-enter full login credentials. No master password. Signed allowlisted agent job only — no arbitrary shell. SAMPLE mock executor: nothing really updates/uninstalls/toggles/opens until real executor is enabled on a named test device.</p>
  <button class=btn id=appActionGo>Confirm + run (sample)</button>
  <button class=btn onclick="document.getElementById('appActionPanel').style.display='none'">Cancel</button></div>
+ <div id=appInvestigatePanel class=card style="display:none;margin-top:10px"><h4 id=appInvestigateTitle>Investigate app</h4>
+ <p id=appInvestigatePlain style="white-space:pre-wrap"></p>
+ <p class=muted id=appInvestigateSteps style="white-space:pre-wrap"></p>
+ <button class=btn onclick=appCopyInvestigate()>Copy investigation summary</button>
+ <button class=btn onclick="document.getElementById('appInvestigatePanel').style.display='none'">Close</button></div>
  <div class=tablewrap><table><thead><tr><th>Score</th><th>App</th><th>Device / OS</th><th>Size</th><th>Installed / last used</th><th>Why suggested</th><th>Your decision</th><th>Action</th></tr></thead><tbody id=appsRows></tbody></table></div></div>`;
  var osTab=document.getElementById('t-oslogs');
  if(osTab&&osTab.parentNode)osTab.parentNode.insertBefore(tab,osTab.nextSibling);
@@ -5373,14 +5512,30 @@ FEATURE_HTML_JS = """
   var qs=new URLSearchParams({device:appsDevice.value,q:appsQ.value,status:appsStatus.value,min_score:appsScore.value||0,limit:500});
   var d=await (await fetch('/api/apps?'+qs)).json();
   appsSummary.textContent=(d.summary&&d.summary.plain)||'';
+  window._appsById={};(d.apps||[]).forEach(function(a){window._appsById[a.id]=a;});
   appsRows.innerHTML=(d.apps||[]).map(function(a){
    var btns=['keep','ignore','review_later','remove_confirmed'].map(function(st){
     return '<button class="btn casebtn" onclick="appDecision('+a.id+',\\''+st+'\\')">'+st.replace('_',' ')+'</button>';}).join('');
    return '<tr><td><b>'+esc(a.suggestion_score)+'</b><br><small>'+esc(a.label)+'</small></td><td><b>'+esc(a.name)+'</b><br><small>'+esc(a.publisher||'publisher unknown')+' · '+esc(a.version||'version unknown')+(a.startup?' · starts at logon':'')+'</small></td><td>'+esc(a.device)+'<br><small>'+esc(a.os)+'</small></td><td>'+esc(Math.round(a.size_mb||0))+' MB</td><td><small>Installed '+esc(a.install_date||'unknown')+'<br>Last used '+esc(a.last_used||'unknown')+'</small></td><td><small>'+(a.reasons||[]).map(esc).join('<br>')+'</small></td><td><span class=pill>'+esc(a.status)+'</span><br>'+btns+'</td><td><details><summary class="btn casebtn">Action \u25be</summary>'
+   +'<br><small><b>Investigate</b></small><br>'
+   +'<button class="btn casebtn" onclick="appInvestigate('+a.id+')">Investigate app</button>'
+   +'<button class="btn casebtn" onclick="appCreateCase('+a.id+')">Create Case</button>'
+   +'<button class="btn casebtn" onclick="appSearchEvents('+a.id+')">Search Events</button>'
+   +'<button class="btn casebtn" onclick="appSearchOsLogs('+a.id+')">Search OS Logs</button>'
+   +'<button class="btn casebtn" onclick="appCopyDetails('+a.id+')">Copy details</button>'
+   +'<br><small><b>Your decision</b></small><br>'
+   +'<button class="btn casebtn" data-st=keep onclick="appDecision('+a.id+',this.dataset.st)">Keep</button>'
+   +'<button class="btn casebtn" data-st=ignore onclick="appDecision('+a.id+',this.dataset.st)">Ignore</button>'
+   +'<button class="btn casebtn" data-st=review_later onclick="appDecision('+a.id+',this.dataset.st)">Review later</button>'
+   +'<br><small><b>Update / remove</b></small><br>'
    +'<button class="btn casebtn" onclick="appCheck('+a.id+')">Check update</button>'
    +'<button class="btn casebtn" data-k=update onclick="appActionOpen('+a.id+',this.dataset.k)">Update\u2026</button>'
    +'<button class="btn casebtn" data-k=uninstall onclick="appActionOpen('+a.id+',this.dataset.k)">Uninstall\u2026</button>'
+   +'<br><small><b>Device (sample)</b></small><br>'
+   +'<button class="btn casebtn" data-k=startup_toggle onclick="appActionOpen('+a.id+',this.dataset.k)">'+(a.startup?'Turn startup off\u2026':'Turn startup on\u2026')+'</button>'
+   +'<button class="btn casebtn" data-k=open_location onclick="appActionOpen('+a.id+',this.dataset.k)">Open location\u2026</button>'
    +(a.winget_id?'<br><small>winget: '+esc(a.winget_id)+'</small>':'<br><small>no winget id known</small>')
+   +(a.install_location?'<br><small>location: '+esc(a.install_location)+'</small>':'<br><small>location not reported yet</small>')
    +(a.update_available?'<br><small><b>Update available: '+esc(a.latest_version)+'</b></small>':(a.update_checked_at?'<br><small>checked '+esc(a.update_checked_at)+'</small>':''))
    +'</details></td>'+'</tr>';
   }).join('')||'<tr><td colspan=8>No app inventory yet — update/run the agent (apps inventory), or POST /api/agent/apps.</td></tr>';
@@ -5389,16 +5544,57 @@ FEATURE_HTML_JS = """
  window.appCheck=async function(id){appsMsg.textContent='Checking winget update (sample)…';
   var d=await post('/api/apps/action',{id:id,action:'check'});
   appsMsg.textContent=d.message||d.error||'';loadApps();};
+ window.appInvestigate=async function(id){appsMsg.textContent='Investigating app…';
+  var d=await post('/api/apps/action',{id:id,action:'investigate'});
+  if(!d.ok){appsMsg.textContent=d.error||'';return;}
+  window._appInvestigate=d;var a=(window._appsById||{})[id]||{};
+  appInvestigateTitle.textContent='Investigate — '+(a.name||'app')+' on '+(a.device||'');
+  appInvestigatePlain.textContent=d.message||'';
+  appInvestigateSteps.textContent='Next steps:'+String.fromCharCode(10)+(d.next_steps||[]).map(function(x){return '- '+x;}).join(String.fromCharCode(10));
+  appInvestigatePanel.style.display='block';
+  appInvestigatePanel.scrollIntoView({behavior:'smooth',block:'nearest'});
+  appsMsg.textContent='Investigation ready — read-only, nothing changed.';};
+ window.appCopyInvestigate=async function(){var t=(window._appInvestigate||{}).copy_text||'';
+  try{await navigator.clipboard.writeText(t);appsMsg.textContent='Investigation summary copied.';}
+  catch(e){appsMsg.textContent=t;}};
+ window.appCreateCase=async function(id){
+  var d=await post('/api/apps/action',{id:id,action:'create_case'});
+  appsMsg.textContent=d.message||d.error||'';};
+ window.appCopyDetails=async function(id){var a=(window._appsById||{})[id];if(!a)return;
+  var t=[a.name+' '+(a.version||''),'Device: '+a.device+' ('+a.os+')',
+   'Publisher: '+(a.publisher||'unknown'),'Size: '+Math.round(a.size_mb||0)+' MB',
+   'Installed: '+(a.install_date||'unknown')+'  Last used: '+(a.last_used||'unknown'),
+   'Startup: '+(a.startup?'yes':'no')+(a.startup_name?' ('+a.startup_name+')':''),
+   'Location: '+(a.install_location||'not reported yet'),
+   'Winget: '+(a.winget_id||'no known id'),'Score: '+a.suggestion_score+'/100 — '+a.label,
+   'Reasons: '+((a.reasons||[]).join('; ')||'none'),'Decision: '+a.status].join(String.fromCharCode(10));
+  try{await navigator.clipboard.writeText(t);appsMsg.textContent='App details copied.';}
+  catch(e){appsMsg.textContent=t;}};
+ window.appSearchEvents=function(id){var a=(window._appsById||{})[id];if(!a)return;
+  show('events');var qel=document.getElementById('q');if(qel)qel.value=a.name;
+  ['vendor','action','country','port'].forEach(function(i){var el=document.getElementById(i);if(el)el.value='';});
+  if(typeof loadEvents=='function')loadEvents();};
+ window.appSearchOsLogs=function(id){var a=(window._appsById||{})[id];if(!a)return;
+  show('oslogs');osDevice.value=a.device;osQ.value=a.name;osCat.value='';
+  if(typeof loadOsLogs=='function')loadOsLogs();};
  window.appActionOpen=function(id,kind){window._appAction={id:id,kind:kind};
   appActionPanel.style.display='block';
-  appActionTitle.textContent=(kind=='update'?'Update app':'Uninstall app')+' — consent + Confirm it’s you';
-  appActionPlain.textContent=kind=='update'?'Update via signed allowlisted winget job. Choose once or always app updates.':'Uninstall via signed allowlisted winget job. One-time consent only — no always-uninstall.';
+  var a=(window._appsById||{})[id]||{};
+  var titles={update:'Update app',uninstall:'Uninstall app',
+   startup_toggle:(a.startup?'Turn startup off':'Turn startup on'),
+   open_location:'Open install location'};
+  var plains={update:'Update via signed allowlisted winget job. Choose once or always app updates.',
+   uninstall:'Uninstall via signed allowlisted winget job. One-time consent only — no always-uninstall.',
+   startup_toggle:'Signed allowlisted agent job to toggle the startup entry. One-time consent only. SAMPLE mock executor — nothing really changes yet.',
+   open_location:'Signed allowlisted agent job to open '+(a.install_location||'the install folder (not reported yet — update agent + re-run inventory)')+' in Explorer on that device. One-time consent only. SAMPLE mock executor — nothing really opens yet.'};
+  appActionTitle.textContent=(titles[kind]||kind)+' — '+(a.name||'')+' — consent + Confirm it’s you';
+  appActionPlain.textContent=plains[kind]||'';
   appConsentAlways.style.display=kind=='update'?'':'none';
   document.querySelector('input[name=appConsent][value=once]').checked=true;
   appActionPanel.scrollIntoView({behavior:'smooth',block:'nearest'});};
  document.addEventListener('click',async function(e){if(e.target.id!='appActionGo')return;
   var a=window._appAction;if(!a.id)return;
-  if(!confirm((a.kind=='update'?'Update':'Uninstall')+' this app? SAMPLE mock executor — nothing really changes yet.'))return;
+  if(!confirm(a.kind.replace('_',' ')+' for this app? SAMPLE mock executor — nothing really changes yet.'))return;
   var consent=document.querySelector('input[name=appConsent]:checked').value;
   var d=await post('/api/apps/action',{id:a.id,action:a.kind,consent:consent,confirm:true,
    username:appStepUser.value,password:appStepPass.value,totp:appStepTotp.value});
@@ -6856,7 +7052,7 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     if not self._admin_session():
                         return self._send(403,{"error":"Admin only: sign in as the KirraWatch admin first."})
                     kind=str(body.get("action","")).strip().lower()
-                    if kind in ("update","uninstall"):
+                    if kind in APP_STEPUP_KINDS:
                         if not body.get("confirm"):
                             return self._send(400,{"error":"Confirm this exact app action first (tick/confirm in the Action menu)."})
                         info=stepup_info(body.get("elevation_token",""),actor)
