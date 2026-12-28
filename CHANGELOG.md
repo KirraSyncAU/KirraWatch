@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-28 — Settings submenu redesign
+- Settings: left submenu General / Notifications / Ticketing / Log Forwarder / Security / Log Receiver, one panel at a time (was all cards everywhere), last choice remembered, mobile sideways scroll, floating dock unchanged. Apps text wraps, no right-side cut.
+
 ## 2026-12-28 — Apps Action menu: Check update / Update / Uninstall (winget)
 - Each Installed Apps row: Action menu. Check update = winget read-only,
   flags older -> newer (sample catalogue in mock). Update/Uninstall only

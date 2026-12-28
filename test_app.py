@@ -1823,5 +1823,6 @@ class T34(unittest.TestCase):
     pe.windows_argv("winget_app_uninstall",["bad;rm -rf"])
    page=app.render_page(st)
    for frag in ["Action","Check update","Uninstall","appActionPanel","Confirm it's you",
-                "/api/apps/action","always app updates","no arbitrary shell"]:
+                "/api/apps/action","always app updates","no arbitrary shell",
+                "setnav","setpanel","Log Receiver","kirrawatch-settings","overflow-wrap:anywhere"]:
     self.assertIn(frag,page)

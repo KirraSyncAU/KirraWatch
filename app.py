@@ -5637,6 +5637,57 @@ FILTER_JS = """
 </script>
 """
 
+SETTINGS_JS = """
+<style>
+#t-settings .setwrap{display:grid;grid-template-columns:210px minmax(0,1fr);gap:14px;align-items:start;margin-top:12px}
+#t-settings .setnav{display:flex;flex-direction:column;gap:6px;position:sticky;top:86px;background:#241a45;border:1px solid #3a2d66;border-radius:14px;padding:10px}
+#t-settings .setnav button{text-align:left;background:transparent;color:#f4f1ff;border:1px solid transparent;border-radius:10px;padding:11px 12px;cursor:pointer;font-size:15px}
+#t-settings .setnav button:hover{border-color:#57439a}
+#t-settings .setnav button.on{background:#f2c14e;color:#241a45;font-weight:700}
+#t-settings .setpanel{min-width:0}
+#t-settings .setpanel>.card{display:none;max-width:980px}
+#t-settings .setpanel>.card.seton{display:block}
+#t-settings input,#t-settings textarea,#t-settings select{max-width:100%}
+#t-apps .card p,#t-apps td,#t-apps th{overflow-wrap:anywhere;word-break:break-word;white-space:normal}
+#t-apps table{table-layout:auto;max-width:100%}
+@media(max-width:820px){#t-settings .setwrap{grid-template-columns:1fr}#t-settings .setnav{flex-direction:row;overflow-x:auto;position:static}#t-settings .setnav button{white-space:nowrap}}
+</style>
+<script>
+(function(){
+ var sec=document.getElementById('t-settings'); if(!sec||sec.dataset.submenu)return; sec.dataset.submenu='1';
+ var grid=sec.querySelector('.grid'); if(!grid)return;
+ var defs=[['general','⚙ General',/Configuration GUI/i],['notifications','✉ Notifications',/^Notifications/i],['ticketing','🎫 Ticketing',/^Ticketing/i],['forwarder','⇄ Log Forwarder',/^Log Forwarder/i],['security','🔐 Security',/^Security/i],['receiver','📥 Log Receiver',/Point any device/i]];
+ var wrap=document.createElement('div');wrap.className='setwrap';
+ var nav=document.createElement('div');nav.className='setnav';nav.setAttribute('role','tablist');nav.setAttribute('aria-label','Settings submenu');
+ var panel=document.createElement('div');panel.className='setpanel';
+ grid.parentNode.insertBefore(wrap,grid);wrap.appendChild(nav);wrap.appendChild(panel);
+ function collect(){
+  grid.querySelectorAll(':scope > .card').forEach(function(c){
+   var h=c.querySelector('h3');var title=h?h.textContent.trim():'';
+   var d=defs.find(function(x){return x[2].test(title)}); if(!d)d=defs[0];
+   c.dataset.setpanel=d[0];panel.appendChild(c);
+  });
+ }
+ collect();
+ new MutationObserver(collect).observe(grid,{childList:true});
+ function showSet(id){
+  nav.querySelectorAll('button').forEach(function(b){b.classList.toggle('on',b.dataset.set===id);b.setAttribute('aria-selected',b.dataset.set===id)});
+  panel.querySelectorAll(':scope > .card').forEach(function(c){c.classList.toggle('seton',c.dataset.setpanel===id)});
+  try{localStorage.setItem('kirrawatch-settings',id)}catch(e){}
+ }
+ defs.forEach(function(d){
+  var b=document.createElement('button');b.type='button';b.textContent=d[1];b.dataset.set=d[0];b.setAttribute('role','tab');
+  b.onclick=function(){showSet(d[0])};nav.appendChild(b);
+ });
+ var saved='general';try{saved=localStorage.getItem('kirrawatch-settings')||'general'}catch(e){}
+ if(!defs.some(function(d){return d[0]===saved}))saved='general';
+ showSet(saved);
+ grid.style.display='none';
+ window.kirraSettingsShow=showSet;
+})();
+</script>
+"""
+
 def render_page(store,cfg=None):
     """Server-render initial stats into the page: summary/cards show on first
     paint even before (or if) the /api/stats fetch completes."""
@@ -5646,7 +5697,7 @@ def render_page(store,cfg=None):
         init="{}"
     page = PAGE.replace("__INITIAL_STATS__",init).replace("__HELP_CARDS__",help_html())
     page = page.replace("<div class=card><h3>Security — HTTPS", NOTIFY_HTML + "<div class=card><h3>Security — HTTPS", 1)
-    return page.replace("</body></html>", NOTIFY_JS + OS_HTML_JS + FEATURE_HTML_JS + FILTER_JS + "</body></html>", 1)
+    return page.replace("</body></html>", NOTIFY_JS + OS_HTML_JS + FEATURE_HTML_JS + FILTER_JS + SETTINGS_JS + "</body></html>", 1)
 
 def hash_password(pw,salt=None):
     salt=salt or secrets.token_hex(16)
