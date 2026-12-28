@@ -177,6 +177,8 @@ ALLOWED_ACTIONS.update({
     "windows_security_update": "security",
     "windows_all_update": "all",
     "winget_app_update": "apps",
+    "winget_check_update": "apps_check",   # read-only check
+    "winget_app_uninstall": "apps_uninstall",  # one-time consent only
 })
 KB_RE = re.compile(r"^KB\d{6,8}$", re.I)
 WINGET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._-]*(\.[A-Za-z0-9][A-Za-z0-9+._-]*)+$")
@@ -185,7 +187,7 @@ def validate_windows_packages(action, packages):
     pkgs = [str(x) for x in (packages or [])]
     if action in ("windows_security_update", "windows_all_update"):
         bad = [x for x in pkgs if not KB_RE.match(x)]
-    elif action == "winget_app_update":
+    elif action in ("winget_app_update","winget_check_update","winget_app_uninstall"):
         bad = [x for x in pkgs if not WINGET_RE.match(x)]
     else:
         return pkgs
@@ -222,6 +224,12 @@ def windows_argv(action, packages):
         return [["winget", "upgrade", "--id", x, "--exact", "--silent",
                  "--accept-source-agreements", "--accept-package-agreements",
                  "--disable-interactivity"] for x in pkgs]
+    if action == "winget_check_update":
+        return [["winget", "list", "--id", x, "--exact", "--upgrade-available",
+                 "--accept-source-agreements", "--disable-interactivity"] for x in pkgs]
+    if action == "winget_app_uninstall":
+        return [["winget", "uninstall", "--id", x, "--exact", "--silent",
+                 "--accept-source-agreements", "--disable-interactivity"] for x in pkgs]
     if action in ("windows_security_update", "windows_all_update"):
         return [["powershell.exe", "-NoProfile", "-NonInteractive",
                  "-ExecutionPolicy", "Bypass", "-Command",
@@ -260,7 +268,8 @@ class MockWindowsExecutor:
         return {"ok": True, "sample": True, "patched": pkgs,
                 "reboot_required": reboot, "reboot_done": False,
                 "restore_point": "sample — real run creates a restore point first where System Protection is on",
-                "message": (f"SAMPLE: simulated Windows {payload.get('scope')} update of "
+                "message": (f"SAMPLE: simulated Windows {payload.get('scope')} "
+                            f"{'check' if action=='winget_check_update' else 'uninstall' if action=='winget_app_uninstall' else 'update'} of "
                             f"{len(pkgs)} item(s) ({', '.join(pkgs)}); nothing was changed."),
                 "rollback_note": "Sample — no rollback needed. Real: restore point + update history; no automatic rollback promise."}
 

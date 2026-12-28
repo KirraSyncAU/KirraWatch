@@ -339,6 +339,8 @@ name, unknown publisher) and shows how many MB you could reclaim.
 yourself in Windows/Linux/macOS, restart, and re-run the agent inventory
 to confirm the list shrank before taking a disk image.
 
+**Action menu (28 Dec 2026):** each Apps row has **Action ▾ — Check update / Update… / Uninstall…**. Check update is winget read-only and flags older → newer. Update/Uninstall need your consent (Update: this once or always app updates; Uninstall: one-time only) plus Confirm-it's-you, and run as a signed allowlisted winget job on the device agent — no arbitrary shell/PowerShell from the portal, unknown winget id is blocked (use Windows Settings > Apps). Every action creates/links a Case, logs Agent Actions in plain English, and auto-closes only when verified. SAMPLE mock executor for now: nothing really updates/uninstalls until the real executor is enabled on a named test device.
+
 ## 18. Alert decisions — Confirm, False alarm, Ignore
 
 Red alert you expected (for example a manager login by you)? Cases →

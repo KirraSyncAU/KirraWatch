@@ -1774,3 +1774,54 @@ class T33(unittest.TestCase):
                 "placePanel","max-height:min(70vh,440px)","white-space:nowrap"]:
     self.assertIn(frag,page)
   self.assertTrue(os.path.exists("docs/screenshots/24-dropdowns.png"))
+
+class T34(unittest.TestCase):
+ def test_apps_action_menu_winget_consent_stepup_case(self):
+  import copy, sys
+  sys.path.insert(0,"agent")
+  import patch_executor as pe
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db")); cfg=copy.deepcopy(app.DEFAULT_CONFIG)
+   app.ingest_apps(st,[{"name":"ShareX","publisher":"ShareX Team","version":"16.1.0","size_mb":20},
+                       {"name":"Mystery App","publisher":"","version":"1.0"}],
+                   "demo-office-pc","windows")
+   apps=app.apps_list(st)["apps"]
+   sharex=[a for a in apps if a["name"]=="ShareX"][0]
+   mystery=[a for a in apps if a["name"]=="Mystery App"][0]
+   self.assertEqual(sharex["winget_id"],"ShareX.ShareX")
+   # check: read-only, signed job, case + agent actions, update flagged
+   r=app.app_action(st,cfg,sharex["id"],"check","rasel")
+   self.assertTrue(r["ok"] and r["update_available"] and r["auto_closed"],r)
+   self.assertIn("SAMPLE check",r["message"])
+   # unknown winget id: blocked, no guessing
+   r2=app.app_action(st,cfg,mystery["id"],"uninstall","rasel",consent="once")
+   self.assertFalse(r2["ok"]); self.assertIn("No known winget id",r2["error"])
+   # consent rules
+   self.assertFalse(app.app_action(st,cfg,sharex["id"],"update","rasel")["ok"])
+   self.assertFalse(app.app_action(st,cfg,sharex["id"],"uninstall","rasel",consent="always_apps")["ok"])
+   self.assertFalse(app.app_action(st,cfg,sharex["id"],"update","rasel",consent="always_apps")["ok"])
+   r3=app.app_action(st,cfg,sharex["id"],"update","rasel",consent="once")
+   self.assertTrue(r3["ok"] and r3["sample"],r3)
+   r4=app.app_action(st,cfg,sharex["id"],"uninstall","rasel",consent="once")
+   self.assertTrue(r4["ok"] and r4["sample"],r4)
+   acts={a["action"] for a in app.agent_actions_list(st)}
+   self.assertTrue({"apps_check","apps_update","apps_uninstall","case_closed"}<=acts,acts)
+   jobs=st.query("SELECT action,scope FROM patch_jobs ORDER BY id")
+   self.assertEqual([j["action"] for j in jobs],
+                    ["winget_check_update","winget_app_update","winget_app_uninstall"])
+   # executor allowlist + argv, no shell
+   for action,scope,verb in [("winget_check_update","apps_check","list"),
+                             ("winget_app_uninstall","apps_uninstall","uninstall")]:
+    argv=pe.windows_argv(action,["ShareX.ShareX"])
+    self.assertEqual(argv[0][:2],["winget",verb])
+    key=pe.derive_device_key("m","demo-office-pc")
+    job=pe.sign_job({"job_id":"j1","device":"demo-office-pc","action":action,"scope":scope,
+      "packages":["ShareX.ShareX"],"nonce":"n-"+action,"expires_at":9999999999,"reboot":False},key)
+    out=pe.PatchExecutor("demo-office-pc",key).run(job)
+    self.assertTrue(out["ok"] and out["sample"])
+   with self.assertRaises(pe.JobRejected):
+    pe.windows_argv("winget_app_uninstall",["bad;rm -rf"])
+   page=app.render_page(st)
+   for frag in ["Action","Check update","Uninstall","appActionPanel","Confirm it's you",
+                "/api/apps/action","always app updates","no arbitrary shell"]:
+    self.assertIn(frag,page)

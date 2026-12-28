@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-28 — Apps Action menu: Check update / Update / Uninstall (winget)
+- Each Installed Apps row: Action menu. Check update = winget read-only,
+  flags older -> newer (sample catalogue in mock). Update/Uninstall only
+  with consent (once / always app updates; uninstall one-time only) +
+  Confirm-it's-you step-up, signed allowlisted winget job
+  (winget_check_update / winget_app_update / winget_app_uninstall),
+  no arbitrary shell; unknown winget id blocked with plain-English reason.
+- Case auto-create/link + Agent Actions + audit every action; auto-close
+  only when verified. SAMPLE mock executor — nothing really changed.
+
 ## 2026-12-28 — Agent config ProgramData + tray visible
 - Agent setup GUI failed "Permission denied" writing config in Program
   Files; tray icon did not show. Config/state/pause now in

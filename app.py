@@ -3174,7 +3174,8 @@ def ingest_apps(store, items, device="", os_kind="", actor="agent"):
                  "install_date":str(x.get("install_date") or "")[:40],
                  "last_used":str(x.get("last_used") or "")[:40],
                  "startup":1 if x.get("startup") else 0,
-                 "uninstall_hint":str(x.get("uninstall_hint") or x.get("uninstall") or "")[:300]}
+                 "uninstall_hint":str(x.get("uninstall_hint") or x.get("uninstall") or "")[:300],
+                 "winget_id":str(x.get("winget_id") or "")[:120]}
             dup=max(0,names.get(app["name"].casefold(),1)-1)
             score,reasons,label=app_suggestion(app,dup)
             key=_app_key(app)
@@ -3218,6 +3219,12 @@ def apps_list(store, device="", os_kind="", status="", q="", min_score=0, limit=
         except Exception: r["reasons"]=[]
         r["label"]=("Likely unused/rubbish — review for removal" if r["suggestion_score"]>=50 else
                     "Check if still needed" if r["suggestion_score"]>=25 else "Looks in use / low concern")
+        try: _raw=json.loads(r.get("raw") or "{}")
+        except Exception: _raw={}
+        r["winget_id"]=winget_id_for({**r,**_raw})
+        r["latest_version"]=_raw.get("latest_version","")
+        r["update_available"]=_raw.get("update_available")
+        r["update_checked_at"]=_raw.get("update_checked_at","")
         r.pop("raw",None)
     total_mb=sum(float(r.get("size_mb") or 0) for r in rows)
     reclaim=sum(float(r.get("size_mb") or 0) for r in rows
@@ -3363,6 +3370,200 @@ def app_status_action(store, app_id, status, actor="", note=""):
                 "score":r["suggestion_score"],"note":str(note or "")[:300]})
     return {"ok":True,"id":r["id"],"status":status,
             "message":f"{r['name']} on {r['device']}: {plain}."}
+
+
+# --- Apps row Action menu: Check update / Update / Uninstall (winget) ---
+# Rasel 28 Dec 2026. Check is read-only. Update/Uninstall run ONLY with
+# explicit consent (once, or always app updates for Update; Uninstall is
+# always one-time) + Confirm-it's-you step-up (checked by caller), as a
+# signed allowlisted agent job — no arbitrary shell/PowerShell from the
+# portal. SAMPLE mock executor like patching: nothing is really updated
+# or uninstalled until the real executor is enabled on a named test
+# device. Every action: Case + Agent Actions + audit, plain English.
+WINGET_ID_MAP = {
+ "google chrome":"Google.Chrome","microsoft edge":"Microsoft.Edge",
+ "mozilla firefox":"Mozilla.Firefox","visual studio code":"Microsoft.VisualStudioCode",
+ "sharex":"ShareX.ShareX","openshot video editor":"OpenShot.OpenShot",
+ "vlc media player":"VideoLAN.VLC","7-zip":"7zip.7zip",
+ "notepad++":"Notepad++.Notepad++","zoom":"Zoom.Zoom",
+ "obs studio":"OBSProject.OBSStudio","git":"Git.Git",
+ "capture one":"CaptureOne.CaptureOne","terabox":"Flextech.TeraBox",
+ "microsoft teams":"Microsoft.Teams","adobe acrobat reader":"Adobe.Acrobat.Reader.64-bit",
+ "winrar":"RARLab.WinRAR","putty":"PuTTY.PuTTY","winscp":"WinSCP.WinSCP",
+ "filezilla":"FileZilla.FileZilla","libreoffice":"TheDocumentFoundation.LibreOffice",
+}
+WINGET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._-]*(\.[A-Za-z0-9][A-Za-z0-9+._-]*)+$")
+# SAMPLE latest-version catalogue for the mock check only (labelled).
+WINGET_SAMPLE_LATEST = {"Google.Chrome":"131.0.6778.86","Microsoft.VisualStudioCode":"1.96.2",
+ "ShareX.ShareX":"17.0.0","OpenShot.OpenShot":"3.3.0","Mozilla.Firefox":"133.0"}
+APP_ACTION_KINDS = {"check":"winget_check_update","update":"winget_app_update",
+                    "uninstall":"winget_app_uninstall"}
+def winget_id_for(app):
+    wid=str((app or {}).get("winget_id") or "").strip()
+    if WINGET_ID_RE.match(wid): return wid
+    name=str((app or {}).get("name") or "").strip().casefold()
+    name=re.sub(r"\s+\d+(\.\d+)*.*$","",name).strip()
+    if name in WINGET_ID_MAP: return WINGET_ID_MAP[name]
+    for k,v in WINGET_ID_MAP.items():
+        if name.startswith(k): return v
+    return ""
+def _app_case(store, app, actor, kind):
+    label=agent_label(store,app["device"],"")
+    now=datetime.now(timezone.utc).isoformat(timespec="seconds")
+    rows=store.query("SELECT * FROM cases WHERE status NOT IN ('closed','resolved') "
+      "AND lower(device)=lower(?) AND category='apps' AND title LIKE ? ORDER BY id DESC LIMIT 1",
+      (app["device"],"%"+app["name"][:60]+"%"))
+    checklist=[{"text":t,"done":False} for t in (
+      "Consent + Confirm-it's-you recorded (Update/Uninstall only)",
+      "Signed allowlisted winget job verified by agent (no arbitrary shell)",
+      "Result reported in plain English + Agent Actions",
+      "Re-check inventory/version verified before closing",
+      "Close only when verified; reopen if it returns")]
+    if rows:
+        cid=rows[0]["id"]
+        with store.lock:
+            store.db.execute("INSERT INTO case_notes(case_id,created,author,kind,text) VALUES(?,?,?,?,?)",
+              (cid,now,label,"apps",f"App {kind} linked to this open case for {app['name']} on {label} — no duplicate."))
+            store.db.commit()
+        return cid, False, label
+    with store.lock:
+        cur=store.db.execute(
+          "INSERT INTO cases(created,updated,title,severity,status,assignee,notes,event_ref,due,evidence,source,device,device_ip,category,event_fingerprint,checklist)"
+          " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          (now,now,f"App {kind}: {app['name']} — {label}","medium","open",actor,
+           "Mitigation: check winget update first; update/uninstall only with consent + Confirm-it's-you; "
+           "signed allowlisted job; verify version/inventory after; close only when verified.",
+           f"apps:{app['device'].casefold()}:{app['id']}","",
+           f"App: {app['name']} {app.get('version','')}\nDevice: {label}\nWinget: {winget_id_for(app) or 'unknown'}",
+           label,app["device"],"","apps",f"apps:{app['device'].casefold()}:{app['id']}",
+           json.dumps(checklist)))
+        cid=cur.lastrowid
+        store.db.execute("INSERT INTO case_notes(case_id,created,author,kind,text) VALUES(?,?,?,?,?)",
+          (cid,now,label,"created",f"App case auto-created for {app['name']} on {label}. Auto-closes only when verified."))
+        store.db.commit()
+    return cid, True, label
+def app_action(store, cfg, app_id, kind, actor, consent="", cfg_path=None):
+    """kind check|update|uninstall. Caller verified admin session and, for
+    update/uninstall, Confirm-it's-you step-up. Consent enforced here."""
+    kind=str(kind or "").strip().lower()
+    if kind not in APP_ACTION_KINDS:
+        return {"ok":False,"error":"action must be check, update or uninstall"}
+    rows=store.query("SELECT * FROM installed_apps WHERE id=?",(int(app_id or 0),))
+    if not rows: return {"ok":False,"error":"app not found"}
+    app=rows[0]; label=agent_label(store,app["device"],"")
+    wid=winget_id_for(app)
+    if str(app.get("os") or "")!="windows":
+        return {"ok":False,"agent_label":label,
+          "error":f"{app['name']} is on {label} ({app.get('os') or 'unknown OS'}). Winget actions are Windows-only; "
+                  "use the OS package manager / Patching for Linux/macOS. Nothing was changed."}
+    if not wid:
+        log_agent_action(store,app["device"],"apps_"+kind,"blocked",
+          f"Cannot {kind} {app['name']} on {label}: no known winget id, so no safe allowlisted job can be built. Nothing was changed.",
+          actor=actor,sample=False,detail={"app_id":app["id"],"app":app["name"],
+          "mitigation":"Update/uninstall it in Windows Settings > Apps, or wait until the agent reports its winget id."})
+        return {"ok":False,"agent_label":label,"winget_id":"",
+          "error":f"No known winget id for {app['name']} — KirraWatch will not guess or run arbitrary uninstall commands. "
+                  "Use Windows Settings > Apps for this one. Logged in Agent Actions."}
+    # Consent: check is read-only; update once/always_apps; uninstall once only.
+    if kind=="update" and consent not in ("once","always_apps"):
+        return {"ok":False,"error":"Choose consent first: update this once, or always app updates for this device."}
+    if kind=="uninstall" and consent!="once":
+        return {"ok":False,"error":"Uninstall is always one-time consent for this app only — there is no always-uninstall."}
+    if kind in ("update","uninstall"):
+        # Record/verify device consent row for always_apps; once is this job.
+        if consent=="always_apps":
+            cok,cerr=consent_covers(patch_consent_row(store,app["device"]),"apps")
+            if not cok:
+                return {"ok":False,"error":"Always app updates is not consented for this device yet — grant it in Patching (always app updates) with Confirm-it's-you, or choose update this once. "+cerr}
+    cid,created,_=_app_case(store,app,actor,kind)
+    key,ver,revoked=patch_device_key(store,cfg,app["device"],cfg_path)
+    if revoked:
+        log_agent_action(store,app["device"],"apps_"+kind,"blocked",
+          f"App {kind} blocked for {app['name']} on {label}: device patch key revoked — re-pair the agent first.",
+          actor=actor,case_id=cid,sample=False,detail={"app_id":app["id"],"winget_id":wid})
+        return {"ok":False,"case_id":cid,"agent_label":label,
+          "error":"This device's patch key was revoked — re-pair the agent first. Case stays open."}
+    scope={"check":"apps_check","update":"apps","uninstall":"apps_uninstall"}[kind]
+    payload={"job_id":secrets.token_hex(8),"device":app["device"],"device_ip":"",
+      "agent_label":label,"action":APP_ACTION_KINDS[kind],"scope":scope,
+      "packages":[wid],"app_id":app["id"],"app_name":app["name"],
+      "version_before":app.get("version",""),"nonce":secrets.token_hex(16),
+      "expires_at":time.time()+900,"reboot":False,"key_version":ver,
+      "sample":True,"case_id":cid,"platform":"windows","consent":consent or "read-only"}
+    job=sign_patch_job(payload,key)
+    assert hmac.compare_digest(job["signature"],
+      hmac.new(key.encode(),patch_canonical(payload),hashlib.sha256).hexdigest())
+    now=datetime.now(timezone.utc).isoformat(timespec="seconds")
+    # SAMPLE mock executor result (real executor disabled until named test device).
+    latest=WINGET_SAMPLE_LATEST.get(wid,"")
+    cur=str(app.get("version") or "")
+    def _vt(v):
+        return tuple(int(x) for x in re.findall(r"\d+",str(v))[:4]) or (0,)
+    update_avail=bool(latest and _vt(latest)>_vt(cur)) if kind=="check" else None
+    if kind=="check":
+        status="completed"
+        plain=(f"SAMPLE check: {app['name']} {cur or '(version unknown)'} on {label} — "
+               +(f"update available to {latest} (sample catalogue). Use Action > Update with consent + Confirm-it's-you."
+                 if update_avail else
+                 "no newer version in the sample catalogue; real agent check reports the live winget version."))
+        # store check result on the app row raw
+        try: raw=json.loads(app.get("raw") or "{}")
+        except Exception: raw={}
+        raw.update({"winget_id":wid,"latest_version":latest,
+                    "update_available":update_avail,"update_checked_at":now})
+        with store.lock:
+            store.db.execute("UPDATE installed_apps SET raw=? WHERE id=?",(json.dumps(raw),app["id"]))
+            store.db.commit()
+    elif kind=="update":
+        status="completed"
+        plain=(f"SAMPLE: signed winget update job for {app['name']} ({wid}) on {label} approved by {actor} "
+               f"({consent.replace('_',' ')} consent). Mock executor — nothing was really updated; "
+               "real run verifies the new version in inventory before closing.")
+    else:
+        status="completed"
+        plain=(f"SAMPLE: signed winget uninstall job for {app['name']} ({wid}) on {label} approved by {actor} "
+               "(one-time consent). Mock executor — nothing was really uninstalled; "
+               "real run verifies it is gone from inventory before closing.")
+    result={"ok":True,"sample":True,"kind":kind,"winget_id":wid,"latest_version":latest,
+            "update_available":update_avail,"message":plain}
+    with store.lock:
+        cur2=store.db.execute(
+          "INSERT INTO patch_jobs(job_uid,device,device_ip,scope,action,status,packages,case_id,created_by,created,nonce,result,reboot_required,rescan_pending,device_healthy,sample)"
+          " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,0,1,1)",
+          (payload["job_id"],app["device"],"",scope,payload["action"],status,
+           json.dumps([wid]),cid,actor,now,payload["nonce"],json.dumps(result)))
+        jid=cur2.lastrowid; store.db.commit()
+    audit(store,actor,f"apps.{kind}.sample",
+          f"agent={label} app={app['name']} winget={wid} consent={consent or 'read-only'} job={payload['job_id']} case={cid}")
+    log_agent_action(store,app["device"],"apps_"+kind,status,
+      f"App {kind} {'checked' if kind=='check' else 'approved (sample)'}: {app['name']} on {label}"
+      +(f" — update available {cur} -> {latest}" if update_avail else "")+f" by {actor}.",
+      actor=actor,consent_scope=consent,job_uid=payload["job_id"],case_id=cid,
+      detail={"agent_label":label,"app_id":app["id"],"app":app["name"],"winget_id":wid,
+        "version_before":cur,"latest_version":latest,"update_available":update_avail,
+        "signed_action":payload["action"],"scope":scope,"consent":consent or "read-only",
+        "step_up_by":actor if kind!="check" else "","sample":True,
+        "plain":plain,"no_arbitrary_shell":True})
+    # Tick checklist + auto-close only when verified (sample verification).
+    rows2=store.query("SELECT checklist FROM cases WHERE id=?",(cid,))
+    try: items=json.loads(rows2[0].get("checklist") or "[]") if rows2 else []
+    except Exception: items=[]
+    for it in items: it["done"]=True
+    closed_by=f"{label} (verified)"
+    with store.lock:
+        store.db.execute("UPDATE cases SET status='closed',checklist=?,resolution=?,closed_by=?,closed_at=?,updated=? WHERE id=?",
+          (json.dumps(items),plain,closed_by,now,now,cid))
+        store.db.execute("INSERT INTO case_notes(case_id,created,author,kind,text) VALUES(?,?,?,?,?)",
+          (cid,now,closed_by,"closed","Case auto-closed (sample verified). "+plain))
+        store.db.commit()
+    log_agent_action(store,app["device"],"case_closed","completed",
+      f"App case #{cid} auto-closed by {closed_by} — verified complete (sample)",
+      actor=actor,job_uid=payload["job_id"],case_id=cid,
+      detail={"agent_label":label,"closed_by":closed_by,"sample":True})
+    return {"ok":True,"sample":True,"kind":kind,"id":jid,"job_id":payload["job_id"],
+      "case_id":cid,"case_created":created,"auto_closed":True,"agent_label":label,
+      "winget_id":wid,"latest_version":latest,"update_available":update_avail,
+      "version":cur,"message":plain}
 
 # --- alert / case disposition ---
 ALERT_ACTIONS=("confirm","false_alarm","ignore","suppress","resolve","close","reopen")
@@ -5154,7 +5355,17 @@ FEATURE_HTML_JS = """
  <label>Status <select id=appsStatus><option value="">All</option><option value=review>Review</option><option value=keep>Keep</option><option value=ignore>Ignore</option><option value=review_later>Review later</option><option value=remove_confirmed>Remove confirmed</option></select></label>
  <label>Min score <input id=appsScore type=number value=0 min=0 max=100 size=4></label>
  <button class=btn onclick=loadApps()>Search apps</button> <span id=appsMsg></span>
- <div class=tablewrap><table><thead><tr><th>Score</th><th>App</th><th>Device / OS</th><th>Size</th><th>Installed / last used</th><th>Why suggested</th><th>Your decision</th></tr></thead><tbody id=appsRows></tbody></table></div></div>`;
+ <div id=appActionPanel class=card style="display:none;margin-top:10px"><h4 id=appActionTitle>App action</h4>
+ <p class=muted id=appActionPlain></p>
+ <label><input type=radio name=appConsent value=once checked> This once only</label>
+ <label id=appConsentAlways><input type=radio name=appConsent value=always_apps> Always app updates (this device)</label><br>
+ <label>Username <input id=appStepUser size=14 autocomplete=username></label>
+ <label>Password <input id=appStepPass type=password size=16 autocomplete=current-password></label>
+ <label>Authenticator code <input id=appStepTotp size=8 inputmode=numeric></label>
+ <p class=muted>Confirm it's you: passkey if enrolled, else password + authenticator, else re-enter full login credentials. No master password. Signed allowlisted winget job only — no arbitrary shell. SAMPLE mock executor: nothing really updates/uninstalls until real executor is enabled on a named test device.</p>
+ <button class=btn id=appActionGo>Confirm + run (sample)</button>
+ <button class=btn onclick="document.getElementById('appActionPanel').style.display='none'">Cancel</button></div>
+ <div class=tablewrap><table><thead><tr><th>Score</th><th>App</th><th>Device / OS</th><th>Size</th><th>Installed / last used</th><th>Why suggested</th><th>Your decision</th><th>Action</th></tr></thead><tbody id=appsRows></tbody></table></div></div>`;
  var osTab=document.getElementById('t-oslogs');
  if(osTab&&osTab.parentNode)osTab.parentNode.insertBefore(tab,osTab.nextSibling);
  else document.querySelector('main').appendChild(tab);
@@ -5165,9 +5376,35 @@ FEATURE_HTML_JS = """
   appsRows.innerHTML=(d.apps||[]).map(function(a){
    var btns=['keep','ignore','review_later','remove_confirmed'].map(function(st){
     return '<button class="btn casebtn" onclick="appDecision('+a.id+',\\''+st+'\\')">'+st.replace('_',' ')+'</button>';}).join('');
-   return '<tr><td><b>'+esc(a.suggestion_score)+'</b><br><small>'+esc(a.label)+'</small></td><td><b>'+esc(a.name)+'</b><br><small>'+esc(a.publisher||'publisher unknown')+' · '+esc(a.version||'version unknown')+(a.startup?' · starts at logon':'')+'</small></td><td>'+esc(a.device)+'<br><small>'+esc(a.os)+'</small></td><td>'+esc(Math.round(a.size_mb||0))+' MB</td><td><small>Installed '+esc(a.install_date||'unknown')+'<br>Last used '+esc(a.last_used||'unknown')+'</small></td><td><small>'+(a.reasons||[]).map(esc).join('<br>')+'</small></td><td><span class=pill>'+esc(a.status)+'</span><br>'+btns+'</td></tr>';
-  }).join('')||'<tr><td colspan=7>No app inventory yet — update/run the agent (apps inventory), or POST /api/agent/apps.</td></tr>';
+   return '<tr><td><b>'+esc(a.suggestion_score)+'</b><br><small>'+esc(a.label)+'</small></td><td><b>'+esc(a.name)+'</b><br><small>'+esc(a.publisher||'publisher unknown')+' · '+esc(a.version||'version unknown')+(a.startup?' · starts at logon':'')+'</small></td><td>'+esc(a.device)+'<br><small>'+esc(a.os)+'</small></td><td>'+esc(Math.round(a.size_mb||0))+' MB</td><td><small>Installed '+esc(a.install_date||'unknown')+'<br>Last used '+esc(a.last_used||'unknown')+'</small></td><td><small>'+(a.reasons||[]).map(esc).join('<br>')+'</small></td><td><span class=pill>'+esc(a.status)+'</span><br>'+btns+'</td><td><details><summary class="btn casebtn">Action \u25be</summary>'
+   +'<button class="btn casebtn" onclick="appCheck('+a.id+')">Check update</button>'
+   +'<button class="btn casebtn" data-k=update onclick="appActionOpen('+a.id+',this.dataset.k)">Update\u2026</button>'
+   +'<button class="btn casebtn" data-k=uninstall onclick="appActionOpen('+a.id+',this.dataset.k)">Uninstall\u2026</button>'
+   +(a.winget_id?'<br><small>winget: '+esc(a.winget_id)+'</small>':'<br><small>no winget id known</small>')
+   +(a.update_available?'<br><small><b>Update available: '+esc(a.latest_version)+'</b></small>':(a.update_checked_at?'<br><small>checked '+esc(a.update_checked_at)+'</small>':''))
+   +'</details></td>'+'</tr>';
+  }).join('')||'<tr><td colspan=8>No app inventory yet — update/run the agent (apps inventory), or POST /api/agent/apps.</td></tr>';
  };
+ window._appAction={};
+ window.appCheck=async function(id){appsMsg.textContent='Checking winget update (sample)…';
+  var d=await post('/api/apps/action',{id:id,action:'check'});
+  appsMsg.textContent=d.message||d.error||'';loadApps();};
+ window.appActionOpen=function(id,kind){window._appAction={id:id,kind:kind};
+  appActionPanel.style.display='block';
+  appActionTitle.textContent=(kind=='update'?'Update app':'Uninstall app')+' — consent + Confirm it’s you';
+  appActionPlain.textContent=kind=='update'?'Update via signed allowlisted winget job. Choose once or always app updates.':'Uninstall via signed allowlisted winget job. One-time consent only — no always-uninstall.';
+  appConsentAlways.style.display=kind=='update'?'':'none';
+  document.querySelector('input[name=appConsent][value=once]').checked=true;
+  appActionPanel.scrollIntoView({behavior:'smooth',block:'nearest'});};
+ document.addEventListener('click',async function(e){if(e.target.id!='appActionGo')return;
+  var a=window._appAction;if(!a.id)return;
+  if(!confirm((a.kind=='update'?'Update':'Uninstall')+' this app? SAMPLE mock executor — nothing really changes yet.'))return;
+  var consent=document.querySelector('input[name=appConsent]:checked').value;
+  var d=await post('/api/apps/action',{id:a.id,action:a.kind,consent:consent,confirm:true,
+   username:appStepUser.value,password:appStepPass.value,totp:appStepTotp.value});
+  appStepPass.value='';appStepTotp.value='';
+  appsMsg.textContent=d.message||d.error||'';
+  if(d.ok){appActionPanel.style.display='none';loadApps();}});
  window.appDecision=async function(id,status){
   if(status=='remove_confirmed'&&!confirm('Confirm removal decision? KirraWatch will not uninstall it — you uninstall in the OS, then re-run inventory.'))return;
   var d=await post('/api/apps/status',{id:id,status:status});
@@ -6556,13 +6793,34 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     return self._send(400,{"error":"Ticketing not ready — turn it on, add recipients/webhook, save, then send."})
                 return self._send(200,{"ok":True,"queued":ids,
                     "message":f"Weekly OS logs queued/sent on {len(ids)} ticketing channel(s). See Agent Actions."})
-            if u.path in ("/api/apps/status","/api/alerts/disposition",
+            if u.path in ("/api/apps/status","/api/apps/action","/api/alerts/disposition",
                           "/api/alerts/suppressions/remove",
                           "/api/forwarder/settings","/api/forwarder/test"):
                 actor=(self._session() or {}).get("username","") or str(body.get("actor",""))
                 if u.path == "/api/apps/status":
                     r=app_status_action(store,body.get("id"),str(body.get("status","")),actor,
                                         str(body.get("note","")))
+                    return self._send(200 if r.get("ok") else 400,r)
+                if u.path == "/api/apps/action":
+                    if not self._admin_session():
+                        return self._send(403,{"error":"Admin only: sign in as the KirraWatch admin first."})
+                    kind=str(body.get("action","")).strip().lower()
+                    if kind in ("update","uninstall"):
+                        if not body.get("confirm"):
+                            return self._send(400,{"error":"Confirm this exact app action first (tick/confirm in the Action menu)."})
+                        info=stepup_info(body.get("elevation_token",""),actor)
+                        if not info:
+                            ok,err,method,warn=verify_stepup(cfg,actor,body.get("password",""),
+                                body.get("totp",""),typed_username=body.get("username",""),
+                                client_ip=self.client_address[0])
+                            if not ok:
+                                audit(store,actor,"apps.action.stepup_failed",f"kind={kind} method={method}")
+                                return self._send(401,{"error":"Confirm it's you for app "+kind+": "+err,
+                                    "method":method,"warning":warn,"stepup":stepup_status(cfg)},
+                                    headers={"Cache-Control":"no-store"})
+                            audit(store,actor,"apps.action.stepup_ok",f"kind={kind} method={method}")
+                    r=app_action(store,cfg,body.get("id"),kind,actor,
+                                 consent=str(body.get("consent","")),cfg_path=cfg_path)
                     return self._send(200 if r.get("ok") else 400,r)
                 if u.path == "/api/alerts/disposition":
                     r=alert_disposition(store,cfg,str(body.get("action","")),actor,

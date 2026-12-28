@@ -190,6 +190,10 @@ First open: create admin, enable TOTP/passkey, enrol agents</pre>
 9 likely unused · about 6,340 MB reclaimable if you confirm removal</pre>
   <button onclick="toast('Sample: Keep / Ignore / Review later / Remove confirmed — nothing uninstalled')">Keep</button>
   <button onclick="toast('Sample: removal confirmed by user — uninstall in the OS, KirraWatch never auto-uninstalls')">Remove confirmed (sample)</button>
+  <p class="sub">Each row has an <b>Action ▾</b> menu: <b>Check update</b> (winget, read-only, shows older → newer), <b>Update…</b> and <b>Uninstall…</b> only with your consent (once, or always app updates for Update; Uninstall always one-time) + Confirm-it's-you, as a signed allowlisted winget job — no arbitrary shell. Case + Agent Actions every time; sample mock executor, nothing really changes.</p>
+  <button onclick="toast('Sample check: ShareX 16.1.0 -> 17.0.0 update available (sample catalogue)')">Action ▾ Check update (sample)</button>
+  <button onclick="toast('Sample: consent once + Confirm-it\'s you, signed winget update job, Case + Agent Actions — mock, nothing updated')">Action ▾ Update… (sample)</button>
+  <button onclick="toast('Sample: one-time consent + Confirm-it\'s you, signed winget uninstall job, Case + Agent Actions — mock, nothing uninstalled')">Action ▾ Uninstall… (sample)</button>
 </section>
 
 <section class="card searchable" id="alert-decisions" data-k="alert confirm false alarm ignore suppress expiry resolve reopen wazuh login">
