@@ -1936,3 +1936,18 @@ class T38(unittest.TestCase):
    self.assertIn("dashboard",[t["id"] for t in app.HELP_TOPICS])
    # dashboard JS injected after submenu JS so show() wrapping chains
    self.assertLess(page.index("kirraSubShow"),page.index("kirraDashboard"))
+
+class T39(unittest.TestCase):
+ def test_no_browser_confirm_alert_prompt(self):
+  import re
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   page=app.render_page(st)
+   for frag in ["kwConfirmWrap","window.kwConfirm","window.kwAlert",
+                "window.kwPrompt","Please confirm","await kwConfirm",
+                "await kwPrompt","kwAlert("]:
+    self.assertIn(frag,page)
+   # no bare browser dialogs anywhere in the rendered portal
+   bare=[m.group(0) for m in re.finditer(r"(?<![\w.])confirm\(|(?<![\w.])alert\(|(?<![\w.])prompt\(",page)]
+   self.assertEqual(bare,[])
+   self.assertLess(page.index("window.kwConfirm"),page.index("kwActionStart=function"))

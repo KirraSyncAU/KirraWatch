@@ -404,6 +404,8 @@ Security standard (all Kirra apps, Essential Eight): [docs/SECURITY-ESSENTIAL-EI
 
 **Floating action window:** Any Apps/Patch command that makes you wait (Check update, Update, Uninstall, Investigate, Create Case, decision, dry-run, Patch now, revoke) opens a floating portal window: progress bar %, current step, plain log, result, and next-step options (e.g. Update… after a check, Agent Actions, Cases). Minimise (–) keeps a small header to reopen and check status; Close (×) dismisses — result stays in Agent Actions.
 
+**Inbuilt confirmation window:** every confirmation in the portal (app update/uninstall/startup/open-location, removal decision, Wazuh install, new agent token, assign case, copy summary, errors) uses KirraWatch's own floating confirmation window — never the browser confirm/alert/prompt popup. Esc cancels, Enter confirms, focus returns to the button you clicked.
+
 **Grouped searchable dropdowns:** Grouped searchable dropdowns: device (grouped by OS + reporting/recent/stale), OS category, user/Event ID/channel, Apps status/score, Agent Actions device/action/status and Patching device/platform/scope are searchable comboboxes with counts, an All option, recent/favourite in this browser, and free-text fallback. Options build automatically from live data (`/api/filter-options`) — no manual list to maintain, so new devices/categories appear on their own and long lists stay short by grouping.
 
 - Settings left submenu: General, Notifications, Ticketing, Log Forwarder, Security, Log Receiver — one panel at a time.

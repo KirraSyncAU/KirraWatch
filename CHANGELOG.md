@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-28 — Inbuilt floating confirmation (no browser popups)
+- All portal confirmations/alerts/prompts (Apps action + removal
+  decision, Wazuh install, new agent token, assign case, copy
+  summary, create-case errors) now use KirraWatch's floating
+  confirmation window (kwConfirm/kwAlert/kwPrompt, queued, Esc
+  cancel, Enter confirm, focus restored). Zero browser
+  confirm()/alert()/prompt() calls left in the rendered portal;
+  bare alert() is redirected into the portal window as a safety net.
+
 ## 2026-12-28 — Custom Dashboard widgets + full-width portal
 - 📊 Dashboard tab next to Overview (top nav + floating dock): user
   widgets — status, Action Needed, events/blocked/critical/failed
