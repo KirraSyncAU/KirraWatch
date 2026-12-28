@@ -34,3 +34,10 @@ per-agent tokens, Windows Update pending count via COM API.
 
 ## Patch executor (Phase 1 sample)
 `patch_executor.py` is the privileged half, split from the low-privilege reporter: it accepts ONLY HMAC-signed, allowlisted jobs (`apt_security_update`, `apt_all_update`, separate `reboot_device` with no packages), with expiry, nonce replay guard and per-device revocable keys — no arbitrary shell/scripts from the portal, reboot never bundled with patching. Default `MockAptExecutor` patches/reboots nothing; the real `AptExecutor` refuses unless explicitly enabled on a named test device. Portal names every agent by device (`KirraWatch Agent — hostname (IP)`), auto-creates/links the patch case, auto-closes only after verified re-scan/health/no-reboot-waiting, and queues reboot confirmations in Action Needed. See `../docs/END-USER-GUIDE.md` and `../docs/TECH-SOP.md` (sample screenshots included).
+
+## OS Logs (agent 0.3.0)
+Windows/Linux/macOS live capture to `POST /api/agent/os-logs` with bookmark
+dedupe, offline queue and privacy scrub. `python3 kirrawatch_agent.py
+--os-logs-once` sends once; `--os-logs-plan` prints capability by OS.
+Android/iOS: import + health only in the portal (sandbox limit).
+Config: `os_logs_enabled`, `os_logs_max_events`, `os_logs_channels`.

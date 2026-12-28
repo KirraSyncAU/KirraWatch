@@ -4,7 +4,8 @@
 
 **Monitor any firewall, router or server log in plain English.**
 Enterprise-grade SIEM / SOC, simplified: Investigate, Cases, Agent Actions,
-consent-first auto-patch and weekly reports — traffic-light status, what
+OS Logs for every device, ticketing to your own system, consent-first
+auto-patch and weekly reports — traffic-light status, what
 happened, what to do next, Network Health and ASD Essential Eight standing,
 with HTTPS, TOTP 2FA, passkey login and KirraNAS single sign-on.
 By Rasel Mahmud / Kirra Sync AU.
@@ -12,15 +13,18 @@ By Rasel Mahmud / Kirra Sync AU.
 ▶ **Try the live demo** (sample data, nothing to install): https://kirrasyncau.github.io/KirraWatch/demo/
 
 > **GitHub About (repo description):** Monitor any firewall, router or
-> server log in plain English — Investigate, Cases, Agent Actions,
-> auto-patch, weekly reports, Essential Eight. Enterprise SIEM/SOC,
-> simplified, LAN-only. By Kirra Sync AU.
+> server log in plain English — OS Logs, Investigate, Cases, Agent
+> Actions, ticketing, auto-patch, weekly reports, Essential Eight.
+> Enterprise SIEM/SOC, simplified, LAN-only. By Kirra Sync AU.
+> (Owner: paste this exact text into GitHub About ⚙ — code cannot set it.)
 
 ## ⭐ Agent Actions — see everything your agents do
 
 Most portals hide agent work in raw logs. KirraWatch shows it: a visible **Agent Actions** log in the menu reports every agent task in plain English — which device, what was done, what happened — with expandable technical detail. Agents auto-create a Case for each job and auto-close it **only when verified**; anything waiting on you sits in **Action Needed** with a count badge, and the weekly report summarises it all. No silent automation.
 
 ![Sample screenshot: universal log receiver — any firewall/router/server log, auto-detect formats, normalised plain-English events](docs/screenshots/16-universal-logs.png)
+
+![Sample screenshot: OS Logs timeline — Windows/Linux/macOS live, Android/iOS import, plain English, ticketing](docs/screenshots/17-os-logs.png)
 
 ## Screenshots
 
@@ -35,8 +39,9 @@ Most portals hide agent work in raw logs. KirraWatch shows it: a visible **Agent
 Live at Rasel's site 27 Dec 2026: dedicated LXC, gateway syslog + flow
 records, 10 agents (9 Linux + Windows), Report/Network Health/Essential
 Eight, Cases, Help Centre, HTTPS own CA, TOTP 2FA, passkey, KirraNAS SSO.
-Universal log ingestion added 28 Dec 2026 (built/pushed; live deploy pending
-owner desktop step).
+Universal log ingestion + OS Logs + ticketing added 28 Dec 2026
+(built/pushed; **live deploy pending owner desktop step — not live yet**).
+Update process: [docs/UPDATE-SOP.md](docs/UPDATE-SOP.md) · [CHANGELOG.md](CHANGELOG.md)
 
 Feature research/matrix: [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md)
 
@@ -98,6 +103,28 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
 - **Clickable alert investigation**: every summary warning/alert has 🔎 Investigate — devices (name + IP), destinations, ports, countries, timeline, related activity, latest 100 evidence events, verdict + next actions, one-click Events/Hunt, Create Case, copy summary.
 - **One-button Create Case from Events**: every Events/Hunt row and Investigate evidence row has Create Case — auto-creates the case with title/severity/device/evidence, plain-English mitigation suggestions for that event type, and a tickable checklist (persisted, timeline-audited). Duplicate guard: an open case for the same device+category/event is opened instead of creating a second one. No manual hunting.
 - **Auto-patch Phase 1 SAMPLE (Linux security, consent-first)**: Investigate/Cases → **Patch now (sample)** → dry-run exact packages → per-device consent (once / always security / always all / ask before reboot, revocable, 90-day re-confirm, optional maintenance window) → step-up confirmation ladder — passkey if enrolled, else password + TOTP if TOTP on, else re-enter full login credentials (username case-insensitive, password case-sensitive) with a warning to set up MFA; no separate master password, login lockout, 5-minute elevation, audit records method; admin policy **Require MFA for privileged actions** (Settings → Security, recommended ON, sample default OFF) blocks always-consent/Reboot now until MFA enrolled, one-time patch still credential re-entry → signed allowlisted apt job only (HMAC, per-device revocable key, expiry/nonce/replay guard; **no arbitrary shell/scripts from the portal**). Agents are always named by device — `KirraWatch Agent — hostname (IP)` — in warnings, Investigate, Cases, consent/reboot prompts, Agent Actions, weekly/PDF and audit. Patch case auto-creates/links (one open case per device, normalised checklist) and **auto-closes only when verified** (patch success + re-scan 0 security pending + no reboot waiting + device healthy/reporting; closed-by records the device agent). Reboot-required goes to the **Action Needed** list + popup (Reboot now with step-up / Snooze 1h / Tonight / Later / Open Case; badge count, age escalates weekly), never auto-rebooted. **Sample patches/reboots nothing on any real device** — real run only on a named test device Rasel picks (`agent/patch_executor.py`). Essential Eight: patch operating systems/applications. **Every agent patch/action is logged** (Cases → Agent Actions log) and summarised in the weekly report + PDF (patches per device agent, auto-closed verified, pending reboot age, failures, consent changes).
+- **OS Logs — every device timeline in plain English:** one **OS Logs**
+  menu (nav + floating dock) with OS/device/category filters and search by
+  user/device/Event ID. **Live agent capture:** Windows Event Log channels
+  (Security, System, Application, Setup, PowerShell, Defender, Firewall,
+  RDP, Task Scheduler, Windows Update; RecordId bookmark), Linux
+  journald/auth/sudo/SSH/kernel/systemd/package/cron/firewall (cursor
+  bookmark), macOS Unified Log auth/install/crash/network (Apple may redact
+  private values). Event ID/subsystem explained in plain English;
+  Investigate + Create Case from any row; weekly OS summary.
+  **Android/iOS honest limit:** import bugreport/logcat or
+  sysdiagnose/logarchive text/ndjson + device health — mobile sandboxes do
+  not stream full system logs live. Bookmark/offset dedupe, offline queue,
+  per-cycle rate limit, privacy scrub of password/token values.
+  API: `POST /api/agent/os-logs` (agent token), `GET /api/os-logs`,
+  `POST /api/os-logs/import`.
+- **Ticketing — your own ticketing system:** Settings → Ticketing sends
+  **job complete, case created/closed, critical and weekly OS logs** by
+  email (reuses Notifications SMTP) and/or signed webhook, with your
+  subject/body templates (`{event} {case} {device} {plain} {tech} {portal}
+  {severity}`), PDF/CSV attachment option, weekly schedule you manage,
+  test button, queue + retry/backoff + dedupe, every send/failure in
+  Agent Actions.
 - **Floating dock navigation**: minimised Menu/Action/↑Top dock bottom-right on every portal page; Action Needed first in menu with live count badge (greyed at 0), dock Action button jumps to pending list, current section highlighted, Esc/outside closes, hidden in print/PDF.
 - **Notifications (Kirra standard)**: Settings → Notifications — email SMTP wizard (Gmail/Microsoft/custom presets, App Password, test email), Telegram bot (test, weekly PDF document), generic webhook for Discord/Slack/Teams/n8n (optional HMAC signing), WhatsApp planned via official Business API only. Event tickboxes (critical, Action Needed, case created/closed, patch done/failed, weekly report), weekly schedule with PDF attached to email/Telegram and summary+link to webhook, queue + retry/backoff + dedupe/rate-limit, secrets encrypted/masked with step-up to change, every send/failure in Agent Actions plain + tech detail.
 - **Guides with sample screenshots**: [End-User Guide](docs/END-USER-GUIDE.md) (warnings, Patch now, consent, Confirm it's you, dry-run, Cases, Agent Actions, reboot popup, Action Needed, weekly report, FAQ, what never to approve) and [Tech SOP](docs/TECH-SOP.md) (normalised flow/checklists, RACI, consent policy, reboot escalation, failure/rollback, weekly audit review, Essential Eight evidence, onboarding/de-enrol, troubleshooting). Also in portal Help ? topics; screenshots in `docs/screenshots/` (mock data, labelled SAMPLE).
@@ -125,9 +152,10 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   KirraWatch webhook (token) or syslog JSON/CEF 5514 — setup guide GUI,
   downloadable integrator script, test alert (compatibility detail in
   docs/WAZUH.md)
-- **KirraWatch Agent** (`agent/`): lightweight Windows/Linux/macOS direct
+- **KirraWatch Agent 0.3.0** (`agent/`): lightweight Windows/Linux/macOS direct
   agent — heartbeat inventory, patch, antivirus, firewall, login, FIM,
-  token + TLS, tray/status GUI, sample installers
+  **OS Logs capture** (`--os-logs-once`, `--os-logs-plan`), token + TLS,
+  tray/status GUI, sample installers
 - Optional endpoint-manager auto-configuration: one-click install, CEF event forwarding, agent commands (see below)
 
 ## Quick install (Debian/Ubuntu)

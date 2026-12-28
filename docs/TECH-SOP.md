@@ -328,3 +328,32 @@ cloud/SaaS logs arrive via API/webhook/file import, no native cloud
 connectors yet; syslog TLS is planned, use LAN + allowlist meanwhile.
 
 ![Sample screenshot: universal log receiver ports/formats and normalised schema](screenshots/16-universal-logs.png)
+
+## 14. OS Logs + ticketing SOP
+
+![Sample screenshot: OS Logs + ticketing](../docs/screenshots/17-os-logs.png)
+
+- Capture: Windows `Get-WinEvent` per channel (Security/System/Application/
+  Setup/PowerShell/Defender/Firewall/RDP/TaskScheduler/WindowsUpdate),
+  RecordId bookmark per channel; Linux journald JSON cursor bookmark
+  (auth.log offset fallback); macOS `log show --style ndjson` predicate
+  (auth/install/network/sshd/sudo/errors), Apple redaction kept visible.
+- Transport: `POST /api/agent/os-logs` with agent token; server dedupes by
+  device+channel+record id; agent offline queue capped 1000, per-cycle cap
+  `os_logs_max_events` (default 200), privacy scrub of password/token values
+  on agent and server. Never put secrets in OS log messages.
+- Mobile: Android bugreport/logcat and iOS sysdiagnose/logarchive
+  text/ndjson import via OS Logs → Import (`POST /api/os-logs/import`,
+  admin session, audit-logged). Label import/health only — no live claim.
+- Triage: OS Logs filter OS/device/category → Investigate → Create Case.
+  Weekly OS summary reviewed with Agent Actions; serious (severity 8+)
+  rows get a Case owner same day.
+- Ticketing: Settings → Ticketing; email reuses Notifications SMTP
+  (App Password, encrypted), webhook HMAC-signed like notifications.
+  Events job_complete/case_created/case_closed/critical/weekly_logs;
+  templates `{event} {case} {device} {plain} {tech} {portal} {severity}`;
+  attach none/PDF/CSV; weekly schedule user-managed. Queue retry/backoff,
+  dedupe, rate-limit; verify sends in Agent Actions, test after any
+  recipient/template/SMTP change.
+- Deploy state honesty: built/pushed ≠ live. State live version only after
+  deploy + HTTPS login + OS Logs row + ticketing test verified.

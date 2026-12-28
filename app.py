@@ -74,6 +74,16 @@ DEFAULT_CONFIG = {
         "weekly": {"enabled": False, "weekday": 0, "time": "08:00",
                    "channels": {"email": True, "telegram": True, "webhook": True},
                    "last_sent_date": ""},
+        "ticketing": {  # send to the user's own ticketing system; reuses SMTP above
+            "enabled": False, "email_enabled": True, "recipients": [],
+            "webhook_enabled": False, "webhook_url": "",
+            "events": {"job_complete": True, "case_created": True, "case_closed": True,
+                       "critical": True, "weekly_logs": True},
+            "subject_template": "[KirraWatch] {event} {case} {device}",
+            "body_template": "{plain}\n\nTechnical detail:\n{tech}\n\nCase: {case}\nDevice: {device}\nPortal: {portal}",
+            "attach": "none",  # none | pdf | csv
+            "weekly": {"enabled": False, "weekday": 0, "time": "08:30", "last_sent_date": ""},
+        },
     },
     "integrations": {k: {"enabled": False, "url": ""} for k in
         ["graylog","elastic","security_onion","velociraptor","thehive","misp","suricata","zeek","splunk","unifi_api","wazuh","kirrabackup"]},
@@ -690,7 +700,9 @@ class Store:
                             ("service","TEXT"),("src_scope","TEXT"),("risk","INTEGER DEFAULT 10"),
                             ("device","TEXT"),("source","TEXT"),("bytes","INTEGER DEFAULT 0"),
                             ("packets","INTEGER DEFAULT 0"),("format","TEXT DEFAULT ''"),
-                            ("user_name","TEXT DEFAULT ''"),("explanation","TEXT DEFAULT ''")]:
+                            ("user_name","TEXT DEFAULT ''"),("explanation","TEXT DEFAULT ''"),
+                            ("os","TEXT DEFAULT ''"),("os_channel","TEXT DEFAULT ''"),
+                            ("event_code","TEXT DEFAULT ''"),("subsystem","TEXT DEFAULT ''")]:
                 if col not in cols: self.db.execute(f"ALTER TABLE events ADD COLUMN {col} {typ}")
             self.db.execute("""CREATE TABLE IF NOT EXISTS cases(
                 id INTEGER PRIMARY KEY, created TEXT, title TEXT, severity TEXT DEFAULT 'medium',
@@ -778,13 +790,14 @@ class Store:
                                     (ev["raw"],ts.replace("T"," ")[:19])).fetchone()
                 if dup: return False
             self.db.execute(
-                "INSERT INTO events(ts,vendor,action,src_ip,dst_ip,src_port,dst_port,protocol,country,threat,message,raw,severity,category,mitre,service,src_scope,risk,device,source,bytes,packets,format,user_name,explanation)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO events(ts,vendor,action,src_ip,dst_ip,src_port,dst_port,protocol,country,threat,message,raw,severity,category,mitre,service,src_scope,risk,device,source,bytes,packets,format,user_name,explanation,os,os_channel,event_code,subsystem)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (ts, ev["vendor"], ev["action"], ev["src_ip"], ev["dst_ip"], ev["src_port"],
                  ev["dst_port"], ev["protocol"], ev["country"], ev["threat"], ev["message"], ev["raw"],
                  ev.get("severity",1),ev.get("category",""),ev.get("mitre",""),ev.get("service",""),ev.get("src_scope",""),ev.get("risk",10),
                  ev.get("device",""),ev.get("source",""),ev.get("bytes",0),ev.get("packets",0),
-                 ev.get("format",""),ev.get("user_name",""),ev.get("explanation","")))
+                 ev.get("format",""),ev.get("user_name",""),ev.get("explanation",""),
+                 ev.get("os",""),ev.get("os_channel",""),str(ev.get("event_code","") or ""),ev.get("subsystem","")))
             self.db.commit()
         if FORWARDER is not None:
             FORWARDER.enqueue(ev)
@@ -2408,18 +2421,21 @@ def _smtp_send(cfg, payload, pdf_bytes=None, filename=""):
     e = notify_cfg(cfg)["email"]
     msg = EmailMessage()
     msg["Subject"] = payload["title"]; msg["From"] = formataddr((e.get("from_name") or "KirraWatch", e.get("from_address") or e.get("username")))
-    msg["To"] = ", ".join(e.get("recipients") or [])
-    msg.set_content(payload["plain"] + "\n\nTechnical detail:\n" + json.dumps(payload.get("detail") or {}, indent=2, default=str)
-                    + "\n\nKirraWatch by KirraSyncAU — Syncing Technology for You\nConcept, idea and project management — Rasel Mahmud")
+    msg["To"] = ", ".join(payload.get("recipients") or e.get("recipients") or [])
+    body = payload.get("body") or (payload["plain"] + "\n\nTechnical detail:\n" + json.dumps(payload.get("detail") or {}, indent=2, default=str))
+    msg.set_content(body + "\n\nKirraWatch by KirraSyncAU — Syncing Technology for You\nConcept, idea and project management — Rasel Mahmud")
     if pdf_bytes:
-        msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=filename or "kirrawatch-weekly-report.pdf")
+        if str(filename).endswith(".csv"):
+            msg.add_attachment(pdf_bytes, maintype="text", subtype="csv", filename=filename)
+        else:
+            msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=filename or "kirrawatch-weekly-report.pdf")
     host, port, tls = e.get("host"), int(e.get("port") or 587), e.get("tls") or "starttls"
     cls = smtplib.SMTP_SSL if tls == "ssl" else smtplib.SMTP
     with cls(host, port, timeout=20) as smtp:
         if tls == "starttls": smtp.starttls(context=ssl.create_default_context())
         if e.get("username"): smtp.login(e["username"], decrypt_secret(cfg, e.get("password_enc")))
         smtp.send_message(msg)
-    return {"recipients": e.get("recipients") or [], "subject": payload["title"], "attachment": filename or ""}
+    return {"recipients": payload.get("recipients") or e.get("recipients") or [], "subject": payload["title"], "attachment": filename or ""}
 def _http_post(url, data, headers, timeout=15):
     req = urllib.request.Request(url, data=data, headers=headers, method="POST")
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -2457,9 +2473,9 @@ def _webhook_send(cfg, payload, pdf_bytes=None, filename=""):
     headers = {"Content-Type": "application/json", "User-Agent": "KirraWatch-Notifications/1.0"}
     secret = decrypt_secret(cfg, w.get("secret_enc"))
     if secret: headers["X-KirraWatch-Signature"] = webhook_signature(secret, body)
-    status, resp = _http_post(w.get("url"), body, headers)
+    status, resp = _http_post(payload.get("webhook_url") or w.get("url"), body, headers)
     if status >= 300: raise RuntimeError(f"Webhook HTTP {status}: {resp[:200]}")
-    return {"http_status": status, "signed": bool(secret), "url_host": urlparse(w.get("url") or "").netloc}
+    return {"http_status": status, "signed": bool(secret), "url_host": urlparse(payload.get("webhook_url") or w.get("url") or "").netloc}
 NOTIFY_TRANSPORTS = {"email": _smtp_send, "telegram": _telegram_send, "webhook": _webhook_send}
 def _channel_ready(cfg, channel):
     n = notify_cfg(cfg)
@@ -2469,10 +2485,17 @@ def _channel_ready(cfg, channel):
         t = n["telegram"]; return bool(t.get("enabled") and t.get("bot_token_enc") and t.get("chat_id"))
     if channel == "webhook":
         w = n["webhook"]; return bool(w.get("enabled") and str(w.get("url") or "").startswith(("http://","https://")))
+    t = n.get("ticketing") or {}
+    if channel == "ticketing_email":
+        e = n["email"]; return bool(t.get("enabled") and t.get("email_enabled", True)
+            and e.get("enabled") and e.get("host") and (t.get("recipients") or []))
+    if channel == "ticketing_webhook":
+        return bool(t.get("enabled") and t.get("webhook_enabled")
+            and str(t.get("webhook_url") or "").startswith(("http://","https://")))
     return False
 def enqueue_notification(store, cfg, event_type, title, plain, detail=None, channels=None,
                          dedupe_key="", case_id=None, device="", actor="", attach_pdf=False,
-                         force=False, now=None):
+                         force=False, now=None, payload_extra=None):
     """Queue one message per ready channel. Dedupe + event tickboxes honoured
     unless force (test/send-now). Returns list of queue ids."""
     n = notify_cfg(cfg); now = now or datetime.now(timezone.utc)
@@ -2480,7 +2503,7 @@ def enqueue_notification(store, cfg, event_type, title, plain, detail=None, chan
         return []
     ids = []
     for channel in (channels or NOTIFY_CHANNELS):
-        if channel not in NOTIFY_CHANNELS or not _channel_ready(cfg, channel): continue
+        if channel not in NOTIFY_CHANNELS + ("ticketing_email","ticketing_webhook") or not _channel_ready(cfg, channel): continue
         dk = f"{channel}|{event_type}|{dedupe_key}" if dedupe_key else ""
         if dk:
             since = (now - timedelta(hours=24)).isoformat(timespec="seconds")
@@ -2489,7 +2512,8 @@ def enqueue_notification(store, cfg, event_type, title, plain, detail=None, chan
             if dup: continue
         payload = {"event_type": event_type, "title": str(title)[:200], "plain": str(plain)[:3000],
                    "detail": detail or {}, "case_id": case_id, "device": device, "actor": actor,
-                   "attach_pdf": bool(attach_pdf), "portal_url": n.get("portal_url","")}
+                   "attach_pdf": bool(attach_pdf), "portal_url": n.get("portal_url",""),
+                   **(payload_extra or {})}
         with store.lock:
             cur = store.db.execute("INSERT INTO notification_queue(created,channel,event_type,dedupe_key,payload,status,next_attempt,case_id)"
                 " VALUES(?,?,?,?,?,'pending',?,?)",
@@ -2498,9 +2522,10 @@ def enqueue_notification(store, cfg, event_type, title, plain, detail=None, chan
             store.db.commit(); ids.append(cur.lastrowid)
     return ids
 def notify_event(store, cfg, event_type, title, plain, detail=None, dedupe_key="",
-                 case_id=None, device="", actor="", channels=None, attach_pdf=False, force=False, transports=None):
+                 case_id=None, device="", actor="", channels=None, attach_pdf=False, force=False, transports=None,
+                 payload_extra=None):
     ids = enqueue_notification(store, cfg, event_type, title, plain, detail, channels,
-                               dedupe_key, case_id, device, actor, attach_pdf, force)
+                               dedupe_key, case_id, device, actor, attach_pdf, force, payload_extra=payload_extra)
     if ids: process_notification_queue(store, cfg, transports=transports)
     return ids
 def process_notification_queue(store, cfg, now=None, transports=None, limit=20):
@@ -2525,7 +2550,11 @@ def process_notification_queue(store, cfg, now=None, transports=None, limit=20):
         started = time.time()
         try:
             pdf_bytes = filename = None
-            if payload.get("attach_pdf"):
+            fmt = payload.get("attach_format") or ("pdf" if payload.get("attach_pdf") else "")
+            if fmt == "csv":
+                filename = "kirrawatch-os-logs-" + now.strftime("%Y%m%d") + ".csv"
+                pdf_bytes = os_logs_csv(store)
+            elif fmt == "pdf" or payload.get("attach_pdf"):
                 filename = _report_data(store, cfg)["filename"]; pdf_bytes = report_pdf(store, cfg)
             info = transports[channel](cfg, payload, pdf_bytes, filename or "")
             with store.lock:
@@ -2585,6 +2614,360 @@ def maybe_send_weekly(store, cfg, cfg_path=None, now_local=None):
     notify_cfg(cfg)["weekly"]["last_sent_date"] = (now_local or datetime.now().astimezone()).strftime("%Y-%m-%d")
     if cfg_path: save_config(cfg, cfg_path)
     return ids
+
+
+# ---------------------------------------------------------------- OS Logs + ticketing
+# One OS Logs menu for every operating system. Live agent capture:
+# Windows Event Log, Linux journald/auth, macOS Unified Log. Mobile is
+# honest import/health only: Android/iOS sandboxes do not allow a normal
+# app to stream the whole system log — bugreport/logcat and
+# sysdiagnose/logarchive text/ndjson exports are imported instead.
+OS_KINDS = ("windows", "linux", "macos", "android", "ios", "other")
+OS_LABELS = {"windows": "Windows", "linux": "Linux", "macos": "macOS",
+             "android": "Android", "ios": "iOS", "other": "Other OS"}
+WINDOWS_CHANNELS = ("Security", "System", "Application", "Setup",
+    "Microsoft-Windows-PowerShell/Operational",
+    "Microsoft-Windows-Windows Defender/Operational",
+    "Microsoft-Windows-Windows Firewall With Advanced Security/Firewall",
+    "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational",
+    "Microsoft-Windows-TaskScheduler/Operational",
+    "Microsoft-Windows-WindowsUpdateClient/Operational")
+WINDOWS_EVENT_PLAIN = {
+ 4624: ("Successful logon", "authentication", 2), 4625: ("Failed logon — wrong password or unknown user", "authentication", 6),
+ 4634: ("Logoff", "authentication", 1), 4648: ("Logon with explicit credentials (run-as / scheduled task)", "authentication", 5),
+ 4672: ("Admin-equivalent privileges assigned at logon", "authentication", 5),
+ 4720: ("New user account created", "account", 7), 4722: ("User account enabled", "account", 5),
+ 4724: ("Password reset attempted by another account", "account", 6),
+ 4728: ("User added to a security group", "account", 7), 4732: ("User added to a local group", "account", 7),
+ 4740: ("Account locked out after repeated failures", "authentication", 8),
+ 4768: ("Kerberos ticket requested (domain logon)", "authentication", 2),
+ 4776: ("Domain controller checked credentials", "authentication", 3),
+ 5140: ("Network share accessed", "file", 3), 7045: ("New Windows service installed — check it is expected", "service", 8),
+ 7036: ("Service started or stopped", "service", 2), 7034: ("Service crashed unexpectedly", "service", 7),
+ 6005: ("Event Log service started (boot)", "system", 1), 6006: ("Event Log service stopped (shutdown)", "system", 1),
+ 6008: ("Previous shutdown was unexpected (crash/power loss)", "system", 7),
+ 41: ("Kernel-Power: system rebooted without clean shutdown", "system", 8),
+ 7: ("Disk has a bad block — drive may be failing", "disk", 8),
+ 51: ("Disk paging error — drive/controller problem", "disk", 8),
+ 55: ("File system structure corrupt — run check disk", "disk", 8),
+ 1000: ("Application crashed", "application", 5), 1001: ("Windows Error Reporting / crash dump", "application", 4),
+ 4104: ("PowerShell script block executed — review if unexpected", "powershell", 6),
+ 1116: ("Defender detected malware", "endpoint", 9), 1117: ("Defender took action on malware", "endpoint", 8),
+ 5007: ("Defender configuration changed", "endpoint", 6),
+ 2004: ("Firewall rule added", "firewall", 6), 2006: ("Firewall rule deleted", "firewall", 6),
+ 21: ("Remote Desktop session logon", "rdp", 4), 24: ("Remote Desktop session disconnected", "rdp", 3),
+ 106: ("Scheduled task registered", "task", 6), 129: ("Scheduled task process created", "task", 4),
+ 19: ("Windows Update installed successfully", "patch", 2), 20: ("Windows Update failed to install", "patch", 6),
+ 1102: ("Security audit log was cleared — investigate who and why", "audit", 10),
+}
+LINUX_PLAIN = [
+ (r"Failed password|authentication failure|Invalid user", "Failed SSH/login attempt", "authentication", 6),
+ (r"Accepted (password|publickey)", "Successful SSH/login", "authentication", 2),
+ (r"sudo:.*COMMAND=", "Sudo command run with admin rights", "privilege", 5),
+ (r"sudo:.*(incorrect password|NOT in sudoers)", "Failed sudo attempt", "privilege", 7),
+ (r"useradd|new user|adduser", "New user account created", "account", 7),
+ (r"passwd.*password changed|password changed for", "Password changed", "account", 4),
+ (r"systemd.*(Failed|failed to start)|unit .* failed", "System service failed to start", "service", 7),
+ (r"kernel:.*(I/O error|EXT4-fs error|BTRFS.*error|nvme.*error|ata\d+.*error)", "Kernel disk/filesystem error — drive may be failing", "disk", 8),
+ (r"kernel:.*Out of memory|oom-kill", "Out of memory — kernel killed a process", "system", 8),
+ (r"apt|dpkg|dnf|yum|pacman", "Package installed/updated/removed", "package", 3),
+ (r"CRON|crond", "Scheduled cron job ran", "task", 2),
+ (r"UFW BLOCK|iptables|nftables|DROP.*IN=", "Firewall blocked traffic", "firewall", 5),
+ (r"segfault|core dumped", "Program crashed (segfault)", "application", 6),
+ (r"session opened|New session", "Login session opened", "authentication", 2),
+]
+MACOS_PLAIN = [
+ (r"authd|loginwindow.*(login|auth)", "macOS authentication event", "authentication", 3),
+ (r"sshd.*(Accepted|Failed)", "macOS SSH login event", "authentication", 5),
+ (r"installd|softwareupdated|com\.apple\.install", "macOS install/update event", "patch", 3),
+ (r"crash|ReportCrash|panic", "macOS app crash or kernel panic", "application", 7),
+ (r"network|WiFi|airport|configd", "macOS network change", "network", 3),
+ (r"kernel.*(disk|I/O)", "macOS kernel disk event", "disk", 7),
+ (r"sudo", "macOS sudo/admin command", "privilege", 5),
+ (r"Gatekeeper|spctl|XProtect|malware", "macOS Gatekeeper/XProtect security event", "endpoint", 7),
+]
+MOBILE_PLAIN = [
+ (r"FATAL EXCEPTION|AndroidRuntime", "Android app crashed (fatal exception)", "application", 6),
+ (r"ANR in|not responding", "Android app not responding (ANR)", "application", 6),
+ (r"lowmemorykiller|lmkd|OutOfMemory", "Android killed apps for low memory", "system", 6),
+ (r"panic|jetsam|watchdog", "iOS panic/jetsam/watchdog event", "system", 7),
+ (r"crash|CrashReporter", "Mobile crash report", "application", 5),
+]
+
+def _os_norm(v):
+    v = str(v or "").strip().lower()
+    return {"win32": "windows", "win": "windows", "darwin": "macos", "mac": "macos",
+            "osx": "macos", "iphone": "ios", "ipad": "ios"}.get(v, v if v in OS_KINDS else "other")
+
+def _privacy_scrub(text):
+    """Mask secrets that must never be stored from OS logs."""
+    t = str(text or "")
+    t = re.sub(r"(?i)\b(password|passwd|pwd|token|secret|api[_-]?key)\s*[:=]\s*\S+", r"\1=••••", t)
+    t = re.sub(r"(?i)\bBearer\s+[A-Za-z0-9._\-]{8,}", "Bearer ••••", t)
+    return t[:4000]
+
+def explain_os_event(os_kind, channel, code, subsystem, message):
+    """Plain-English explanation + category + severity for one OS event."""
+    os_kind = _os_norm(os_kind); msg = str(message or ""); blob = f"{channel} {subsystem} {msg}"
+    if os_kind == "windows":
+        try: cid = int(re.sub(r"\D", "", str(code or "")) or 0)
+        except Exception: cid = 0
+        if cid in WINDOWS_EVENT_PLAIN:
+            plain, cat, sev = WINDOWS_EVENT_PLAIN[cid]
+            return (f"Windows Event {cid} ({channel or 'Event Log'}): {plain}. "
+                    + ("Check the user/device and whether this was expected." if sev >= 6 else "Normal if expected."), cat, sev)
+        low = blob.lower()
+        if "defender" in low or "malware" in low: return ("Windows Defender security event — review the detection and action taken.", "endpoint", 8)
+        if "failed" in low or "error" in low: return (f"Windows {channel or 'Event Log'} error — open the detail; repeated errors on one device need a Case.", "system", 6)
+        return (f"Windows {channel or 'Event Log'} event {code or ''} — recorded for the device timeline; investigate if it repeats or matches a user complaint.", "system", 3)
+    table = LINUX_PLAIN if os_kind == "linux" else MACOS_PLAIN if os_kind == "macos" else MOBILE_PLAIN if os_kind in ("android", "ios") else []
+    for pat, plain, cat, sev in table:
+        if re.search(pat, blob, re.I):
+            label = OS_LABELS[os_kind]
+            note = " Apple may redact private values (<private>)." if os_kind == "macos" else ""
+            return (f"{label}: {plain}. " + ("Check user/device and whether expected." if sev >= 6 else "Normal if expected.") + note, cat, sev)
+    if os_kind == "macos":
+        return (f"macOS Unified Log ({subsystem or channel or 'system'}): recorded for the device timeline. "
+                "Apple redacts some private values — a <private> marker means macOS hid it, not that data is missing.", "system", 3)
+    if os_kind in ("android", "ios"):
+        return (f"{OS_LABELS[os_kind]} imported log line — mobile sandboxes do not stream full system logs live, "
+                "so this came from an import/health report. Search the timeline around the reported problem time.", "system", 3)
+    return ("OS log event recorded for the device timeline in plain English; investigate repeats or serious severity.", "system", 3)
+
+def normalize_os_log(item, device="", os_kind="", source="KirraWatch Agent — OS Logs"):
+    item = dict(item or {})
+    os_kind = _os_norm(item.get("os") or os_kind)
+    channel = str(item.get("channel") or item.get("log") or item.get("source_channel") or "")[:160]
+    code = str(item.get("event_id") if item.get("event_id") is not None else item.get("code") or item.get("event_code") or "")[:32]
+    subsystem = str(item.get("subsystem") or item.get("provider") or item.get("unit") or item.get("process") or "")[:160]
+    message = _privacy_scrub(item.get("message") or item.get("msg") or item.get("raw") or "")
+    user = str(item.get("user") or item.get("user_name") or item.get("account") or "")[:120]
+    if not user:
+        m = re.search(r"(?i)(?:Account Name|user(?:name)?)[:=]\s*([A-Za-z0-9._\\-]+)", message)
+        if m: user = m.group(1)
+    explanation, category, severity = explain_os_event(os_kind, channel, code, subsystem, message)
+    if item.get("category"): category = str(item["category"])[:40]
+    try: severity = max(1, min(10, int(item.get("severity") or severity)))
+    except Exception: pass
+    raw = _privacy_scrub(item.get("raw") or json.dumps({k: item.get(k) for k in
+        ("ts", "os", "channel", "event_id", "subsystem", "user", "message") if item.get(k) is not None}, default=str))
+    dev = str(item.get("device") or item.get("hostname") or device or "")[:160]
+    return {"vendor": "os-log", "source": source, "device": dev, "os": os_kind,
+            "os_channel": channel, "event_code": code, "subsystem": subsystem,
+            "user_name": user, "action": "blocked" if category in ("endpoint", "firewall") and severity >= 7 else "info",
+            "src_ip": str(item.get("src_ip") or ""), "dst_ip": "", "src_port": None, "dst_port": None,
+            "protocol": "", "country": "", "threat": category if severity >= 8 else "",
+            "message": (message or explanation)[:500], "raw": raw, "severity": severity,
+            "category": category, "mitre": "", "service": subsystem, "src_scope": "",
+            "risk": severity * 10, "bytes": 0, "packets": 0,
+            "format": f"OS Log ({OS_LABELS[os_kind]})", "explanation": explanation,
+            "_ts": str(item.get("ts") or item.get("timestamp") or item.get("time") or ""),
+            "_record_id": str(item.get("record_id") or item.get("bookmark") or item.get("cursor") or "")}
+
+def ingest_os_logs(store, items, device="", os_kind="", source="KirraWatch Agent — OS Logs", limit=1000):
+    """Store OS events (dedupe by device+channel+record id / raw hash)."""
+    received = stored = duplicates = 0; by_os, by_cat = {}, {}
+    for item in list(items or [])[:int(limit)]:
+        if not isinstance(item, dict): continue
+        received += 1
+        ev = normalize_os_log(item, device, os_kind, source)
+        ts = ev.pop("_ts", ""); rid = ev.pop("_record_id", "")
+        key = rid or hashlib.sha256(ev["raw"].encode()).hexdigest()[:24]
+        dup = store.query("SELECT id FROM events WHERE vendor='os-log' AND device=? AND os_channel=? "
+                          "AND raw LIKE ? LIMIT 1", (ev["device"], ev["os_channel"], f"%{key}%")) if rid else []
+        if dup: duplicates += 1; continue
+        if rid: ev["raw"] = (ev["raw"] + f" [record:{key}]")[:4000]
+        store.add(ev, ts=ts or None); stored += 1
+        by_os[ev["os"]] = by_os.get(ev["os"], 0) + 1
+        by_cat[ev["category"]] = by_cat.get(ev["category"], 0) + 1
+    return {"received": received, "stored": stored, "duplicates": duplicates,
+            "by_os": by_os, "categories": by_cat,
+            "plain": f"{stored} OS log event(s) stored in plain English"
+                     + (f", {duplicates} duplicate(s) skipped by bookmark/record id" if duplicates else "")
+                     + ". Open OS Logs to search by device, user or category."}
+
+def parse_mobile_import(text, os_kind, device=""):
+    """Android bugreport/logcat + iOS sysdiagnose/logarchive text/ndjson.
+    Import only — no live-stream claim for mobile sandboxes."""
+    os_kind = _os_norm(os_kind); items = []
+    for line in str(text or "").splitlines():
+        line = line.strip()
+        if not line: continue
+        if line.startswith("{"):
+            try:
+                obj = json.loads(line)
+                if isinstance(obj, dict):
+                    items.append({"os": os_kind, "device": device,
+                        "channel": obj.get("subsystem") or obj.get("channel") or ("logcat" if os_kind == "android" else "unified-log"),
+                        "subsystem": obj.get("subsystem") or obj.get("process") or obj.get("tag") or "",
+                        "event_id": obj.get("event_id") or obj.get("code") or "",
+                        "user": obj.get("user") or "", "message": obj.get("message") or obj.get("eventMessage") or line,
+                        "ts": obj.get("timestamp") or obj.get("ts") or "", "raw": line}); continue
+            except Exception: pass
+        # logcat: MM-DD HH:MM:SS.mmm pid tid level tag: message
+        m = re.match(r"\d\d-\d\d\s+\d\d:\d\d:\d\d\.\d+\s+\d+\s+\d+\s+([VDIWEF])\s+([^:]+):\s*(.*)", line)
+        if m:
+            items.append({"os": os_kind, "device": device, "channel": "logcat",
+                          "subsystem": m.group(2).strip(), "message": m.group(3), "raw": line,
+                          "severity": {"F": 8, "E": 6, "W": 4}.get(m.group(1), 2)}); continue
+        items.append({"os": os_kind, "device": device,
+                      "channel": "bugreport" if os_kind == "android" else "sysdiagnose",
+                      "message": line, "raw": line})
+        if len(items) >= 2000: break
+    return items
+
+def os_logs_list(store, os_kind="", device="", q="", category="", days=7, limit=200):
+    since = (datetime.now(timezone.utc) - timedelta(days=int(days or 7))).isoformat(timespec="seconds")
+    where, args = ["vendor='os-log'", "ts>=?"], [since]
+    if os_kind: where.append("os=?"); args.append(_os_norm(os_kind))
+    if device: where.append("lower(device)=lower(?)"); args.append(device)
+    if category: where.append("category=?"); args.append(category)
+    if q:
+        where.append("(message LIKE ? OR raw LIKE ? OR device LIKE ? OR user_name LIKE ? OR category LIKE ? OR os_channel LIKE ? OR subsystem LIKE ? OR event_code LIKE ? OR explanation LIKE ?)")
+        args += ["%" + q + "%"] * 9
+    rows = store.query("SELECT id,ts,device,os,os_channel,event_code,subsystem,user_name,category,severity,"
+                       "message,explanation,raw,source,format FROM events WHERE " + " AND ".join(where) +
+                       " ORDER BY id DESC LIMIT ?", (*args, min(int(limit or 200), 1000)))
+    devices = store.query("SELECT device,os,COUNT(*) c,MAX(ts) last FROM events WHERE vendor='os-log' AND ts>=? "
+                          "GROUP BY device,os ORDER BY c DESC LIMIT 100", (since,))
+    return {"ok": True, "events": rows, "devices": devices, "weekly": os_weekly_summary(store),
+            "capability": {"windows": "live agent — Event Log channels", "linux": "live agent — journald/auth",
+                           "macos": "live agent — Unified Log (Apple may redact private values)",
+                           "android": "import bugreport/logcat + device health — no live system-log stream (sandbox)",
+                           "ios": "import sysdiagnose/logarchive text/ndjson + device health — no live system-log stream (sandbox)",
+                           "other": "syslog/API/file import"},
+            "plain": "OS Logs: every device timeline in plain English. Filter by OS/device, search user/category/Event ID, Investigate or Create Case from any row."}
+
+def os_weekly_summary(store, days=7):
+    since = (datetime.now(timezone.utc) - timedelta(days=int(days))).isoformat(timespec="seconds")
+    total = store.query("SELECT COUNT(*) c FROM events WHERE vendor='os-log' AND ts>=?", (since,))[0]["c"]
+    by_os = {r["os"] or "other": r["c"] for r in store.query(
+        "SELECT os,COUNT(*) c FROM events WHERE vendor='os-log' AND ts>=? GROUP BY os", (since,))}
+    by_cat = {r["category"]: r["c"] for r in store.query(
+        "SELECT category,COUNT(*) c FROM events WHERE vendor='os-log' AND ts>=? GROUP BY category ORDER BY c DESC", (since,))}
+    serious = store.query("SELECT COUNT(*) c FROM events WHERE vendor='os-log' AND ts>=? AND severity>=8", (since,))[0]["c"]
+    top = store.query("SELECT device,os,COUNT(*) c FROM events WHERE vendor='os-log' AND ts>=? "
+                      "GROUP BY device,os ORDER BY c DESC LIMIT 5", (since,))
+    plain = (f"OS Logs this week: {total} event(s) across {len(top)} busiest device(s) "
+             f"({', '.join(f'{OS_LABELS.get(k,k)} {v}' for k, v in by_os.items()) or 'none yet'}), "
+             f"{serious} serious (severity 8+). Top categories: "
+             + (", ".join(f"{k} {v}" for k, v in list(by_cat.items())[:5]) or "none")
+             + ". Live capture: Windows/Linux/macOS agent. Android/iOS: import + health only.")
+    return {"days": int(days), "total": total, "by_os": by_os, "by_category": by_cat,
+            "serious": serious, "top_devices": top, "plain": plain}
+
+def os_logs_csv(store, days=7):
+    rows = os_logs_list(store, days=days, limit=1000)["events"]
+    out = io.StringIO()
+    fields = ["ts", "device", "os", "os_channel", "event_code", "subsystem", "user_name",
+              "category", "severity", "message", "explanation"]
+    w = csv.DictWriter(out, fieldnames=fields, extrasaction="ignore"); w.writeheader(); w.writerows(rows)
+    return out.getvalue().encode()
+
+# --- ticketing: user's own system, reuses notification SMTP/webhook signing ---
+TICKET_EVENTS = ("job_complete", "case_created", "case_closed", "critical", "weekly_logs")
+def ticketing_cfg(cfg):
+    n = notify_cfg(cfg)
+    if not isinstance(n.get("ticketing"), dict): n["ticketing"] = {}
+    t = n["ticketing"]
+    def fill(dst, defaults):
+        for k, v in defaults.items():
+            if isinstance(v, dict):
+                if not isinstance(dst.get(k), dict): dst[k] = {}
+                fill(dst[k], v)
+            elif k not in dst: dst[k] = list(v) if isinstance(v, list) else v
+    fill(t, DEFAULT_CONFIG["notifications"]["ticketing"])
+    return t
+
+def public_ticketing(cfg):
+    t = ticketing_cfg(cfg); n = notify_cfg(cfg)
+    return {"enabled": bool(t.get("enabled")), "email_enabled": bool(t.get("email_enabled", True)),
+            "recipients": list(t.get("recipients") or []),
+            "webhook_enabled": bool(t.get("webhook_enabled")), "webhook_url": t.get("webhook_url", ""),
+            "events": {k: bool((t.get("events") or {}).get(k, True)) for k in TICKET_EVENTS},
+            "subject_template": t.get("subject_template", ""), "body_template": t.get("body_template", ""),
+            "attach": t.get("attach", "none"),
+            "weekly": {"enabled": bool((t.get("weekly") or {}).get("enabled")),
+                       "weekday": int((t.get("weekly") or {}).get("weekday") or 0),
+                       "time": (t.get("weekly") or {}).get("time", "08:30"),
+                       "last_sent_date": (t.get("weekly") or {}).get("last_sent_date", "")},
+            "smtp_ready": bool(n["email"].get("enabled") and n["email"].get("host")),
+            "variables": ["{event}", "{case}", "{device}", "{plain}", "{tech}", "{portal}", "{severity}"],
+            "plain": "Send job/case/critical/weekly-log updates to your own ticketing system by email (reuses Notifications SMTP) and/or webhook. Queue, retry and Agent Actions logging included."}
+
+def save_ticketing(cfg, body, cfg_path=None):
+    t = ticketing_cfg(cfg)
+    t["enabled"] = bool(body.get("enabled"))
+    t["email_enabled"] = bool(body.get("email_enabled", True))
+    t["recipients"] = _clean_recipients(body.get("recipients"))
+    t["webhook_enabled"] = bool(body.get("webhook_enabled"))
+    url = str(body.get("webhook_url") or "")[:500]
+    t["webhook_url"] = url if url.startswith(("http://", "https://")) or not url else ""
+    if isinstance(body.get("events"), dict):
+        for k in TICKET_EVENTS:
+            if k in body["events"]: t["events"][k] = bool(body["events"][k])
+    if body.get("subject_template") is not None: t["subject_template"] = str(body["subject_template"])[:300]
+    if body.get("body_template") is not None: t["body_template"] = str(body["body_template"])[:4000]
+    if body.get("attach") in ("none", "pdf", "csv"): t["attach"] = body["attach"]
+    wk = body.get("weekly") or {}
+    if wk:
+        t["weekly"]["enabled"] = bool(wk.get("enabled"))
+        try: t["weekly"]["weekday"] = max(0, min(6, int(wk.get("weekday", 0))))
+        except Exception: t["weekly"]["weekday"] = 0
+        tm = str(wk.get("time") or "08:30")
+        t["weekly"]["time"] = tm if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", tm) else "08:30"
+    if cfg_path: save_config(cfg, cfg_path)
+    return public_ticketing(cfg)
+
+def _render_template(tpl, values):
+    out = str(tpl or "")
+    for k, v in values.items(): out = out.replace("{" + k + "}", str(v if v is not None else ""))
+    return out
+
+def ticketing_event(store, cfg, event, plain, detail=None, case_id=None, device="",
+                    actor="", severity="", dedupe_key="", force=False, transports=None):
+    """Queue a ticketing email/webhook. Returns queue ids (empty if off)."""
+    t = ticketing_cfg(cfg)
+    if not force and (not t.get("enabled") or not (t.get("events") or {}).get(event, True)):
+        return []
+    n = notify_cfg(cfg)
+    values = {"event": event.replace("_", " "), "case": f"#{case_id}" if case_id else "-",
+              "device": device or "-", "plain": plain,
+              "tech": json.dumps(detail or {}, indent=2, default=str),
+              "portal": n.get("portal_url", ""), "severity": severity or "-"}
+    subject = _render_template(t.get("subject_template"), values)[:200] or f"[KirraWatch] {event}"
+    body = _render_template(t.get("body_template"), values)[:6000] or plain
+    channels = []
+    if t.get("email_enabled", True): channels.append("ticketing_email")
+    if t.get("webhook_enabled"): channels.append("ticketing_webhook")
+    attach = t.get("attach") if t.get("attach") in ("pdf", "csv") else ""
+    return notify_event(store, cfg, f"ticketing_{event}", subject, plain, detail,
+        dedupe_key=dedupe_key, case_id=case_id, device=device, actor=actor,
+        channels=channels, force=True, transports=transports,
+        payload_extra={"body": body, "recipients": list(t.get("recipients") or []),
+                       "webhook_url": t.get("webhook_url", ""), "attach_format": attach,
+                       "ticketing_event": event})
+
+def send_ticketing_weekly(store, cfg, actor="", force=False, transports=None, now=None):
+    wk = os_weekly_summary(store)
+    day = (now or datetime.now()).strftime("%Y-%m-%d")
+    return ticketing_event(store, cfg, "weekly_logs", wk["plain"], wk, actor=actor,
+                           dedupe_key=f"ticket-weekly-{day}", force=force, transports=transports)
+
+def maybe_send_ticketing_weekly(store, cfg, cfg_path=None, now_local=None):
+    t = ticketing_cfg(cfg); wk = t.get("weekly") or {}
+    if not t.get("enabled") or not wk.get("enabled"): return []
+    now_local = now_local or datetime.now().astimezone()
+    if now_local.weekday() != int(wk.get("weekday") or 0): return []
+    if now_local.strftime("%H:%M") < str(wk.get("time") or "08:30"): return []
+    if wk.get("last_sent_date") == now_local.strftime("%Y-%m-%d"): return []
+    ids = send_ticketing_weekly(store, cfg, actor="schedule", now=now_local)
+    wk["last_sent_date"] = now_local.strftime("%Y-%m-%d")
+    if cfg_path: save_config(cfg, cfg_path)
+    return ids
+
+NOTIFY_TRANSPORTS["ticketing_email"] = _smtp_send
+NOTIFY_TRANSPORTS["ticketing_webhook"] = _webhook_send
 
 
 # ---------------------------------------------------------------- stats
@@ -3717,6 +4100,10 @@ HELP_TOPICS=[
   "steps":["Settings > Security > Download KirraWatch CA certificate; trust it on device.","Add KirraWatch hostname in your router/DNS/hosts pointing to KirraWatch IP.","Open https://hostname:9443/ - no warning after CA trust.","Settings > Security: admin password > Set up 2FA > add secret to authenticator > enter code > Enable 2FA > save recovery codes offline.","Register passkey on HTTPS hostname; login page > Login with passkey.","Confirm-it's-you ladder for privileged actions (patch/always-consent/reboot): passkey if enrolled, else password + TOTP if TOTP on, else re-enter full login credentials with a warning to set up MFA. No separate master password. Lockout like login, 5-minute elevation, audit method.","Admin policy Require MFA for privileged actions (this Security card; recommended ON, sample default OFF): when on and no TOTP/passkey enrolled, always-consent and Reboot now stay blocked until MFA is set up; one-time patch still works with credential re-entry.","KirraNAS: landing page login first, KirraWatch opens by SSO; direct local login still works if KirraNAS down."]},
  {"id":"notifications","title":"Notifications — email, Telegram, webhook, weekly report","plain":"Get alerts and the weekly report where you already are: email (SMTP), Telegram bot, or generic webhook for Discord/Slack/Teams/n8n. WhatsApp planned via official Business API only.",
   "steps":["Settings > Notifications. Email: pick Gmail/Microsoft/custom preset, enter username + App Password (Gmail: Google Account > Security > App passwords, 2-Step Verification on — never your normal password), recipients, Send test email.","Telegram: message @BotFather > /newbot > copy bot token; message your bot once; chat ID from @userinfobot; paste both, Send test. Weekly report arrives as a PDF document.","Webhook: paste Discord/Slack/Teams/n8n incoming-webhook URL; optional secret signs messages (X-KirraWatch-Signature). Send test.","Tick events: critical alert, Action Needed, case created/closed, patch done/failed, weekly report. Set weekly day/time + channels; weekly PDF attaches to email/Telegram, webhook gets summary + link.","Secrets are encrypted, never shown again, never logged; changing a secret asks Confirm it's you. Queue retries with backoff, dedupe + rate-limit stop spam; every send/failure is in Agent Actions (plain + tech detail)."]},
+ {"id":"os-logs","title":"OS Logs — Windows/Linux/macOS live, mobile import","plain":"One OS Logs menu for every device timeline in plain English: Event ID/subsystem explained, search user/device/category, Investigate and Create Case from any row, weekly OS summary.",
+  "steps":["OS Logs tab (or floating dock Menu > OS Logs). Filter OS/device/category, search user, hostname or Event ID (for example 4625 failed logon).","Windows: agent captures Security/System/Application/Setup/PowerShell/Defender/Firewall/RDP/Task Scheduler/Windows Update channels with RecordId bookmark — no duplicates.","Linux: agent captures journald/auth/sudo/SSH/kernel/systemd/package/cron/firewall with cursor bookmark.","macOS: agent captures Unified Log auth/install/crash/network; Apple may redact private values as <private> — that is macOS hiding it.","Android/iOS honest limit: import bugreport/logcat or sysdiagnose/logarchive text/ndjson + device health. Mobile sandboxes do not stream full system logs live.","Serious row: Investigate first, then Create Case — evidence, mitigation and checklist are filled for you."]},
+ {"id":"ticketing","title":"Ticketing — send to your own ticketing system","plain":"Job complete, case created/closed, critical and weekly OS logs can email/webhook your own ticketing system with your subject/body template and PDF/CSV attachment. Reuses Notifications SMTP; queue, retry and Agent Actions logging included.",
+  "steps":["Settings > Notifications: set up SMTP first (App Password), then Settings > Ticketing: turn on, ticketing recipients and/or webhook URL.","Tick events: job complete, case created, case closed, critical, weekly OS logs. Edit subject/body templates — variables {event} {case} {device} {plain} {tech} {portal} {severity}.","Choose attachment none/PDF report/CSV OS logs, set weekly day/time, Save, Send ticketing test, confirm your ticketing system received it.","Check Agent Actions for plain-English send/failure detail; failures retry with backoff, dedupe stops spam."]},
  {"id":"settings","title":"Settings","plain":"Retention, webhook, thresholds and integrations. Change one thing, test, record in a Case/change note.",
   "steps":["Settings tab.","Change, save, send test event.","Confirm Overview still receiving."]},
 ]
@@ -3761,6 +4148,8 @@ def help_html():
       "universal-logs":[("help-16-universal-logs.png","Sample screenshot: universal log receiver — any firewall/router/server log, auto-detect formats, normalised plain-English events, unknown raw kept searchable")],
       "sources":[("help-16-universal-logs.png","Sample screenshot: universal log sources and receiver ports, sample data")],
       "notifications":[("help-15-notifications.png","Sample screenshot: Settings Notifications email Telegram webhook weekly report, secrets masked")],
+      "os-logs":[("help-17-os-logs.png","Sample screenshot: OS Logs timeline Windows Linux macOS Android plain English with Investigate and Create Case")],
+      "ticketing":[("help-17-os-logs.png","Sample screenshot: OS Logs weekly summary and ticketing email/webhook settings summary")],
     }
     def shots(t):
         out=""
@@ -3906,6 +4295,118 @@ loadNotifications();
 </script>
 """
 
+
+OS_HTML_JS = """
+<script>
+(function(){
+ // --- OS Logs tab + nav + floating dock menu entry ---
+ var navBtn=document.createElement('button');navBtn.dataset.t='oslogs';navBtn.textContent='OS Logs';
+ navBtn.onclick=function(){show('oslogs')};
+ var navEl=document.getElementById('nav');var spacer=navEl.querySelector('span');
+ if(spacer)navEl.insertBefore(navBtn,spacer);else navEl.appendChild(navBtn);
+ var dockMenu=document.getElementById('dockMenu');
+ if(dockMenu){var db=document.createElement('button');db.type='button';db.setAttribute('role','menuitem');
+  db.dataset.dock='oslogs';db.textContent='OS Logs';
+  db.onclick=function(){if(typeof dockCloseMenu=='function')dockCloseMenu();show('oslogs');window.scrollTo({top:0,behavior:'smooth'})};
+  var casesBtn=dockMenu.querySelector('[data-dock="cases"]');
+  if(casesBtn&&casesBtn.nextSibling)dockMenu.insertBefore(db,casesBtn.nextSibling);else dockMenu.appendChild(db);}
+ var tab=document.createElement('div');tab.className='tab';tab.id='t-oslogs';
+ tab.innerHTML=`<div class=card><h3>OS Logs — every device timeline in plain English</h3>
+ <p class=muted>Live agent capture: Windows Event Log, Linux journald/auth, macOS Unified Log (Apple may redact private values).
+ Android/iOS: import bugreport/logcat or sysdiagnose/logarchive + device health — mobile sandboxes do not stream full system logs live.</p>
+ <p id=osWeekly class=muted>Loading weekly OS summary…</p>
+ <label>OS <select id=osFilter><option value="">All OS</option><option value=windows>Windows</option><option value=linux>Linux</option><option value=macos>macOS</option><option value=android>Android</option><option value=ios>iOS</option><option value=other>Other</option></select></label>
+ <label>Device <input id=osDevice size=18 placeholder="hostname"></label>
+ <label>Category <input id=osCat size=14 placeholder="authentication"></label>
+ <label>Search user/device/Event ID <input id=osQ size=22></label>
+ <label>Days <input id=osDays type=number value=7 min=1 max=90 size=4></label>
+ <button class=btn onclick=loadOsLogs()>Search OS Logs</button> <span id=osMsg></span>
+ <div class=tablewrap><table><thead><tr><th>When</th><th>Device / OS</th><th>Channel / Event</th><th>User</th><th>What happened (plain English)</th><th>Severity</th><th>Action</th></tr></thead><tbody id=osRows></tbody></table></div>
+ <details><summary>Import mobile / other OS logs (Android bugreport/logcat, iOS sysdiagnose/logarchive text/ndjson)</summary>
+ <label>OS <select id=osImpOs><option value=android>Android</option><option value=ios>iOS</option><option value=macos>macOS</option><option value=windows>Windows</option><option value=linux>Linux</option><option value=other>Other</option></select></label>
+ <label>Device <input id=osImpDevice size=18></label>
+ <input type=file id=osImpFile><br>
+ <textarea id=osImpText rows=6 style="width:100%" placeholder="Paste logcat / sysdiagnose / ndjson lines here, or choose a file above"></textarea><br>
+ <button class=btn onclick=osImport()>Import OS logs</button> <span id=osImpMsg></span></details></div>`;
+ var casesTab=document.getElementById('t-cases');
+ if(casesTab&&casesTab.parentNode)casesTab.parentNode.insertBefore(tab,casesTab.nextSibling);
+ else document.querySelector('main').appendChild(tab);
+
+ window.loadOsLogs=async function(){
+  var qs=new URLSearchParams({os:osFilter.value,device:osDevice.value,category:osCat.value,q:osQ.value,days:osDays.value||7,limit:200});
+  var d=await (await fetch('/api/os-logs?'+qs)).json();
+  osWeekly.textContent=(d.weekly&&d.weekly.plain)||'';
+  osMsg.textContent=(d.events||[]).length+' event(s)';
+  osRows.innerHTML=(d.events||[]).map(function(e){
+   return '<tr><td>'+esc(e.ts)+'</td><td>'+esc(e.device)+'<br><small>'+esc(e.os)+'</small></td><td>'+esc(e.os_channel)+(e.event_code?'<br><small>Event '+esc(e.event_code)+'</small>':'')+(e.subsystem?'<br><small>'+esc(e.subsystem)+'</small>':'')+'</td><td>'+esc(e.user_name||'-')+'</td><td><b>'+esc(e.explanation)+'</b><br><small>'+esc(e.message)+'</small></td><td>'+esc(e.severity)+'<br><small>'+esc(e.category)+'</small></td><td><button class="btn casebtn" onclick="osInvestigate(this)" data-device="'+esc(e.device)+'" data-cat="'+esc(e.category)+'">Investigate</button><button class="btn casebtn" onclick="createCaseFromEventId('+e.id+')">Create Case</button></td></tr>';
+  }).join('')||'<tr><td colspan=7>No OS log events yet — install/update the agent, or import mobile logs below.</td></tr>';
+ };
+ window.osInvestigate=function(btn){show('overview');
+  var fake=document.createElement('button');fake.dataset.kind='all';
+  fake.dataset.params=encodeURIComponent(JSON.stringify({device:btn.dataset.device,category:btn.dataset.cat}));
+  investigateWarning(fake);};
+ window.osImport=async function(){
+  var text=osImpText.value;
+  var f=osImpFile.files&&osImpFile.files[0];
+  if(f)text=await f.text();
+  var d=await post('/api/os-logs/import',{os:osImpOs.value,device:osImpDevice.value,text:text});
+  osImpMsg.textContent=(d.plain||d.error||'')+' '+(d.honest||'');
+  if(d.ok)loadOsLogs();};
+
+ // --- Ticketing settings card (after Notifications card) ---
+ var nt=document.getElementById('notificationsCard');
+ if(nt){var card=document.createElement('div');card.className='card';card.id='ticketingCard';
+  card.innerHTML=`<h3>Ticketing — send to your own ticketing system</h3>
+  <p class=muted>Email reuses the Notifications SMTP above; webhook is signed the same way. Queue + retry, every send/failure in Agent Actions. You manage recipients, events, templates and weekly schedule.</p>
+  <label><input type=checkbox id=tkOn> Ticketing on</label>
+  <label><input type=checkbox id=tkEmailOn> Email</label>
+  <label>Ticketing recipients <input id=tkRcpt size=40 placeholder="tickets@yourcompany.example"></label><br>
+  <label><input type=checkbox id=tkWhOn> Webhook</label>
+  <label>Ticketing webhook URL <input id=tkWhUrl size=44 placeholder="https://tickets.example/webhook"></label><br>
+  <label><input type=checkbox id=tkEv_job_complete> Job complete</label>
+  <label><input type=checkbox id=tkEv_case_created> Case created</label>
+  <label><input type=checkbox id=tkEv_case_closed> Case closed</label>
+  <label><input type=checkbox id=tkEv_critical> Critical</label>
+  <label><input type=checkbox id=tkEv_weekly_logs> Weekly OS logs</label><br>
+  <label>Subject template <input id=tkSubject size=52></label><br>
+  <label>Body template<br><textarea id=tkBody rows=5 style="width:100%"></textarea></label>
+  <p class=muted>Variables: {event} {case} {device} {plain} {tech} {portal} {severity}</p>
+  <label>Attachment <select id=tkAttach><option value=none>None</option><option value=pdf>PDF report</option><option value=csv>CSV OS logs</option></select></label>
+  <h4>Weekly OS logs schedule</h4>
+  <label><input type=checkbox id=tkWeeklyOn> Send weekly OS logs</label>
+  <label>Day <select id=tkWeeklyDay><option value=0>Monday</option><option value=1>Tuesday</option><option value=2>Wednesday</option><option value=3>Thursday</option><option value=4>Friday</option><option value=5>Saturday</option><option value=6>Sunday</option></select></label>
+  <label>Time <input id=tkWeeklyTime type=time value=08:30></label>
+  <button class=btn onclick=tkWeeklyNow()>Send weekly OS logs now</button><br>
+  <button class=btn onclick=tkSave()>Save ticketing</button>
+  <button class=btn onclick=tkTest()>Send ticketing test</button> <span id=tkMsg></span>`;
+  nt.parentNode.insertBefore(card,nt.nextSibling);}
+ window.loadTicketing=async function(){try{var t=await (await fetch('/api/ticketing')).json();
+  tkOn.checked=t.enabled;tkEmailOn.checked=t.email_enabled;tkRcpt.value=(t.recipients||[]).join(', ');
+  tkWhOn.checked=t.webhook_enabled;tkWhUrl.value=t.webhook_url||'';
+  for(var k of Object.keys(t.events)){var el=document.getElementById('tkEv_'+k);if(el)el.checked=t.events[k];}
+  tkSubject.value=t.subject_template||'';tkBody.value=t.body_template||'';tkAttach.value=t.attach||'none';
+  tkWeeklyOn.checked=t.weekly.enabled;tkWeeklyDay.value=t.weekly.weekday;tkWeeklyTime.value=t.weekly.time;
+  if(!t.smtp_ready)tkMsg.textContent='Note: email ticketing needs Notifications SMTP turned on above.';
+ }catch(e){}};
+ function tkPayload(){var ev={};for(var k of ['job_complete','case_created','case_closed','critical','weekly_logs'])ev[k]=document.getElementById('tkEv_'+k).checked;
+  return {enabled:tkOn.checked,email_enabled:tkEmailOn.checked,recipients:tkRcpt.value,
+   webhook_enabled:tkWhOn.checked,webhook_url:tkWhUrl.value,events:ev,
+   subject_template:tkSubject.value,body_template:tkBody.value,attach:tkAttach.value,
+   weekly:{enabled:tkWeeklyOn.checked,weekday:+tkWeeklyDay.value,time:tkWeeklyTime.value}};}
+ window.tkSave=async function(){var d=await post('/api/ticketing/settings',tkPayload());
+  tkMsg.textContent=d.message||d.error||'';};
+ window.tkTest=async function(){await tkSave();var d=await post('/api/ticketing/test',{});
+  tkMsg.textContent=d.message||d.error||'';};
+ window.tkWeeklyNow=async function(){await tkSave();var d=await post('/api/ticketing/weekly/send-now',{});
+  tkMsg.textContent=d.message||d.error||'';};
+
+ var _show=show;
+ show=function(id){_show(id);if(id=='oslogs')loadOsLogs();if(id=='settings')loadTicketing();};
+ loadTicketing();
+})();
+</script>
+"""
+
 def render_page(store,cfg=None):
     """Server-render initial stats into the page: summary/cards show on first
     paint even before (or if) the /api/stats fetch completes."""
@@ -3915,7 +4416,7 @@ def render_page(store,cfg=None):
         init="{}"
     page = PAGE.replace("__INITIAL_STATS__",init).replace("__HELP_CARDS__",help_html())
     page = page.replace("<div class=card><h3>Security — HTTPS", NOTIFY_HTML + "<div class=card><h3>Security — HTTPS", 1)
-    return page.replace("</body></html>", NOTIFY_JS + "</body></html>", 1)
+    return page.replace("</body></html>", NOTIFY_JS + OS_HTML_JS + "</body></html>", 1)
 
 def hash_password(pw,salt=None):
     salt=salt or secrets.token_hex(16)
@@ -4469,6 +4970,15 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     headers={"Cache-Control":"no-store"})
             if u.path == "/api/notifications":
                 return self._send(200, public_notifications(cfg), headers={"Cache-Control":"no-store"})
+            if u.path == "/api/os-logs":
+                q=parse_qs(u.query)
+                return self._send(200, os_logs_list(store, q.get("os",[""])[0], q.get("device",[""])[0],
+                    q.get("q",[""])[0], q.get("category",[""])[0],
+                    int(q.get("days",["7"])[0] or 7), int(q.get("limit",["200"])[0] or 200)))
+            if u.path == "/api/os-logs/weekly":
+                return self._send(200, os_weekly_summary(store))
+            if u.path == "/api/ticketing":
+                return self._send(200, public_ticketing(cfg), headers={"Cache-Control":"no-store"})
             if u.path == "/api/config":
                 safe={k:cfg.get(k) for k in ("web_port","syslog_port","syslog_udp","syslog_tcp","retention_days","webhook_url","alerts","threat_intel","integrations")}
                 safe["auth_enabled"]=bool(cfg.get("auth",{}).get("password_hash")); safe["demo"]=demo
@@ -4649,7 +5159,7 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     if cfg_path: save_config(cfg,cfg_path)
                     return self._send(200,{"ok":True,"message":"Passkey removed."})
                 return self._send(404,{"error":"not found"})
-            if u.path in ("/api/ingest","/api/ingest/file","/api/wazuh/webhook","/api/ingest/wazuh","/api/agent/heartbeat","/api/agent/events"):
+            if u.path in ("/api/ingest","/api/ingest/file","/api/wazuh/webhook","/api/ingest/wazuh","/api/agent/heartbeat","/api/agent/events","/api/agent/os-logs"):
                 kind="universal" if u.path in ("/api/ingest","/api/ingest/file") else "wazuh" if "wazuh" in u.path else "agent"
                 if kind=="wazuh" and not (cfg.get("wazuh",{}) or {}).get("receive_enabled",True):
                     return self._send(403, {"error":"Wazuh receiving is turned off in Integrations"})
@@ -4659,6 +5169,20 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                 if length>5_000_000: return self._send(413, {"error":"payload too large"})
                 if not _ingest_allowed(cfg,self.client_address[0],length):
                     return self._send(429, {"error":"ingestion rate limit or source not allowed — check ingestion.allowed_sources / rate_limit_per_minute"})
+                if u.path == "/api/agent/os-logs":
+                    try: payload=json.loads(self.rfile.read(length) or b"{}")
+                    except Exception: payload={}
+                    items=payload.get("events") or payload.get("logs") or []
+                    r=ingest_os_logs(store, items, payload.get("device") or payload.get("hostname",""),
+                                     payload.get("os",""))
+                    crit=[e for e in items if isinstance(e,dict) and int(e.get("severity") or 0)>=9]
+                    if crit:
+                        ticketing_event(store,cfg,"critical",
+                            f"Critical OS log on {payload.get('device') or payload.get('hostname','device')}: "
+                            + str(crit[0].get("message",""))[:200], {"critical_count":len(crit)},
+                            device=str(payload.get("device") or payload.get("hostname","")), severity="critical",
+                            dedupe_key="os-critical-"+hashlib.sha256(json.dumps(crit,sort_keys=True,default=str).encode()).hexdigest()[:16])
+                    return self._send(200, {"ok":True, **r})
                 detail=ingest_payload_detailed(store,self.rfile.read(length) if length else b"",kind,
                     sender_ip=self.client_address[0],
                     filename=parse_qs(u.query).get("filename",[""])[0])
@@ -4670,7 +5194,7 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     **({"warning":warn} if warn else {})})
             if not self._authed():
                 return self._send(401, {"error":"login required"})
-            if not (u.path.startswith("/api/wazuh/") or u.path in ("/api/agent/token/show","/api/cases","/api/cases/from-event","/api/cases/checklist","/api/patch/stepup","/api/security/policy","/api/security/passkey/stepup/options","/api/security/passkey/stepup/verify","/api/patch/consent","/api/patch/consent/revoke","/api/patch/run","/api/patch/reboot-consent","/api/patch/reboot-snooze","/api/patch/dry-run","/api/patch/key/revoke","/api/cases/status","/api/cases/update","/api/cases/note","/api/config","/api/notifications/settings","/api/notifications/test","/api/notifications/weekly/send-now")):
+            if not (u.path.startswith("/api/wazuh/") or u.path in ("/api/agent/token/show","/api/cases","/api/cases/from-event","/api/cases/checklist","/api/patch/stepup","/api/security/policy","/api/security/passkey/stepup/options","/api/security/passkey/stepup/verify","/api/patch/consent","/api/patch/consent/revoke","/api/patch/run","/api/patch/reboot-consent","/api/patch/reboot-snooze","/api/patch/dry-run","/api/patch/key/revoke","/api/cases/status","/api/cases/update","/api/cases/note","/api/config","/api/notifications/settings","/api/notifications/test","/api/notifications/weekly/send-now","/api/os-logs/import","/api/ticketing/settings","/api/ticketing/test","/api/ticketing/weekly/send-now")):
                 return self._send(404, {"error": "not found"})
             if not self._guard():
                 return self._send(403, {"error": "cross-site POST blocked"})
@@ -4813,6 +5337,12 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                         {"device":device,"scope":scope,"case_id":r.get("case_id"),"sample":True},
                         dedupe_key=f"patch-{r.get('id') or r.get('job_uid') or device}",
                         case_id=r.get("case_id"),device=device,actor=actor)
+                    if _done:
+                        ticketing_event(store,cfg,"job_complete",
+                            str(r.get("plain") or "Agent job complete. See Agent Actions."),
+                            {"device":device,"scope":scope,"case_id":r.get("case_id"),"sample":True},
+                            case_id=r.get("case_id"),device=device,actor=actor,
+                            dedupe_key=f"ticket-job-{r.get('id') or r.get('job_uid') or device}")
                     if r.get("reboot_required"):
                         notify_event(store,cfg,"action_needed",f"Action Needed — reboot confirmation for {label}",
                             "Patch finished (sample) and a reboot is waiting for your confirmation in Action Needed. Nothing reboots until you confirm.",
@@ -4844,6 +5374,8 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     notify_event(store,cfg,"case_created",f"Case #{r.get('id')} created",
                         str(r.get("title") or "New case")+" — open KirraWatch > Cases to review.",
                         {"case_id":r.get("id")},dedupe_key=f"case-{r.get('id')}-created",case_id=r.get("id"))
+                    ticketing_event(store,cfg,"case_created",str(r.get("title") or "New case"),
+                        {"case_id":r.get("id")},case_id=r.get("id"),dedupe_key=f"ticket-case-{r.get('id')}-created")
                 return self._send(200,r)
             if u.path == "/api/cases/checklist":
                 cid=int(body.get("id",0) or 0)
@@ -4877,6 +5409,8 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     store.db.commit()
                 notify_event(store,cfg,"case_created",f"Case #{cid} created",title+" — open KirraWatch > Cases to review.",
                     {"case_id":cid,"severity":sev},dedupe_key=f"case-{cid}-created",case_id=cid)
+                ticketing_event(store,cfg,"case_created",title,{"case_id":cid,"severity":sev},
+                    case_id=cid,severity=sev,dedupe_key=f"ticket-case-{cid}-created")
                 return self._send(200,{"ok":True,"id":cid})
             if u.path == "/api/cases/status":
                 with store.lock:
@@ -4889,6 +5423,8 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     notify_event(store,cfg,"case_closed",f"Case #{cid} closed",
                         "Case closed in KirraWatch. Resolution and evidence stay in the case timeline.",
                         {"case_id":cid},dedupe_key=f"case-{cid}-closed-{now[:10]}",case_id=cid)
+                    ticketing_event(store,cfg,"case_closed","Case closed in KirraWatch. Resolution and evidence stay in the case timeline.",
+                        {"case_id":cid},case_id=cid,dedupe_key=f"ticket-case-{cid}-closed-{now[:10]}")
                 return self._send(200,{"ok":True})
             if u.path == "/api/cases/update":
                 cid=int(body.get("id",0)); now=datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -4960,6 +5496,49 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     return self._send(400,{"error":"No notification channel is ready — set up email, Telegram or webhook first."})
                 return self._send(200,{"ok":True,"queued":ids,
                     "message":f"Weekly report queued/sent on {len(ids)} channel(s) with PDF where supported. See Agent Actions."})
+            if u.path == "/api/os-logs/import":
+                os_kind=_os_norm(body.get("os","other")); device=str(body.get("device",""))[:160]
+                if isinstance(body.get("events"), list):
+                    r=ingest_os_logs(store, body["events"], device, os_kind, source="OS Logs import")
+                else:
+                    items=parse_mobile_import(str(body.get("text",""))[:2000000], os_kind, device)
+                    r=ingest_os_logs(store, items, device, os_kind,
+                        source="OS Logs import ("+OS_LABELS[os_kind]+")", limit=2000)
+                audit(store,(self._session() or {}).get("username",""),"os_logs.import",
+                      f"os={os_kind} device={device} stored={r['stored']}")
+                return self._send(200, {"ok":True, **r,
+                    "honest": ("Live agent capture" if os_kind in ("windows","linux","macos")
+                               else "Import/health only — mobile sandbox does not stream full system logs live")})
+            if u.path in ("/api/ticketing/settings","/api/ticketing/test","/api/ticketing/weekly/send-now"):
+                if not self._admin_session():
+                    return self._send(403,{"error":"Admin only: sign in as the KirraWatch admin first."},
+                        headers={"Cache-Control":"no-store"})
+                actor=(self._session() or {}).get("username","")
+                if u.path == "/api/ticketing/settings":
+                    pub=save_ticketing(cfg, body, cfg_path)
+                    audit(store,actor,"ticketing.settings.changed","recipients="+str(len(pub["recipients"])))
+                    return self._send(200,{"ok":True,"ticketing":pub,"message":"Ticketing saved."},
+                        headers={"Cache-Control":"no-store"})
+                if u.path == "/api/ticketing/test":
+                    if not ticketing_cfg(cfg).get("enabled"):
+                        return self._send(400,{"error":"Turn ticketing on and save first, then test."})
+                    ids=ticketing_event(store,cfg,"job_complete",
+                        "Test from KirraWatch — if your ticketing system received this, ticketing works. No action needed.",
+                        {"test":True},device="demo-device",actor=actor,
+                        dedupe_key="ticket-test-"+secrets.token_hex(4),force=True)
+                    if not ids:
+                        return self._send(400,{"error":"No ticketing channel ready — email needs Notifications SMTP on + recipients; webhook needs a URL."})
+                    rows=store.query("SELECT status,last_error FROM notification_queue WHERE id=?",(ids[0],))
+                    st=rows[0]["status"] if rows else "not queued"
+                    if st=="sent":
+                        return self._send(200,{"ok":True,"message":"Ticketing test sent — check your ticketing system. Logged in Agent Actions."})
+                    return self._send(502,{"ok":False,"error":(rows[0]["last_error"] if rows else "not queued"),
+                        "message":"Test will retry automatically; see Agent Actions."})
+                ids=send_ticketing_weekly(store,cfg,actor=actor,force=True)
+                if not ids:
+                    return self._send(400,{"error":"Ticketing not ready — turn it on, add recipients/webhook, save, then send."})
+                return self._send(200,{"ok":True,"queued":ids,
+                    "message":f"Weekly OS logs queued/sent on {len(ids)} ticketing channel(s). See Agent Actions."})
             if u.path == "/api/config":
                 for k in ("retention_days","webhook_url"):
                     if k in body: cfg[k]=body[k]
@@ -5109,8 +5688,13 @@ def main():
                     notify_event(store,cfg,"critical_alert","KirraWatch critical alert: "+str(a.get("rule","")),
                         str(a.get("detail",""))+" Open KirraWatch > Overview > Investigate.",
                         {"alert":a},dedupe_key="alert-"+hashlib.sha256(str(a.get("detail","")).encode()).hexdigest()[:16])
+                    ticketing_event(store,cfg,"critical",str(a.get("detail","")),
+                        {"alert":a},severity="critical",
+                        dedupe_key="ticket-alert-"+hashlib.sha256(str(a.get("detail","")).encode()).hexdigest()[:16])
             try: maybe_send_weekly(store,cfg,args.config)
             except Exception as e: print("weekly notify failed:",e,file=sys.stderr)
+            try: maybe_send_ticketing_weekly(store,cfg,args.config)
+            except Exception as e: print("weekly ticketing failed:",e,file=sys.stderr)
             try: process_notification_queue(store,cfg)
             except Exception as e: print("notification queue failed:",e,file=sys.stderr)
     threading.Thread(target=housekeeping, daemon=True).start()

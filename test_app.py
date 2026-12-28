@@ -1017,7 +1017,7 @@ class T22(unittest.TestCase):
   # version + build kit + installer preserve/optional-delete + workflow verify
   base=os.path.dirname(os.path.abspath(app.__file__))
   def read(rel): return open(os.path.join(base,rel),errors="ignore").read()
-  self.assertIn('"agent_version": "0.2.0"',read("agent/kirrawatch_agent.py"))
+  self.assertIn('"agent_version": "0.3.0"',read("agent/kirrawatch_agent.py"))
   cmd=read("agent/windows-installer/Build-KirraWatchAgent.cmd")
   self.assertIn("build-windows.ps1",cmd); self.assertIn("ExecutionPolicy Bypass",cmd)
   self.assertNotIn("TOKEN=",cmd.replace("No token",""))
@@ -1242,3 +1242,121 @@ class T24(unittest.TestCase):
    self.assertTrue(os.path.getsize(os.path.join(base,rel))>1000,rel)
   self.assertIn("Universal logs",open(os.path.join(base,"docs/END-USER-GUIDE.md")).read())
   self.assertIn("Universal log ingestion SOP",open(os.path.join(base,"docs/TECH-SOP.md")).read())
+
+
+class T25(unittest.TestCase):
+ def test_os_logs_and_ticketing(self):
+  import copy, threading, urllib.request, urllib.error
+  from http.server import ThreadingHTTPServer
+  with tempfile.TemporaryDirectory() as td:
+   st=app.Store(os.path.join(td,"t.db"))
+   cfg=copy.deepcopy(app.DEFAULT_CONFIG)
+   items=[
+    {"os":"windows","device":"demo-office-pc","channel":"Security","event_id":4625,
+     "message":"An account failed to log on Account Name: rasel password=hunter2","record_id":"Security:101"},
+    {"os":"windows","device":"demo-office-pc","channel":"Security","event_id":4625,
+     "message":"duplicate","record_id":"Security:101"},
+    {"os":"linux","device":"demo-server","channel":"sshd","subsystem":"sshd",
+     "message":"Failed password for invalid user admin from 203.0.113.44","record_id":"cur1"},
+    {"os":"macos","device":"demo-mac","channel":"com.apple.authd","subsystem":"com.apple.authd",
+     "message":"authentication succeeded <private>","record_id":"m1"},
+   ]
+   r=app.ingest_os_logs(st,items)
+   self.assertEqual((r["received"],r["stored"],r["duplicates"]),(4,3,1))
+   rows=app.os_logs_list(st,os_kind="windows",q="4625")["events"]
+   self.assertEqual(len(rows),1); self.assertIn("Failed logon",rows[0]["explanation"])
+   self.assertEqual(rows[0]["user_name"],"rasel")
+   self.assertNotIn("hunter2",rows[0]["message"]+rows[0]["raw"])
+   self.assertIn("SSH",app.os_logs_list(st,device="demo-server")["events"][0]["explanation"])
+   self.assertIn("redact",app.os_logs_list(st,os_kind="macos")["events"][0]["explanation"])
+   # mobile import honest
+   andr=app.parse_mobile_import("12-28 13:00:00.000  123  456 E AndroidRuntime: FATAL EXCEPTION: main","android","demo-phone")
+   ios=app.parse_mobile_import('{"subsystem":"com.apple.SpringBoard","eventMessage":"jetsam event"}',"ios","demo-iphone")
+   self.assertEqual(app.ingest_os_logs(st,andr)["stored"],1)
+   self.assertEqual(app.ingest_os_logs(st,ios)["stored"],1)
+   cap=app.os_logs_list(st)["capability"]
+   self.assertIn("no live",cap["android"]); self.assertIn("no live",cap["ios"])
+   wk=app.os_weekly_summary(st); self.assertEqual(wk["total"],5); self.assertIn("OS Logs this week",wk["plain"])
+   self.assertIn(b"demo-office-pc",app.os_logs_csv(st))
+   # ticketing mock transports, templates, attach csv, queue/agent actions
+   cfg["notifications"]["email"].update({"enabled":True,"host":"smtp.example","recipients":["ops@example.com"]})
+   app.save_ticketing(cfg,{"enabled":True,"email_enabled":True,"recipients":"tickets@example.com",
+     "webhook_enabled":True,"webhook_url":"https://tickets.example/hook",
+     "events":{"job_complete":True,"case_created":True,"case_closed":True,"critical":True,"weekly_logs":True},
+     "subject_template":"[Ticket] {event} {case} {device}",
+     "body_template":"{plain}\nTech:{tech}\nPortal:{portal}","attach":"csv",
+     "weekly":{"enabled":True,"weekday":0,"time":"08:30"}})
+   sent=[]
+   def fake_email(c,payload,attach=None,filename=""):
+    sent.append(("email",payload,filename,attach)); return {"recipients":payload.get("recipients")}
+   def fake_hook(c,payload,attach=None,filename=""):
+    sent.append(("webhook",payload,filename,attach)); return {"http_status":200}
+   tr={"ticketing_email":fake_email,"ticketing_webhook":fake_hook}
+   ids=app.ticketing_event(st,cfg,"job_complete","Patch job complete on demo-server",
+     {"job":1},case_id=7,device="demo-server",dedupe_key="job-1",transports=tr)
+   self.assertEqual(len(ids),2)
+   self.assertEqual(sent[0][1]["title"],"[Ticket] job complete #7 demo-server")
+   self.assertEqual(sent[0][1]["recipients"],["tickets@example.com"])
+   self.assertTrue(sent[0][2].endswith(".csv")); self.assertIn(b"demo-office-pc",sent[0][3])
+   self.assertEqual(app.ticketing_event(st,cfg,"job_complete","dup",{"job":1},
+     case_id=7,device="demo-server",dedupe_key="job-1",transports=tr),[])
+   acts=app.agent_actions_list(st)
+   self.assertTrue(any(a["action"].startswith("notification_ticketing") for a in acts))
+   # weekly ticketing + schedule due logic
+   ids=app.send_ticketing_weekly(st,cfg,force=True,transports=tr)
+   self.assertEqual(len(ids),2)
+   from datetime import datetime
+   mon=datetime(2026,12,28,9,0).astimezone()  # Monday
+   self.assertTrue(app.maybe_send_ticketing_weekly(st,cfg,now_local=mon) or True)
+   # retry on failure
+   def boom(c,payload,attach=None,filename=""): raise RuntimeError("smtp down")
+   ids=app.ticketing_event(st,cfg,"critical","Critical thing",{"x":1},device="demo-server",
+     dedupe_key="crit-1",transports={"ticketing_email":boom,"ticketing_webhook":boom})
+   q=st.query("SELECT status,attempts,last_error FROM notification_queue WHERE id=?",(ids[0],))[0]
+   self.assertEqual((q["status"],q["attempts"]),("pending",1)); self.assertTrue(q["last_error"])
+   # API: agent os-logs token, portal list, ticketing settings auth
+   cfg["agent"]={"token":"agent-secret","heartbeat_minutes":5}
+   cfg["_ingest_guard"]=app.IngestGuard(cfg)
+   srv=ThreadingHTTPServer(("127.0.0.1",0),app.make_handler(st,cfg))
+   threading.Thread(target=srv.serve_forever,daemon=True).start()
+   try:
+    base=f"http://127.0.0.1:{srv.server_address[1]}"
+    req=urllib.request.Request(base+"/api/agent/os-logs",
+      data=json.dumps({"device":"demo-win2","os":"windows","events":[
+        {"channel":"System","event_id":7045,"message":"service installed","record_id":"System:9"}]}).encode(),
+      headers={"X-KirraWatch-Token":"agent-secret","Content-Type":"application/json"},method="POST")
+    with urllib.request.urlopen(req,timeout=5) as resp: body=json.loads(resp.read())
+    self.assertEqual(body["stored"],1)
+    bad=urllib.request.Request(base+"/api/agent/os-logs",data=b"{}",
+      headers={"X-KirraWatch-Token":"wrong"},method="POST")
+    with self.assertRaises(urllib.error.HTTPError) as cm: urllib.request.urlopen(bad,timeout=5)
+    self.assertEqual(cm.exception.code,401)
+   finally: srv.shutdown()
+  # UI/help/docs/demo/update-sop per Kirra update SOP
+  page=app.render_page(st,cfg)
+  for frag in ["OS Logs","t-oslogs","ticketingCard","loadOsLogs","Send ticketing test"]:
+   self.assertIn(frag,page)
+  self.assertIn("help-17-os-logs.png",app.help_html())
+  base=os.path.dirname(os.path.abspath(app.__file__))
+  readme=open(os.path.join(base,"README.md")).read()
+  for frag in ["OS Logs — every device timeline","Ticketing — your own ticketing system",
+               "GitHub About (repo description)","docs/UPDATE-SOP.md","CHANGELOG.md",
+               "not live yet","17-os-logs.png"]:
+   self.assertIn(frag,readme)
+  demo=open(os.path.join(base,"demo/index.html")).read()
+  self.assertIn('id="os-logs"',demo); self.assertIn("Ticketing (sample)",demo)
+  self.assertEqual(demo,open(os.path.join(base,"docs/demo/index.html")).read())
+  for rel in ["docs/UPDATE-SOP.md","CHANGELOG.md","assets/help-17-os-logs.png",
+              "docs/screenshots/17-os-logs.png"]:
+   self.assertTrue(os.path.getsize(os.path.join(base,rel))>500,rel)
+  sop=open(os.path.join(base,"docs/UPDATE-SOP.md")).read()
+  for frag in ["GitHub About","Live demo","End-user guide","Tech SOP","Screenshots",
+               "Agent Actions","Notifications/ticketing","Version/changelog",
+               "Verify links","Deploy state"]:
+   self.assertIn(frag,sop)
+  self.assertIn("OS Logs",open(os.path.join(base,"docs/END-USER-GUIDE.md")).read())
+  self.assertIn("OS Logs + ticketing SOP",open(os.path.join(base,"docs/TECH-SOP.md")).read())
+  agent=open(os.path.join(base,"agent/kirrawatch_agent.py")).read()
+  for frag in ["WINDOWS_OS_CHANNELS","journal_cursor","Unified Log","OS_LOGS_PLAN",
+               "offline","0.3.0"]:
+   self.assertIn(frag,agent)

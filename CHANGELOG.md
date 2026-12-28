@@ -1,0 +1,22 @@
+# Changelog
+
+## 2026-12-28 — OS Logs + ticketing (built/pushed, not live yet)
+- OS Logs menu (nav + floating dock): Windows/Linux/macOS live agent
+  capture with bookmark dedupe/offline queue/privacy scrub; Android/iOS
+  import + health only (sandbox limit stated). Plain-English Event
+  ID/subsystem explanations, Investigate/Create Case, weekly OS summary.
+- Ticketing settings: job complete / case created/closed / critical /
+  weekly OS logs to user's own ticketing email (Notifications SMTP) and/or
+  webhook, templates, PDF/CSV attach, schedule, test, queue/retry,
+  Agent Actions log.
+- Agent 0.3.0 (`--os-logs-once`, `--os-logs-plan`). Screenshot 17, Help,
+  guides, demo and description/Features/About copy updated per
+  docs/UPDATE-SOP.md. Deploy pending owner desktop step.
+
+## 2026-12-28 — Universal log ingestion (built/pushed, not live yet)
+- Any firewall/router/server log: syslog/CEF/LEEF/JSON/XML/CSV, flow,
+  sFlow, SNMP traps, API/file import; unknown raw kept searchable.
+
+## 2026-12-28 — Notifications standard (built/pushed, not live yet)
+- Email SMTP wizard, Telegram, generic webhook, weekly report PDF,
+  queue/retry, encrypted secrets, Agent Actions log.

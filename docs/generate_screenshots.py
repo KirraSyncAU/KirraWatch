@@ -363,4 +363,23 @@ s.text(40, 688, "1  Point any device at KirraWatch — no brand to pick. LAN onl
 s.save("16-universal-logs.png", "universal log receiver, sample data")
 
 
+# 17 OS logs + ticketing
+s = Shot("OS Logs", "Every device timeline in plain English")
+y = s.card(40, 116, 1160, 520, "OS Logs — Windows · Linux · macOS live · Android/iOS import")
+y = s.text(64, y, "Weekly: 1,248 OS events · Windows 612 · Linux 501 · macOS 120 · Android 15 · 3 serious. Top: authentication, service, patch.", 16, True, GOLD, 96)
+rows = [
+    ("demo-office-pc · Windows", "Security · Event 4625 — Failed logon, user rasel. Check whether expected.  [Investigate] [Create Case]"),
+    ("demo-server · Linux", "sshd — Failed SSH password for admin. Repeated failures need a Case."),
+    ("demo-mac · macOS", "Unified Log authd — authentication event. Apple may redact private values."),
+    ("demo-phone · Android", "Imported logcat — app crashed (fatal exception). Import/health only, no live stream."),
+]
+y += 8
+for title, detail in rows:
+    x = s.badge(64, y, title, PURPLE)
+    y = s.text(64, y + 38, detail, 16, False, INK, 96); y += 10
+y = s.text(64, y + 2, "Ticketing: job complete / case created+closed / critical / weekly OS logs -> your ticketing email or webhook, PDF/CSV attach, queue+retry, Agent Actions log.", 16, True, GOLD, 96)
+s.callout(1, 40, 116)
+s.text(40, 688, "1  Filter OS/device, search user or Event ID, Investigate or Create Case from any row.", 15, True, GOLD, 112)
+s.save("17-os-logs.png", "OS Logs timeline + ticketing, sample data")
+
 print("done", len(os.listdir(OUT)))

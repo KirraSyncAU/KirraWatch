@@ -272,3 +272,33 @@ source.
 - Safety: LAN only. Never port-forward the receiver ports.
 
 ![Sample screenshot: universal log receiver ports and formats, normalised plain-English events, unknown raw kept searchable](screenshots/16-universal-logs.png)
+
+## 13. OS Logs — what happened on this computer?
+
+![Sample screenshot: OS Logs timeline in plain English](../docs/screenshots/17-os-logs.png)
+
+Open **OS Logs** (top menu or floating dock Menu). Every device gets one
+timeline in plain English — no Event Viewer hunting.
+
+1. Filter by OS (Windows/Linux/macOS/Android/iOS/Other), device or category,
+   or search a user name, hostname or Event ID (for example `4625` =
+   failed logon).
+2. Read **What happened (plain English)** first; the original message is
+   underneath for detail.
+3. Serious or repeated? **Investigate**, then **Create Case** — evidence and
+   a checklist are filled for you.
+4. Windows/Linux/macOS agents capture live. Android/iPhone cannot stream
+   full system logs (app sandbox): use **Import** with a bugreport/logcat
+   (Android) or sysdiagnose/logarchive export (iOS). The portal says this
+   honestly — import/health only, never pretend live.
+5. macOS may show `<private>` — Apple hid that value; it is not missing data.
+
+## 14. Ticketing — updates to your own ticketing system
+
+Settings → **Ticketing** (below Notifications). Turn it on, add your
+ticketing email address and/or webhook, tick job complete / case
+created/closed / critical / weekly OS logs, edit the subject/body template
+if you like, choose PDF/CSV attachment, set the weekly day/time, Save, then
+**Send ticketing test** and confirm your ticketing system received it.
+Email reuses the Notifications SMTP/App Password. Every send or failure is
+in Agent Actions; failures retry automatically.

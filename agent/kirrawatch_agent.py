@@ -13,7 +13,7 @@ Config: kirrawatch-agent.json next to this file or --config:
  "watch_files":["/etc/passwd"],"verify_tls":true}
 Commands: --once --status --loop --tray (status GUI) --install-plan
 """
-import argparse, getpass, hashlib, json, os, platform, shutil, socket, ssl
+import argparse, getpass, hashlib, json, os, platform, re, shutil, socket, ssl
 import subprocess, sys, time, urllib.request
 from datetime import datetime, timezone
 
@@ -46,7 +46,7 @@ def inventory():
             "arch": platform.machine(), "python": platform.python_version(),
             "user": getpass.getuser(), "ip": local_ip(),
             "disk_total_gb": round(total/1e9, 1), "disk_free_gb": round(free/1e9, 1),
-            "memory": mem, "agent_version": "0.2.0"}
+            "memory": mem, "agent_version": "0.3.0"}
 
 def patch_status():
     """Best-effort pending-update count. Honest: 'unknown' when the OS tool
@@ -119,6 +119,167 @@ def fim_events(watch_files):
     except Exception: pass
     return events
 
+
+# --- OS Logs capture (Windows/Linux/macOS live; mobile import-only) ---
+WINDOWS_OS_CHANNELS = ["Security", "System", "Application", "Setup",
+    "Microsoft-Windows-PowerShell/Operational",
+    "Microsoft-Windows-Windows Defender/Operational",
+    "Microsoft-Windows-Windows Firewall With Advanced Security/Firewall",
+    "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational",
+    "Microsoft-Windows-TaskScheduler/Operational",
+    "Microsoft-Windows-WindowsUpdateClient/Operational"]
+QUEUE = os.path.join(BASE, "kirrawatch-agent-os-queue.json")
+
+def _scrub(text):
+    t = str(text or "")
+    t = re.sub(r"(?i)\b(password|passwd|pwd|token|secret|api[_-]?key)\s*[:=]\s*\S+", r"\1=••••", t)
+    return re.sub(r"(?i)\bBearer\s+[A-Za-z0-9._\-]{8,}", "Bearer ••••", t)[:4000]
+
+def _state():
+    try: return json.load(open(STATE))
+    except Exception: return {}
+
+def _save_state(state):
+    try: json.dump(state, open(STATE, "w"), indent=2)
+    except Exception: pass
+
+def _os_event(os_kind, channel, code, subsystem, message, user="", record_id="", ts=""):
+    return {"os": os_kind, "channel": channel, "event_id": str(code or ""),
+            "subsystem": subsystem or "", "message": _scrub(message),
+            "user": user or "", "record_id": str(record_id or ""), "ts": ts or ""}
+
+def collect_windows_os_logs(cfg, state):
+    """Get-WinEvent per channel, bookmark = last RecordId per channel."""
+    marks = state.setdefault("os_bookmarks", {}); events = []
+    per = max(5, int(cfg.get("os_logs_max_events", 200)) // max(1, len(WINDOWS_OS_CHANNELS)))
+    for channel in cfg.get("os_logs_channels") or WINDOWS_OS_CHANNELS:
+        last = int(marks.get(channel) or 0)
+        ps = ("Get-WinEvent -FilterHashtable @{LogName='%s'} -MaxEvents %d -ErrorAction SilentlyContinue | "
+              "Where-Object {$_.RecordId -gt %d} | Sort-Object RecordId | "
+              "Select-Object RecordId,Id,ProviderName,TimeCreated,Message | ConvertTo-Json -Compress"
+              % (channel.replace("'", "''"), per, last))
+        out = run('powershell -NoProfile -Command "%s"' % ps.replace('"', '\"'), 60)
+        try: rows = json.loads(out)
+        except Exception: continue
+        if isinstance(rows, dict): rows = [rows]
+        for r in rows or []:
+            rid = int(r.get("RecordId") or 0)
+            events.append(_os_event("windows", channel, r.get("Id"), r.get("ProviderName"),
+                                    r.get("Message") or "", record_id=f"{channel}:{rid}",
+                                    ts=str(r.get("TimeCreated") or "")))
+            if rid > last: marks[channel] = rid
+    return events
+
+def collect_linux_os_logs(cfg, state):
+    """journald JSON with cursor bookmark; auth.log tail fallback."""
+    events = []; limit = int(cfg.get("os_logs_max_events", 200))
+    if shutil.which("journalctl"):
+        cursor = state.get("journal_cursor", "")
+        cmd = ["journalctl", "-o", "json", "-n", str(limit), "--no-pager"]
+        if cursor: cmd += ["--after-cursor", cursor]
+        out = run(cmd, 60)
+        for line in out.splitlines():
+            try: r = json.loads(line)
+            except Exception: continue
+            if r.get("__CURSOR"): state["journal_cursor"] = r["__CURSOR"]
+            unit = r.get("_SYSTEMD_UNIT") or r.get("SYSLOG_IDENTIFIER") or ""
+            events.append(_os_event("linux", unit or "journald", r.get("PRIORITY", ""),
+                unit, r.get("MESSAGE") or "", user=r.get("_USERNAME") or "",
+                record_id=r.get("__CURSOR", "")[:64]))
+        if events: return events[-limit:]
+    for path in ("/var/log/auth.log", "/var/log/secure"):
+        if os.path.exists(path):
+            key = "offset:" + path; offset = int(state.get(key) or 0)
+            try:
+                with open(path, errors="ignore") as f:
+                    f.seek(0, 2)
+                    if offset > f.tell(): offset = 0
+                    f.seek(offset); lines = f.readlines()[-limit:]
+                    state[key] = f.tell()
+            except Exception: lines = []
+            return [_os_event("linux", "auth", "", "sshd/sudo", ln.strip(),
+                              record_id=hashlib.sha256(ln.encode()).hexdigest()[:24]) for ln in lines if ln.strip()]
+    return events
+
+def collect_macos_os_logs(cfg, state):
+    """Unified Log ndjson sample/live: log show --style ndjson.
+    Apple may redact private values as <private> — kept as-is, noted in portal."""
+    minutes = int(cfg.get("os_logs_interval_minutes", cfg.get("interval_minutes", 5)))
+    out = run(["log", "show", "--style", "ndjson", "--last", f"{max(1, minutes)}m",
+               "--predicate", 'eventType == logEvent AND (subsystem CONTAINS "auth" OR '
+               'subsystem CONTAINS "install" OR subsystem CONTAINS "network" OR '
+               'process == "sshd" OR process == "sudo" OR messageType >= 16)'], 90)
+    events = []
+    for line in out.splitlines():
+        try: r = json.loads(line)
+        except Exception: continue
+        events.append(_os_event("macos", r.get("subsystem") or "unified-log", "",
+            r.get("subsystem") or r.get("processImagePath") or "",
+            r.get("eventMessage") or line, ts=r.get("timestamp") or "",
+            record_id=hashlib.sha256(line.encode()).hexdigest()[:24]))
+        if len(events) >= int(cfg.get("os_logs_max_events", 200)): break
+    return events
+
+def collect_os_logs(cfg):
+    if not cfg.get("os_logs_enabled", True): return []
+    state = _state(); system = platform.system()
+    try:
+        if system == "Windows": events = collect_windows_os_logs(cfg, state)
+        elif system == "Linux": events = collect_linux_os_logs(cfg, state)
+        elif system == "Darwin": events = collect_macos_os_logs(cfg, state)
+        else: events = []
+    except Exception as e:
+        events = [_os_event(system.lower(), "agent", "", "kirrawatch-agent",
+                            f"OS log capture failed: {e}")]
+    _save_state(state)
+    return events[:int(cfg.get("os_logs_max_events", 200))]
+
+def _queue_load():
+    try: return json.load(open(QUEUE))
+    except Exception: return []
+
+def _queue_save(items):
+    try: json.dump(items[-1000:], open(QUEUE, "w"))
+    except Exception: pass
+
+def send_os_logs(cfg, events=None):
+    """POST to /api/agent/os-logs; offline queue (capped 1000) on failure."""
+    queued = _queue_load()
+    batch = (queued + list(events if events is not None else collect_os_logs(cfg)))[:1000]
+    if not batch: return {"ok": True, "stored": 0, "plain": "No new OS log events."}
+    url = cfg["server"].rstrip("/") + "/api/agent/os-logs"
+    if url.startswith("http://"):
+        print("WARNING: http (no TLS) — trusted LAN only.", file=sys.stderr)
+    ctx = ssl.create_default_context(cafile=cfg.get("ca_bundle") or None) if cfg.get("verify_tls", True) else ssl._create_unverified_context()
+    payload = {"device": socket.gethostname(),
+               "os": {"Windows": "windows", "Linux": "linux", "Darwin": "macos"}.get(platform.system(), "other"),
+               "events": batch}
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json", "X-KirraWatch-Token": cfg.get("token", "")})
+    try:
+        with urllib.request.urlopen(req, timeout=20, context=ctx) as r:
+            resp = json.loads(r.read() or b"{}")
+        _queue_save([])
+        return resp
+    except Exception as e:
+        _queue_save(batch)
+        return {"ok": False, "queued": len(batch), "error": str(e),
+                "plain": f"KirraWatch unreachable — {len(batch)} OS log event(s) queued offline, will retry."}
+
+OS_LOGS_PLAN = """KirraWatch OS Logs — capability by OS (honest)
+Windows: LIVE agent capture — Security/System/Application/Setup/PowerShell/
+  Defender/Firewall/RDP/TaskScheduler/WindowsUpdate channels, RecordId bookmark.
+Linux: LIVE agent capture — journald (cursor bookmark), auth/sudo/SSH/kernel/
+  systemd/package/cron/firewall, auth.log offset fallback.
+macOS: LIVE agent capture — Unified Log ndjson (log show/stream style),
+  auth/install/crash/network; Apple may redact private values (<private>).
+Android: IMPORT bugreport/logcat + device health only — sandbox blocks live
+  whole-system log streaming for normal apps (MDM/work profile may add more).
+iOS: IMPORT sysdiagnose/logarchive text/ndjson + device health only — no
+  background system-log agent is allowed by iOS.
+All: bookmark/offset dedupe, offline queue capped, rate limit per cycle,
+  privacy scrub of password/token values, plain-English portal timeline."""
+
 def collect(cfg):
     inv = inventory()
     pending, patch_msg = patch_status()
@@ -183,7 +344,7 @@ INSTALL_PLAN = """KirraWatch Agent — sample installer plan (not a signed relea
 4. macOS: agent/install-macos.sh https://HOST:8767 TOKEN
    (LaunchAgent, config ~/Library/Application Support/KirraWatch/)
 5. Verify: Overview shows KirraWatch Agent source card, device = hostname.
-Roadmap: signed MSI/PKG/DEB, auto-update, pystray tray icon, per-agent tokens."""
+OS Logs: Windows/Linux/macOS live capture; Android/iOS import+health only (sandbox).\nRoadmap: signed MSI/PKG/DEB, auto-update, pystray tray icon, per-agent tokens."""
 
 def main():
     ap = argparse.ArgumentParser(description="KirraWatch Agent")
@@ -193,11 +354,13 @@ def main():
     ap.add_argument("--status", action="store_true"); ap.add_argument("--tray", action="store_true")
     ap.add_argument("--install-plan", action="store_true")
     ap.add_argument("--version", action="store_true")
+    ap.add_argument("--os-logs-once", action="store_true", help="capture + send OS logs once")
+    ap.add_argument("--os-logs-plan", action="store_true", help="print OS Logs capability by OS")
     ap.add_argument("--windows-patch-plan", action="store_true",
                     help="print SAMPLE Windows Update/winget dry-run plan (mock, patches nothing)")
     a = ap.parse_args()
     if a.version:
-        print("KirraWatch Agent 0.2.0"); return
+        print("KirraWatch Agent 0.3.0"); return
     if a.windows_patch_plan:
         total, used, free = shutil.disk_usage(os.path.abspath(os.sep))
         print(json.dumps({"sample": True, "device": socket.gethostname(),
@@ -208,6 +371,8 @@ def main():
                      "apps": "winget app updates (separate consent)"}}, indent=2)); return
     if a.install_plan:
         print(INSTALL_PLAN); return
+    if a.os_logs_plan:
+        print(OS_LOGS_PLAN); return
     cfg = {}
     if os.path.exists(a.config):
         cfg = json.load(open(a.config))
@@ -217,11 +382,14 @@ def main():
     cfg.setdefault("interval_minutes", 5)
     if a.status:
         print(json.dumps(collect(cfg), indent=2)); return
+    if a.os_logs_once:
+        print(json.dumps(send_os_logs(cfg), indent=2)); return
     if a.tray:
         tray(cfg); return
     while True:
         payload = collect(cfg)
         print(send(cfg, payload))
+        print(send_os_logs(cfg))
         if not a.loop: break
         time.sleep(max(60, int(cfg["interval_minutes"]) * 60))
 
