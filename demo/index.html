@@ -200,6 +200,30 @@ First open: create admin, enable TOTP/passkey, enrol agents</pre>
   <button onclick="toast('Sample: one-time consent + Confirm-it\'s you, signed winget uninstall job, Case + Agent Actions — mock, nothing uninstalled')">Action ▾ Uninstall… (sample)</button>
 </section>
 
+<section class="card searchable" data-k="floating action window progress minimise close next options check update patch">
+  <h2>🪟 Floating action window — progress, result, next steps</h2>
+  <p class="sub">Any Apps or Patch command that makes you wait (Check update, Update, Uninstall, Investigate, Create Case, decision, dry-run, Patch now) opens a <b>floating window</b> in the portal: progress bar %, current step, plain log, then the result with <b>next-step options</b> (for example Update… after a check, Agent Actions, Cases). <b>Minimise (–)</b> keeps it as a small header you can reopen to check status; <b>Close (×)</b> dismisses it — the result stays in Agent Actions. No more hunting for a message next to a search box.</p>
+  <button onclick="demoActionWin()">Try floating action window (sample)</button>
+  <div id="kwActionWin" style="display:none;position:fixed;right:16px;bottom:92px;width:min(440px,94vw);z-index:10000;background:#241a45;border:2px solid #f2c14e;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.55);color:#f4f1ff;overflow:hidden">
+   <div style="display:flex;gap:8px;align-items:center;padding:10px 12px;background:#2d1f57"><b style="color:#f2c14e;flex:1">Check update — ShareX (sample)</b><span id="kwPct">0%</span>
+   <button onclick="demoMin()" title="Minimise" aria-label="Minimise">–</button><button onclick="document.getElementById('kwActionWin').style.display='none'" title="Close" aria-label="Close">×</button></div>
+   <div id="kwBody" style="padding:12px"><div id="kwStep">Checking winget…</div>
+   <div style="height:14px;background:#17102b;border-radius:8px;overflow:hidden;margin:8px 0"><i id="kwBar" style="display:block;height:100%;width:0;background:linear-gradient(90deg,#7b5cff,#f2c14e);transition:width .35s"></i></div>
+   <div id="kwResult"></div><div id="kwNext" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"></div></div></div>
+  <script>
+  function demoMin(){var b=document.getElementById('kwBody');b.style.display=b.style.display=='none'?'':'none'}
+  function demoActionWin(){var w=document.getElementById('kwActionWin');w.style.display='block';
+   document.getElementById('kwBody').style.display='';
+   var pct=8,bar=document.getElementById('kwBar'),pc=document.getElementById('kwPct');
+   document.getElementById('kwResult').textContent='';document.getElementById('kwNext').innerHTML='';
+   document.getElementById('kwStep').textContent='Checking winget for a newer version (sample)…';
+   var t=setInterval(function(){pct=Math.min(100,pct+18);bar.style.width=pct+'%';pc.textContent=pct+'%';
+    if(pct>=100){clearInterval(t);document.getElementById('kwStep').textContent='Done ✓';
+     document.getElementById('kwResult').textContent='SAMPLE check: ShareX 16.1.0 — update available to 17.0.0 (sample catalogue).';
+     document.getElementById('kwNext').innerHTML='<button onclick="toast(\'Sample: consent + Confirm-it\\u2019s you, signed winget update job\')">Update…</button><button onclick="toast(\'Sample: Agent Actions log\')">Agent Actions</button><button onclick="document.getElementById(\'kwActionWin\').style.display=\'none\'">Close</button>';}},420)}
+  </script>
+</section>
+
 <section class="card searchable" id="alert-decisions" data-k="alert confirm false alarm ignore suppress expiry resolve reopen wazuh login">
   <h2>✅ Alert decisions — Confirm, False alarm, Ignore</h2>
   <p class="sub">Expected red alert (for example a manager login you recognise)? Confirm it is real, mark False alarm, or Ignore/suppress matching alerts by rule/device/category with an expiry. Events stay searchable; every decision is audited.</p>

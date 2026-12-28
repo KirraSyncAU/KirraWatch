@@ -5173,6 +5173,7 @@ HELP_TOPICS=[
   "steps":["Pick a feed: A relay in the middle (gateway one destination to KirraWatch, Log Forwarder copy to your provider — test provider parsing first, rollback is pointing the gateway back), B provider collector tee (production untouched), C SPAN/flow duplicate (passive metadata, sFlow sampled), D API poll (device/client names and health enrichment only, not the full event log).","Trial read-only for 2-4 weeks: no firewall/blocking/auto-patch changes from KirraWatch, LAN-only receivers, allowlist senders, retention agreed.","Compare the same events and window: counts by category/device/severity, ingestion lag, duplicates/gaps explained.","Stopwatch the same alert both sides: which device/user, blocked or allowed why, evidence, Create Case with checklist, mark expected login False alarm with scope/expiry.","Weekly: manager reads both weekly reports; record false-alarm count, Agent Actions, Essential Eight standing, admin effort and cost.","Decide with the scorecard in docs/COMPARISON-TRIAL.md: provider only, both together, or migrate later — exit removes the tee/relay and trial data."]},
  {"id":"dropdowns","title":"Grouped searchable dropdowns — type or pick","plain":"Device, category, user/Event ID, Apps status/score, Agent Actions and Patching fields are searchable dropdowns grouped to stay short (devices by OS + reporting/recent/stale), with live counts, an All option, recent/favourite in this browser, and free text if a value is not listed yet. Options build automatically from live data — no list to maintain.",
   "steps":["Click a Device/Category field and type part of the name — matching grouped suggestions with counts appear.","Pick a suggestion, or choose All devices/All categories to clear the filter.","Star (☆) a value you use often to favourite it; recent picks show first next time (saved in this browser only).","Not listed yet? Type it anyway — free text still searches. New devices/categories appear automatically once KirraWatch sees them.","Patching: picking a device also sets its platform (Windows/Linux) and IP for the dry-run."]},
+ {"id":"action-window","title":"Floating action window — progress, result, next steps","plain":"Any Apps or Patch command that makes you wait opens a floating window in the portal with a progress bar, current step, plain log, the result, and next-step options. Minimise keeps a small header to reopen and check status; Close dismisses it and the result stays in Agent Actions.","steps":["Apps > Action > Check update (or Update/Uninstall/Investigate/Create Case): the floating window opens immediately — watch progress %, step and log.","When done, read the result in the window and pick a next step, for example Update... if an update is available, or Agent Actions / Cases.","Minimise (-) to keep working elsewhere; click the minimised header to reopen and check status. Close (x) when finished.","Patching dry-run, Patch now and Revoke consent report in the same window. Sample actions are labelled sample and change nothing real."]},
  {"id":"settings","title":"Settings","plain":"Retention, webhook, thresholds and integrations. Change one thing, test, record in a Case/change note.",
   "steps":["Settings tab.","Change, save, send test event.","Confirm Overview still receiving."]},
 ]
@@ -5475,6 +5476,106 @@ OS_HTML_JS = """
 """
 
 
+
+# Floating action window (Rasel 28 Dec 2026): any Apps/Patch command that
+# makes the user wait opens a floating portal window with progress bar,
+# step + plain log, result, next-step options, minimise + close. Result
+# never hides next to a search box again.
+ACTION_WIN_JS = """
+<script>
+(function(){
+ if(window.kwActionStart)return;
+ var css=document.createElement('style');
+ css.textContent='#kwActionWin{position:fixed;right:16px;bottom:92px;width:min(440px,94vw);z-index:10000;background:#241a45;border:2px solid #f2c14e;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.55);color:#f4f1ff;overflow:hidden}'
+ +'#kwActionWin .kwhead{display:flex;gap:8px;align-items:center;padding:10px 12px;background:#2d1f57;cursor:pointer}'
+ +'#kwActionWin .kwtitle{font-weight:700;color:#f2c14e;flex:1;overflow-wrap:anywhere}'
+ +'#kwActionWin .kwbtn{background:#17102b;color:#fff;border:1px solid #57439a;border-radius:8px;width:32px;height:32px;cursor:pointer;font-size:16px}'
+ +'#kwActionWin .kwbody{padding:12px;max-height:62vh;overflow:auto}'
+ +'#kwActionWin .kwbar{height:14px;background:#17102b;border-radius:8px;overflow:hidden;margin:8px 0}'
+ +'#kwActionWin .kwbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#7b5cff,#f2c14e);transition:width .35s}'
+ +'#kwActionWin .kwbar.err i{background:#e5484d}#kwActionWin .kwbar.ok i{background:#3ddc84}'
+ +'#kwActionWin .kwlog{font-size:13px;color:#cbbfff;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}'
+ +'#kwActionWin .kwnext{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}'
+ +'@media(max-width:700px){#kwActionWin{right:8px;bottom:84px}}'
+ +'@media print{#kwActionWin{display:none}}';
+ document.head.appendChild(css);
+ var win=document.createElement('div');win.id='kwActionWin';win.style.display='none';
+ win.setAttribute('role','dialog');win.setAttribute('aria-label','Action progress');
+ win.innerHTML='<div class=kwhead><span class=kwtitle id=kwTitle>Action</span>'
+  +'<span id=kwPct class=pill>0%</span>'
+  +'<button class=kwbtn id=kwMin title="Minimise" aria-label="Minimise">–</button>'
+  +'<button class=kwbtn id=kwClose title="Close" aria-label="Close">×</button></div>'
+  +'<div class=kwbody id=kwBody><div id=kwStep>Starting…</div>'
+  +'<div class="kwbar" id=kwBarWrap><i id=kwBar></i></div>'
+  +'<div class=kwlog id=kwLog></div><div id=kwResult style="margin-top:8px;overflow-wrap:anywhere"></div>'
+  +'<div class=kwnext id=kwNext></div></div>';
+ document.body.appendChild(win);
+ var pct=0,timer=null,minimised=false;
+ function setPct(v){pct=Math.max(0,Math.min(100,Math.round(v)));
+  document.getElementById('kwBar').style.width=pct+'%';
+  document.getElementById('kwPct').textContent=pct+'%';}
+ function log(line){var el=document.getElementById('kwLog');
+  el.textContent+=(el.textContent?'\\n':'')+line;el.scrollTop=el.scrollHeight;}
+ function stopTimer(){if(timer){clearInterval(timer);timer=null;}}
+ document.getElementById('kwClose').onclick=function(e){e.stopPropagation();stopTimer();win.style.display='none';};
+ document.getElementById('kwMin').onclick=function(e){e.stopPropagation();window.kwActionMinimise();};
+ win.querySelector('.kwhead').onclick=function(){if(minimised)window.kwActionRestore();};
+ window.kwActionMinimise=function(){minimised=true;
+  document.getElementById('kwBody').style.display='none';
+  document.getElementById('kwMin').textContent='+';};
+ window.kwActionRestore=function(){minimised=false;win.style.display='block';
+  document.getElementById('kwBody').style.display='';
+  document.getElementById('kwMin').textContent='–';};
+ window.kwActionStart=function(title,step){
+  stopTimer();window.kwActionRestore();
+  document.getElementById('kwTitle').textContent=title;
+  document.getElementById('kwStep').textContent=step||'Working…';
+  document.getElementById('kwLog').textContent='';
+  document.getElementById('kwResult').textContent='';
+  document.getElementById('kwNext').innerHTML='';
+  document.getElementById('kwBarWrap').className='kwbar';
+  setPct(8);log(step||'Working…');
+  timer=setInterval(function(){if(pct<90)setPct(pct+3);},450);};
+ window.kwActionProgress=function(v,step){setPct(v);
+  if(step){document.getElementById('kwStep').textContent=step;log(step);}};
+ window.kwActionDone=function(ok,result,next){
+  stopTimer();window.kwActionRestore();setPct(100);
+  document.getElementById('kwBarWrap').className='kwbar '+(ok?'ok':'err');
+  document.getElementById('kwStep').textContent=ok?'Done ✓':'Needs attention';
+  document.getElementById('kwResult').textContent=result||'';
+  log(ok?'Done.':'Stopped — see result above.');
+  var box=document.getElementById('kwNext');box.innerHTML='';
+  (next||[]).forEach(function(n){var b=document.createElement('button');
+   b.className='btn casebtn';b.textContent=n.label;
+   b.onclick=function(){if(n.fn)n.fn();};box.appendChild(b);});
+  var c=document.createElement('button');c.className='btn casebtn';c.textContent='Close';
+  c.onclick=function(){win.style.display='none';};box.appendChild(c);};
+ window.kwActionFail=function(result,next){window.kwActionDone(false,result,next);};
+ // Patch commands: wrap the portal functions so dry-run / patch / revoke
+ // report in this window too (result also stays in the Patching card).
+ function wrapPatch(name,title){
+  var orig=window[name];if(typeof orig!='function'||orig._kwWrapped)return;
+  var fn=async function(){
+   var dev=(document.getElementById('patchDevice')||{}).value||'';
+   window.kwActionStart(title+(dev?' — '+dev:''),'Working — signed allowlisted job only (sample)…');
+   try{var r=await orig.apply(this,arguments);
+    var msg=(document.getElementById('patchMsg')||{}).textContent||'';
+    var pkgs=(document.getElementById('patchPkgs')||{}).textContent||'';
+    var bad=/fail|error|type the device|blocked/i.test(msg);
+    window.kwActionDone(!bad,(msg||pkgs||'Done.').trim(),[
+     {label:'View Patching',fn:function(){show('patching');}},
+     {label:'Agent Actions',fn:function(){show('agent-actions');}},
+     {label:'Cases',fn:function(){show('cases');}}]);
+    return r;
+   }catch(e){window.kwActionFail(String(e),[{label:'View Patching',fn:function(){show('patching');}}]);}};
+  fn._kwWrapped=true;window[name]=fn;}
+ wrapPatch('patchDryRun','Check packages (dry-run)');
+ wrapPatch('patchNow','Patch now (sample)');
+ wrapPatch('patchRevoke','Revoke patch consent');
+})();
+</script>
+"""
+
 FEATURE_HTML_JS = """
 <script>
 (function(){
@@ -5541,25 +5642,43 @@ FEATURE_HTML_JS = """
   }).join('')||'<tr><td colspan=8>No app inventory yet — update/run the agent (apps inventory), or POST /api/agent/apps.</td></tr>';
  };
  window._appAction={};
- window.appCheck=async function(id){appsMsg.textContent='Checking winget update (sample)…';
-  var d=await post('/api/apps/action',{id:id,action:'check'});
-  appsMsg.textContent=d.message||d.error||'';loadApps();};
- window.appInvestigate=async function(id){appsMsg.textContent='Investigating app…';
+ window.appCheck=async function(id){var a=(window._appsById||{})[id]||{};
+  kwActionStart('Check update — '+(a.name||'app'),'Checking winget for a newer version (sample)…');
+  appsMsg.textContent='Checking winget update (sample)…';
+  try{var d=await post('/api/apps/action',{id:id,action:'check'});
+  appsMsg.textContent=d.message||d.error||'';loadApps();
+  var next=[];
+  if(d.ok&&d.update_available)next.push({label:'Update…',fn:function(){appActionOpen(id,'update');}});
+  if(d.ok)next.push({label:'Investigate app',fn:function(){appInvestigate(id);}});
+  next.push({label:'Agent Actions',fn:function(){show('agent-actions');}});
+  kwActionDone(!!d.ok,d.message||d.error||'',next);
+  }catch(e){kwActionFail(String(e),[]);}};
+ window.appInvestigate=async function(id){var _a=(window._appsById||{})[id]||{};
+  kwActionStart('Investigate — '+(_a.name||'app'),'Gathering score, related events and next steps…');
+  appsMsg.textContent='Investigating app…';
   var d=await post('/api/apps/action',{id:id,action:'investigate'});
-  if(!d.ok){appsMsg.textContent=d.error||'';return;}
+  if(!d.ok){appsMsg.textContent=d.error||'';kwActionFail(d.error||'',[]);return;}
   window._appInvestigate=d;var a=(window._appsById||{})[id]||{};
   appInvestigateTitle.textContent='Investigate — '+(a.name||'app')+' on '+(a.device||'');
   appInvestigatePlain.textContent=d.message||'';
   appInvestigateSteps.textContent='Next steps:'+String.fromCharCode(10)+(d.next_steps||[]).map(function(x){return '- '+x;}).join(String.fromCharCode(10));
   appInvestigatePanel.style.display='block';
   appInvestigatePanel.scrollIntoView({behavior:'smooth',block:'nearest'});
-  appsMsg.textContent='Investigation ready — read-only, nothing changed.';};
+  appsMsg.textContent='Investigation ready — read-only, nothing changed.';
+  kwActionDone(true,d.message||'Investigation ready.',[
+   {label:'Check update',fn:function(){appCheck(id);}},
+   {label:'Create Case',fn:function(){appCreateCase(id);}},
+   {label:'Copy summary',fn:function(){appCopyInvestigate();}}]);};
  window.appCopyInvestigate=async function(){var t=(window._appInvestigate||{}).copy_text||'';
   try{await navigator.clipboard.writeText(t);appsMsg.textContent='Investigation summary copied.';}
   catch(e){appsMsg.textContent=t;}};
- window.appCreateCase=async function(id){
+ window.appCreateCase=async function(id){var a=(window._appsById||{})[id]||{};
+  kwActionStart('Create Case — '+(a.name||'app'),'Creating case with checklist…');
   var d=await post('/api/apps/action',{id:id,action:'create_case'});
-  appsMsg.textContent=d.message||d.error||'';};
+  appsMsg.textContent=d.message||d.error||'';
+  kwActionDone(!!d.ok,d.message||d.error||'',[
+   {label:'Open Cases',fn:function(){show('cases');}},
+   {label:'Agent Actions',fn:function(){show('agent-actions');}}]);};
  window.appCopyDetails=async function(id){var a=(window._appsById||{})[id];if(!a)return;
   var t=[a.name+' '+(a.version||''),'Device: '+a.device+' ('+a.os+')',
    'Publisher: '+(a.publisher||'unknown'),'Size: '+Math.round(a.size_mb||0)+' MB',
@@ -5589,6 +5708,8 @@ FEATURE_HTML_JS = """
    open_location:'Signed allowlisted agent job to open '+(a.install_location||'the install folder (not reported yet — update agent + re-run inventory)')+' in Explorer on that device. One-time consent only. SAMPLE mock executor — nothing really opens yet.'};
   appActionTitle.textContent=(titles[kind]||kind)+' — '+(a.name||'')+' — consent + Confirm it’s you';
   appActionPlain.textContent=plains[kind]||'';
+  kwActionStart((titles[kind]||kind)+' — '+(a.name||''),'Choose consent + Confirm it’s you in the Apps panel, then Confirm + run.');
+  kwActionProgress(25,'Waiting for your consent + Confirm it’s you…');
   appConsentAlways.style.display=kind=='update'?'':'none';
   document.querySelector('input[name=appConsent][value=once]').checked=true;
   appActionPanel.scrollIntoView({behavior:'smooth',block:'nearest'});};
@@ -5596,15 +5717,22 @@ FEATURE_HTML_JS = """
   var a=window._appAction;if(!a.id)return;
   if(!confirm(a.kind.replace('_',' ')+' for this app? SAMPLE mock executor — nothing really changes yet.'))return;
   var consent=document.querySelector('input[name=appConsent]:checked').value;
+  kwActionProgress(55,'Signed allowlisted job running (sample mock executor)…');
   var d=await post('/api/apps/action',{id:a.id,action:a.kind,consent:consent,confirm:true,
    username:appStepUser.value,password:appStepPass.value,totp:appStepTotp.value});
   appStepPass.value='';appStepTotp.value='';
   appsMsg.textContent=d.message||d.error||'';
-  if(d.ok){appActionPanel.style.display='none';loadApps();}});
+  if(d.ok){appActionPanel.style.display='none';loadApps();}
+  kwActionDone(!!d.ok,d.message||d.error||'',[
+   {label:'Agent Actions',fn:function(){show('agent-actions');}},
+   {label:'Open Cases',fn:function(){show('cases');}},
+   {label:'Back to Apps',fn:function(){show('apps');loadApps();}}]);});
  window.appDecision=async function(id,status){
   if(status=='remove_confirmed'&&!confirm('Confirm removal decision? KirraWatch will not uninstall it — you uninstall in the OS, then re-run inventory.'))return;
+  kwActionStart('App decision — '+status.replace('_',' '),'Saving your decision…');
   var d=await post('/api/apps/status',{id:id,status:status});
-  appsMsg.textContent=d.message||d.error||'';loadApps();};
+  appsMsg.textContent=d.message||d.error||'';loadApps();
+  kwActionDone(!!d.ok,d.message||d.error||'',[{label:'Agent Actions',fn:function(){show('agent-actions');}}]);};
 
  // --- Alert disposition card in Cases: Confirm / False alarm / Ignore ---
  var casesTab=document.getElementById('t-cases');
@@ -5896,7 +6024,7 @@ def render_page(store,cfg=None):
         init="{}"
     page = PAGE.replace("__INITIAL_STATS__",init).replace("__HELP_CARDS__",help_html())
     page = page.replace("<div class=card><h3>Security — HTTPS", NOTIFY_HTML + "<div class=card><h3>Security — HTTPS", 1)
-    return page.replace("</body></html>", NOTIFY_JS + OS_HTML_JS + FEATURE_HTML_JS + FILTER_JS + SETTINGS_JS + "</body></html>", 1)
+    return page.replace("</body></html>", NOTIFY_JS + OS_HTML_JS + ACTION_WIN_JS + FEATURE_HTML_JS + FILTER_JS + SETTINGS_JS + "</body></html>", 1)
 
 def hash_password(pw,salt=None):
     salt=salt or secrets.token_hex(16)

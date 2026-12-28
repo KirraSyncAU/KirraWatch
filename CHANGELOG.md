@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-28 — Floating action window (Apps/Patch progress + next steps)
+- Any waiting Apps/Patch command (Check update, Update, Uninstall,
+  Investigate, Create Case, decision, dry-run, Patch now, revoke) opens
+  a floating portal window: progress bar %, step, plain log, result,
+  next-step options (Update… / Agent Actions / Cases), minimise (–,
+  reopen to check status) and close (×; result stays in Agent Actions).
+  Fixes result hiding next to the Apps search box. Demo/docs updated.
+
 ## 2026-12-28 — Apps Action menu expanded
 - Row Action ▾ now grouped: Investigate app (score reasons, related
   Events/OS Logs counts, duplicates, next steps, copyable summary),

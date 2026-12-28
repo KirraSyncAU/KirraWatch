@@ -1886,3 +1886,18 @@ class T35(unittest.TestCase):
                 "Copy details","Turn startup","Open location","appInvestigatePanel",
                 "appCopyDetails","appSearchOsLogs","Your decision"]:
     self.assertIn(frag,page)
+
+class T36(unittest.TestCase):
+ def test_floating_action_window_progress_minimise_close_next(self):
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   page=app.render_page(st)
+   for frag in ["kwActionWin","kwActionStart","kwActionProgress","kwActionDone",
+                "kwActionMinimise","kwActionRestore","kwBar","kwNext",
+                "Minimise","Check update — ","kwActionDone(!!d.ok",
+                "wrapPatch('patchDryRun'","wrapPatch('patchNow'",
+                "wrapPatch('patchRevoke'","Agent Actions"]:
+    self.assertIn(frag,page)
+   # window injected before Apps handlers that call it
+   self.assertLess(page.index("kwActionStart=function"),
+                   page.index("window.appCheck"))
