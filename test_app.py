@@ -1901,3 +1901,21 @@ class T36(unittest.TestCase):
    # window injected before Apps handlers that call it
    self.assertLess(page.index("kwActionStart=function"),
                    page.index("window.appCheck"))
+
+class T37(unittest.TestCase):
+ def test_submenus_every_tab_one_panel(self):
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   page=app.render_page(st)
+   for frag in ["kwsubwrap","kwsubnav","kwsubpanel","kirraSubShow",
+                "makeSub('overview'","makeSub('events'","makeSub('oslogs'",
+                "makeSub('apps'","makeSub('cases'","makeSub('report'",
+                "makeSub('intel'","makeSub('agent-actions'","makeSub('patching'",
+                "makeSub('integrations'","makeSub('help'",
+                "Summary","Warnings","Dry-run","Consent & confirm",
+                "Submenus — one panel at a time","help-27-submenus.png",
+                "window.openHelp=function","window.filterHelp=function",
+                "kirrawatch-sub-","setnav"]:
+    self.assertIn(frag,page)
+   self.assertEqual(len(app.HELP_TOPICS),28)
+   self.assertIn("submenus",[t["id"] for t in app.HELP_TOPICS])

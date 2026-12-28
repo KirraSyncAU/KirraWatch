@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-28 — Submenus on every tab (incl. Overview + Help)
+- Same neat left submenu structure (Settings style) on all menu tabs:
+  Overview Summary/Warnings/Activity/Network, Events Search/Export,
+  OS Logs Timeline/Weekly/Import, Apps List/Action/Investigate, Cases,
+  Agent Actions Log/Weekly, Patching Dry-run/Consent, Report, Threat
+  Intel, Integrations, Help topics, Settings. One panel at a time,
+  last choice remembered, mobile sideways scroll, floating dock kept.
+- Help search filters submenu + opens first match; ? buttons jump to
+  topic panel. Cross-links (Action Needed, Investigate, Create Case,
+  Apps Action/Investigate) land on the right panel. Demo/docs updated,
+  screenshot 27.
+
 ## 2026-12-28 — Floating action window (Apps/Patch progress + next steps)
 - Any waiting Apps/Patch command (Check update, Update, Uninstall,
   Investigate, Create Case, decision, dry-run, Patch now, revoke) opens

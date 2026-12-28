@@ -33,7 +33,9 @@ current section highlighted, `aria-current`; close ×/outside/Esc,
 keyboard focus returns to Menu button), **Action** button with badge
 (both jump to the pending list), **↑ Top** after scroll (smooth,
 `prefers-reduced-motion` respected). Safe-area aware on mobile,
-semi-transparent until hover/focus, hidden in print/PDF. Badge count is
+semi-transparent until hover/focus, hidden in print/PDF.
+
+**Submenus (every tab):** same neat left submenu structure on all menu tabs — Overview Summary/Warnings/Activity/Network, Events Search/Export, OS Logs Timeline/Weekly/Import, Apps List/Action/Investigate, Cases, Agent Actions Log/Weekly, Patching Dry-run/Consent, Report, Threat Intel, Integrations, Help topics, Settings. One panel at a time, last choice remembered, mobile scrolls sideways, floating dock stays available. Badge count is
 the same `/api/action-needed` count as the Overview card and Cases tab —
 one source of truth, refreshed every 30s and on tab change.
 

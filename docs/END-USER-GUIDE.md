@@ -392,4 +392,6 @@ is one setting. Full guide: `docs/COMPARISON-TRIAL.md`.
 
 **Grouped searchable dropdowns:** Grouped searchable dropdowns: device (grouped by OS + reporting/recent/stale), OS category, user/Event ID/channel, Apps status/score, Agent Actions device/action/status and Patching device/platform/scope are searchable comboboxes with counts, an All option, recent/favourite in this browser, and free-text fallback. Options build automatically from live data (`/api/filter-options`) — no manual list to maintain, so new devices/categories appear on their own and long lists stay short by grouping.
 
-**Settings submenu:** left menu — General, Notifications, Ticketing, Log Forwarder, Security, Log Receiver. One panel at a time; mobile scrolls sideways. Floating dock stays available.
+**Submenus (every tab):** same neat left submenu structure on all menu tabs — Overview Summary/Warnings/Activity/Network, Events Search/Export, OS Logs Timeline/Weekly/Import, Apps List/Action/Investigate, Cases, Agent Actions Log/Weekly, Patching Dry-run/Consent, Report, Threat Intel, Integrations, Help topics, Settings. One panel at a time, last choice remembered, mobile scrolls sideways, floating dock stays available.
+
+![Sample screenshot: Help left submenu, Submenus topic selected, one panel at a time](screenshots/27-submenus.png)

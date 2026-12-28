@@ -5174,8 +5174,10 @@ HELP_TOPICS=[
  {"id":"dropdowns","title":"Grouped searchable dropdowns — type or pick","plain":"Device, category, user/Event ID, Apps status/score, Agent Actions and Patching fields are searchable dropdowns grouped to stay short (devices by OS + reporting/recent/stale), with live counts, an All option, recent/favourite in this browser, and free text if a value is not listed yet. Options build automatically from live data — no list to maintain.",
   "steps":["Click a Device/Category field and type part of the name — matching grouped suggestions with counts appear.","Pick a suggestion, or choose All devices/All categories to clear the filter.","Star (☆) a value you use often to favourite it; recent picks show first next time (saved in this browser only).","Not listed yet? Type it anyway — free text still searches. New devices/categories appear automatically once KirraWatch sees them.","Patching: picking a device also sets its platform (Windows/Linux) and IP for the dry-run."]},
  {"id":"action-window","title":"Floating action window — progress, result, next steps","plain":"Any Apps or Patch command that makes you wait opens a floating window in the portal with a progress bar, current step, plain log, the result, and next-step options. Minimise keeps a small header to reopen and check status; Close dismisses it and the result stays in Agent Actions.","steps":["Apps > Action > Check update (or Update/Uninstall/Investigate/Create Case): the floating window opens immediately — watch progress %, step and log.","When done, read the result in the window and pick a next step, for example Update... if an update is available, or Agent Actions / Cases.","Minimise (-) to keep working elsewhere; click the minimised header to reopen and check status. Close (x) when finished.","Patching dry-run, Patch now and Revoke consent report in the same window. Sample actions are labelled sample and change nothing real."]},
- {"id":"settings","title":"Settings","plain":"Retention, webhook, thresholds and integrations. Change one thing, test, record in a Case/change note.",
-  "steps":["Settings tab.","Change, save, send test event.","Confirm Overview still receiving."]},
+ {"id":"submenus","title":"Submenus — one panel at a time, every tab","plain":"Every menu tab uses the same neat left submenu (Settings style): Overview Summary/Warnings/Activity/Network, Events Search/Export, OS Logs Timeline/Weekly/Import, Apps List/Action/Investigate, Cases, Agent Actions Log/Weekly, Patching Dry-run/Consent, Report, Threat Intel, Integrations, Help topics and Settings. One panel at a time; last choice remembered; mobile scrolls sideways.",
+  "steps":["Open any tab, pick a section in the left submenu.","Only that panel shows — nothing everywhere.","Help search filters the Help submenu and opens the first match; ? buttons jump straight to the topic.","On mobile the submenu scrolls sideways at the top."]},
+ {"id":"settings","title":"Settings — submenu","plain":"Left submenu: General, Notifications, Ticketing, Log Forwarder, Security, Log Receiver — one panel at a time. Change one thing, test, record in a Case/change note.",
+  "steps":["Settings tab, pick a section in the left submenu.","Change, save, send test event.","Confirm Overview still receiving."]},
 ]
 def help_html():
     esc=lambda x: html.escape(str(x))
@@ -5226,6 +5228,7 @@ def help_html():
       "log-forwarder":[("help-20-apps-alerts-forwarder.png","Sample screenshot: Log Forwarder receive once fan-out syslog CEF JSON webhook destinations queue test")],
       "comparison-trial":[("help-20-apps-alerts-forwarder.png","Sample screenshot: Log Forwarder relay and alert decisions used in parallel comparison trial")],
       "dropdowns":[("help-24-dropdowns.png","Sample screenshot: grouped searchable device dropdown by OS and reporting status, counts, All devices, favourites, free-text fallback")],
+      "submenus":[("help-27-submenus.png","Sample screenshot: Help left submenu with Submenus topic selected, one panel at a time, every tab same structure")],
       "iso":[("help-18-iso-first-boot.png","Sample screenshot: ISO first-boot shell banner logo version hostname portal IP")],
     }
     def shots(t):
@@ -6015,6 +6018,223 @@ SETTINGS_JS = """
 </script>
 """
 
+
+SUBMENU_JS = """
+<style>
+.kwsubwrap{display:grid;grid-template-columns:230px minmax(0,1fr);gap:14px;align-items:start;margin-top:12px}
+.kwsubnav{display:flex;flex-direction:column;gap:6px;position:sticky;top:86px;max-height:calc(100vh - 104px);overflow:auto;background:#241a45;border:1px solid #3a2d66;border-radius:14px;padding:10px}
+.kwsubnav button{text-align:left;background:transparent;color:#f4f1ff;border:1px solid transparent;border-radius:10px;padding:11px 12px;cursor:pointer;font-size:15px}
+.kwsubnav button:hover{border-color:#57439a}
+.kwsubnav button.on{background:#f2c14e;color:#241a45;font-weight:700}
+.kwsubpanelarea{min-width:0}
+.kwsubpanel{display:none;min-width:0}
+.kwsubpanel.kwon{display:block}
+.kwsubpanel>.card{max-width:1180px}
+@media(max-width:820px){.kwsubwrap{grid-template-columns:1fr}.kwsubnav{flex-direction:row;overflow-x:auto;overflow-y:hidden;position:static;max-height:none}.kwsubnav button{white-space:nowrap}}
+</style>
+<script>
+(function(){
+ var subs={};
+ function slug(x){return String(x||'panel').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'panel'}
+ function heading(card){var h=card.querySelector('h3');if(!h)return 'Panel';var c=h.cloneNode(true);c.querySelectorAll('button').forEach(function(b){b.remove()});return c.textContent.trim()}
+ function shortLabel(card){return heading(card).split(' — ')[0].split(' - ')[0].trim()}
+ function cardKey(card){
+  if(card.id&&card.id.indexOf('help-')===0)return card.id.slice(5);
+  var inp=card.querySelector('input[id^="int_"]');if(inp)return inp.id.slice(4);
+  if(card.id)return slug(card.id);
+  return slug(shortLabel(card));
+ }
+ function makeSub(tabId,defs,opts){
+  opts=opts||{};var tab=document.getElementById('t-'+tabId);if(!tab||tab.dataset.kwsubmenu)return null;
+  tab.dataset.kwsubmenu='1';
+  var wrap=document.createElement('div');wrap.className='kwsubwrap';wrap.dataset.submenu=tabId;
+  var nav=document.createElement('div');nav.className='kwsubnav';nav.setAttribute('role','tablist');
+  nav.setAttribute('aria-label',(opts.title||tabId)+' submenu');
+  var area=document.createElement('div');area.className='kwsubpanelarea';
+  wrap.appendChild(nav);wrap.appendChild(area);
+  var before=opts.before?tab.querySelector(opts.before):tab.firstChild;
+  if(before)tab.insertBefore(wrap,before);else tab.appendChild(wrap);
+  var panels={},order=[];
+  function ensure(def){
+   if(panels[def.id])return panels[def.id];
+   var p=document.createElement('div');p.className='kwsubpanel';p.dataset.subpanel=def.id;
+   var b=document.createElement('button');b.type='button';b.textContent=def.label;b.dataset.sub=def.id;
+   b.setAttribute('role','tab');b.onclick=function(){show(def.id)};
+   nav.appendChild(b);area.appendChild(p);order.push(def.id);
+   panels[def.id]={def:def,panel:p,button:b};return panels[def.id];
+  }
+  function show(id,save){
+   if(!panels[id])id=order[0];if(!id)return;
+   order.forEach(function(k){var x=panels[k];x.panel.classList.toggle('kwon',k===id);
+    x.button.classList.toggle('on',k===id);x.button.setAttribute('aria-selected',k===id?'true':'false')});
+   if(save!==false){try{localStorage.setItem('kirrawatch-sub-'+tabId,id)}catch(e){}}
+   subs[tabId].current=id;
+  }
+  function addNodes(def,nodes){
+   var rec=ensure(def);
+   (nodes||[]).forEach(function(n){if(n)rec.panel.appendChild(n)});
+   return rec;
+  }
+  function collectCards(source,labelFn){
+   if(!source)return;
+   source.querySelectorAll(':scope > .card').forEach(function(card){
+    var id=cardKey(card),label=labelFn?labelFn(card,id):shortLabel(card);
+    var rec=ensure({id:id,label:label});
+    rec.button.textContent=label;
+    rec.panel.querySelectorAll(':scope > .card').forEach(function(old){if(old!==card)old.remove()});
+    rec.panel.appendChild(card);
+   });
+   if(subs[tabId]&&subs[tabId].current)show(subs[tabId].current,false);
+  }
+  defs.forEach(function(def){
+   if(def.cards){collectCards(def.cards,def.labelFn)}
+   else addNodes(def,typeof def.nodes==='function'?def.nodes():def.nodes);
+  });
+  subs[tabId]={show:show,collectCards:collectCards,nav:nav,area:area,panels:panels,current:null};
+  var saved=opts.default||order[0];
+  try{saved=localStorage.getItem('kirrawatch-sub-'+tabId)||saved}catch(e){}
+  if(!panels[saved])saved=opts.default||order[0];
+  show(saved,false);
+  (opts.observe||[]).forEach(function(src){
+   if(src)new MutationObserver(function(){collectCards(src,opts.observeLabel)}).observe(src,{childList:true});
+  });
+  return subs[tabId];
+ }
+ function q(sel,root){return (root||document).querySelector(sel)}
+ function qa(sel,root){return Array.prototype.slice.call((root||document).querySelectorAll(sel))}
+ function wrapCard(title,nodes){
+  var c=document.createElement('div');c.className='card';
+  var h=document.createElement('h3');h.textContent=title;c.appendChild(h);
+  (nodes||[]).forEach(function(n){if(n)c.appendChild(n)});return c;
+ }
+ // Overview: summary first, warnings, charts grouped
+ var chartCards=qa('#t-overview .chartgrid > .card');
+ function chartGrid(cards){var g=document.createElement('div');g.className='grid chartgrid';
+  cards.forEach(function(c){g.appendChild(c)});return g}
+ makeSub('overview',[
+  {id:'summary',label:'🏠 Summary',nodes:[q('#actionNeededCard'),q('#t-overview .dashgrid')]},
+  {id:'warnings',label:'⚠ Warnings',nodes:[q('#alerts'),q('#investigation'),q('#cards')]},
+  {id:'activity',label:'📈 Activity',nodes:[chartGrid(chartCards.slice(0,4))]},
+  {id:'network',label:'🌐 Network',nodes:[chartGrid(chartCards.slice(4))]}
+ ],{title:'Overview',default:'summary'});
+ // Events / Hunt
+ var evCard=q('#t-events > .card');
+ makeSub('events',[
+  {id:'search',label:'🔎 Search & results',nodes:[evCard]},
+  {id:'export',label:'⬇ Export',nodes:[wrapCard('Export events',qa('a[href^="/api/export"],a[href^="/api/events"]',evCard))]}
+ ],{title:'Events / Hunt',default:'search'});
+ // OS Logs
+ var osCard=q('#t-oslogs > .card');
+ makeSub('oslogs',[
+  {id:'timeline',label:'🖥 Timeline',nodes:[osCard]},
+  {id:'weekly',label:'📅 Weekly summary',nodes:[wrapCard('Weekly OS summary',[q('#osWeekly')])]},
+  {id:'import',label:'⬆ Import logs',nodes:[wrapCard('Import mobile / other OS logs',[q('#t-oslogs details')])]}
+ ],{title:'OS Logs',default:'timeline'});
+ // Apps
+ var appsCard=q('#t-apps > .card');
+ makeSub('apps',[
+  {id:'list',label:'🧹 Apps list',nodes:[appsCard]},
+  {id:'action',label:'⚙ Action / consent',nodes:[wrapCard('App action — consent & confirm',[q('#appActionPanel')])]},
+  {id:'investigate',label:'🔎 Investigate',nodes:[wrapCard('Investigate app',[q('#appInvestigatePanel')])]}
+ ],{title:'Installed Apps',default:'list'});
+ // Cases / Report / Intel: one card per submenu panel
+ makeSub('cases',[{cards:q('#t-cases > .grid')}],{title:'Cases',default:'cases'});
+ var casesGrid=q('#t-cases > .grid');if(casesGrid)casesGrid.style.display='none';
+ makeSub('report',[{cards:q('#t-report > .grid')}],{title:'Report',default:'report'});
+ var reportGrid=q('#t-report > .grid');if(reportGrid)reportGrid.style.display='none';
+ makeSub('intel',[{cards:q('#t-intel > .grid')}],{title:'Threat Intel & Rules',default:'threat-intelligence'});
+ var intelGrid=q('#t-intel > .grid');if(intelGrid)intelGrid.style.display='none';
+ // Agent Actions
+ var aaCard=q('#t-agent-actions > .card')||q('#agentActionsCard');
+ makeSub('agent-actions',[
+  {id:'log',label:'🤖 Agent log',nodes:[aaCard]},
+  {id:'weekly',label:'📅 Weekly summary',nodes:[wrapCard('Agent Actions — weekly summary',[q('#aaWeekly')])]}
+ ],{title:'Agent Actions',default:'log'});
+ // Patching: dry-run first, then consent + confirm
+ var patchCard=q('#patchCard');
+ var consentNodes=[];
+ if(patchCard){
+  qa('p',patchCard).forEach(function(p){
+   if(p.querySelector('input[name="patchConsent"]')||p.querySelector('#patchAskReboot')||
+      /Windows: security\\/all/.test(p.textContent))consentNodes.push(p);
+  });
+  ['#patchStepupWarn','#patchUser','#patchPw','#patchTotp','#patchPkBtn','#patchMsg','#patchJobs']
+   .forEach(function(s){var n=q(s,patchCard);if(n)consentNodes.push(n)});
+  qa('button',patchCard).forEach(function(b){
+   if(/patchNow|patchRevoke/.test(b.getAttribute('onclick')||''))consentNodes.push(b);
+  });
+ }
+ consentNodes.sort(function(a,b){return a.compareDocumentPosition(b)&4?-1:1});
+ makeSub('patching',[
+  {id:'dry-run',label:'🔎 Dry-run',nodes:[patchCard]},
+  {id:'consent',label:'✅ Consent & confirm',nodes:[wrapCard('Consent & Confirm it\\'s you',consentNodes)]}
+ ],{title:'Patching',default:'dry-run'});
+ // Integrations: Wazuh card + dynamic integration cards
+ var intGrid=document.getElementById('integrations');
+ var wazuhCard=q('#t-integrations > .card');
+ makeSub('integrations',[
+  {id:'wazuh',label:'🛡 Wazuh advanced',nodes:[wazuhCard]},
+  {cards:intGrid,labelFn:function(card,id){return '🔌 '+id.replace(/_/g,' ')}}
+ ],{title:'Integrations',default:'wazuh',observe:[intGrid],
+    observeLabel:function(card,id){return '🔌 '+id.replace(/_/g,' ')}});
+ if(intGrid)intGrid.style.display='none';
+ // Help: same left submenu, one topic panel; search filters submenu
+ var helpGrid=document.getElementById('helpGrid');
+ makeSub('help',[{cards:helpGrid}],{title:'Help',default:'overview',before:'#helpGrid'});
+ if(helpGrid)helpGrid.style.display='none';
+ window.kirraSubShow=function(tab,id){if(subs[tab])subs[tab].show(id)};
+ window.openHelp=function(id){
+  show('help');if(subs.help)subs.help.show(id);
+  setTimeout(function(){var el=document.getElementById('help-'+id);
+   if(el){el.scrollIntoView({behavior:'smooth',block:'start'});
+    el.style.outline='2px solid #f2c14e';setTimeout(function(){el.style.outline=''},1800)}},60);
+ };
+ window.filterHelp=function(query){
+  query=(query||'').toLowerCase();if(!subs.help)return;
+  var first=null;
+  Object.keys(subs.help.panels).forEach(function(id){
+   var rec=subs.help.panels[id];
+   var hit=!query||rec.panel.textContent.toLowerCase().includes(query);
+   rec.button.style.display=hit?'':'none';if(hit&&!first)first=id;
+  });
+  if(first)subs.help.show(first,false);
+ };
+ // Cross-links land on the right panel
+ var origShow=window.show;
+ if(typeof origShow==='function'){
+  window.show=function(id){
+   var r=origShow(id);
+   if(id==='cases'&&subs.cases)subs.cases.show('cases',false);
+   if(id==='events'&&subs.events)subs.events.show('search',false);
+   if(id==='oslogs'&&subs.oslogs)subs.oslogs.show('timeline',false);
+   if(id==='apps'&&subs.apps)subs.apps.show('list',false);
+   return r;
+  };
+ }
+ ['appActionOpen','appInvestigate'].forEach(function(name){
+  var orig=window[name];if(typeof orig!=='function')return;
+  window[name]=function(){
+   var r=orig.apply(this,arguments);
+   if(subs.apps)subs.apps.show(name==='appInvestigate'?'investigate':'action',false);
+   return r;
+  };
+ });
+ var origDockAction=window.dockGoAction;
+ if(typeof origDockAction==='function'){
+  window.dockGoAction=function(){var r=origDockAction();
+   if(subs.overview)subs.overview.show('summary',false);return r};
+ }
+ var origInvestigate=window.investigateWarning;
+ if(typeof origInvestigate==='function'){
+  window.investigateWarning=function(){
+   var r=origInvestigate.apply(this,arguments);
+   if(subs.overview)subs.overview.show('warnings',false);return r;
+  };
+ }
+})();
+</script>
+"""
+
 def render_page(store,cfg=None):
     """Server-render initial stats into the page: summary/cards show on first
     paint even before (or if) the /api/stats fetch completes."""
@@ -6024,7 +6244,7 @@ def render_page(store,cfg=None):
         init="{}"
     page = PAGE.replace("__INITIAL_STATS__",init).replace("__HELP_CARDS__",help_html())
     page = page.replace("<div class=card><h3>Security — HTTPS", NOTIFY_HTML + "<div class=card><h3>Security — HTTPS", 1)
-    return page.replace("</body></html>", NOTIFY_JS + OS_HTML_JS + ACTION_WIN_JS + FEATURE_HTML_JS + FILTER_JS + SETTINGS_JS + "</body></html>", 1)
+    return page.replace("</body></html>", NOTIFY_JS + OS_HTML_JS + ACTION_WIN_JS + FEATURE_HTML_JS + FILTER_JS + SETTINGS_JS + SUBMENU_JS + "</body></html>", 1)
 
 def hash_password(pw,salt=None):
     salt=salt or secrets.token_hex(16)
