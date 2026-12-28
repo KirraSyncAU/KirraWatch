@@ -319,6 +319,32 @@ def _startup_names():
     except Exception:
         pass
     return names
+def parse_winget_list(text):
+    """Parse `winget list` table -> {normalised name: winget id}.
+    Column positions come from the header row (Name / Id / Version)."""
+    out={}; lines=[ln.rstrip() for ln in str(text or "").splitlines()]
+    hdr=None
+    for i,ln in enumerate(lines):
+        if "Name" in ln and " Id" in ln and "Version" in ln:
+            hdr=(i,ln.index("Name"),ln.index(" Id")+1,ln.index("Version")); break
+    if not hdr: return out
+    i,n0,i0,v0=hdr
+    for ln in lines[i+1:]:
+        if not ln.strip() or set(ln.strip())<=set("- "): continue
+        if len(ln)<=i0: continue
+        name=ln[n0:i0].strip(); wid=ln[i0:v0].strip() if len(ln)>v0 else ln[i0:].strip()
+        wid=wid.split()[0] if wid.split() else ""
+        if name and "." in wid and " " not in wid:
+            out[name.casefold()]=wid
+    return out
+def winget_ids():
+    """Real winget ids from `winget list` (Windows only, best effort)."""
+    if platform.system()!="Windows" or not shutil.which("winget"): return {}
+    try:
+        out=run(["winget","list","--accept-source-agreements","--disable-interactivity"],120)
+    except Exception:
+        return {}
+    return parse_winget_list(out)
 def collect_installed_apps(cfg=None):
     """Best-effort installed apps: name/publisher/version/size/install date/
     last used where the OS honestly provides it/startup. Unknown stays blank."""
@@ -393,6 +419,13 @@ def collect_installed_apps(cfg=None):
         return [{"name":"KirraWatch apps inventory error","publisher":"KirraWatch",
                  "version":"","size_mb":0,"install_date":"","last_used":"",
                  "startup":False,"uninstall_hint":str(e)[:200]}]
+    # Attach real winget ids (Windows) so portal update/uninstall can
+    # build a safe signed job without guessing from the display name.
+    if system=="Windows":
+        wids=winget_ids()
+        for a in apps:
+            wid=wids.get(a["name"].casefold(),"")
+            if wid: a["winget_id"]=wid
     # Dedupe exact name+version, cap payload.
     seen=set(); out=[]
     for a in apps:
@@ -441,6 +474,8 @@ def collect(cfg):
             apps=collect_installed_apps(cfg)
             state["apps_sent_at"]=time.time(); _save_state(state)
     return {"kirrawatch_agent": 1, "installed_apps": apps, "kind": "heartbeat",
+            "agent_version": "0.5.0",
+            "interval_minutes": int(cfg.get("interval_minutes", 5)),
             "hostname": inv["hostname"], "ip": inv["ip"],
             "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "message": (f"Heartbeat {inv['hostname']} ({inv['os']} {inv['os_release']}, "
@@ -463,6 +498,31 @@ def send(cfg, payload):
                  "X-KirraWatch-Token": cfg.get("token", "")})
     with urllib.request.urlopen(req, timeout=20, context=ctx) as r:
         return json.loads(r.read() or b"{}")
+
+def handle_commands(cfg, resp):
+    """Rescan requests from the portal, delivered in the heartbeat reply.
+    Sends fresh apps inventory / OS logs now, then marks command done."""
+    done=[]
+    for cmd in (resp or {}).get("commands") or []:
+        kind=str(cmd.get("kind") or "both")
+        try:
+            if kind in ("apps","both"):
+                send_apps(cfg)
+                state=_state(); state["apps_sent_at"]=time.time(); _save_state(state)
+            if kind in ("oslogs","both"):
+                send_os_logs(cfg)
+            url=cfg["server"].rstrip("/")+"/api/agent/command-done"
+            ctx=ssl.create_default_context(cafile=cfg.get("ca_bundle") or None) if cfg.get("verify_tls",True) else ssl._create_unverified_context()
+            req=urllib.request.Request(url,data=json.dumps(
+                {"command_id":cmd.get("id"),"device":socket.gethostname()}).encode(),
+                headers={"Content-Type":"application/json",
+                         "X-KirraWatch-Token":cfg.get("token","")})
+            with urllib.request.urlopen(req,timeout=20,context=ctx) as r:
+                r.read()
+            done.append({"command_id":cmd.get("id"),"kind":kind,"ok":True})
+        except Exception as e:
+            done.append({"command_id":cmd.get("id"),"kind":kind,"ok":False,"error":str(e)})
+    return done
 
 def tray(cfg):
     """Status GUI (tkinter). Windows tray icon: KirraWatchAgentTray.ps1
@@ -558,7 +618,9 @@ def main():
             if not a.loop: break
             time.sleep(60); continue
         payload = collect(cfg)
-        print(send(cfg, payload))
+        resp = send(cfg, payload)
+        print(resp)
+        print(handle_commands(cfg, resp))
         print(send_os_logs(cfg))
         if not a.loop: break
         time.sleep(max(60, int(cfg["interval_minutes"]) * 60))

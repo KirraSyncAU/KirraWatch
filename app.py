@@ -773,6 +773,14 @@ class Store:
                 status TEXT DEFAULT 'pending', attempts INTEGER DEFAULT 0,
                 next_attempt TEXT DEFAULT '', last_error TEXT DEFAULT '', sent_at TEXT DEFAULT '')""")
             self.db.execute("CREATE INDEX IF NOT EXISTS idx_forward_queue ON forward_queue(status,next_attempt)")
+            self.db.execute("""CREATE TABLE IF NOT EXISTS agent_status(
+                device_key TEXT PRIMARY KEY, device TEXT, os TEXT DEFAULT '',
+                version TEXT DEFAULT '', interval_minutes INTEGER DEFAULT 5,
+                last_seen TEXT DEFAULT '')""")
+            self.db.execute("""CREATE TABLE IF NOT EXISTS agent_commands(
+                id INTEGER PRIMARY KEY, device_key TEXT, device TEXT,
+                kind TEXT, status TEXT DEFAULT 'pending',
+                created TEXT, requested_by TEXT DEFAULT '', completed TEXT DEFAULT '')""")
             # Task 25: device identity + reboot pending/snooze + verified closure.
             for table, cols in (
                 ("cases", [("device_ip","TEXT DEFAULT ''"),("closed_by","TEXT DEFAULT ''"),
@@ -3396,15 +3404,41 @@ def app_status_action(store, app_id, status, actor="", note=""):
 # device. Every action: Case + Agent Actions + audit, plain English.
 WINGET_ID_MAP = {
  "google chrome":"Google.Chrome","microsoft edge":"Microsoft.Edge",
- "mozilla firefox":"Mozilla.Firefox","visual studio code":"Microsoft.VisualStudioCode",
- "sharex":"ShareX.ShareX","openshot video editor":"OpenShot.OpenShot",
- "vlc media player":"VideoLAN.VLC","7-zip":"7zip.7zip",
- "notepad++":"Notepad++.Notepad++","zoom":"Zoom.Zoom",
+ "mozilla firefox":"Mozilla.Firefox","firefox":"Mozilla.Firefox",
+ "visual studio code":"Microsoft.VisualStudioCode","sharex":"ShareX.ShareX",
+ "openshot video editor":"OpenShot.OpenShot","openshot":"OpenShot.OpenShot",
+ "vlc media player":"VideoLAN.VLC","vlc":"VideoLAN.VLC","7-zip":"7zip.7zip",
+ "notepad++":"Notepad++.Notepad++","zoom":"Zoom.Zoom","zoom workplace":"Zoom.Zoom",
  "obs studio":"OBSProject.OBSStudio","git":"Git.Git",
  "capture one":"CaptureOne.CaptureOne","terabox":"Flextech.TeraBox",
- "microsoft teams":"Microsoft.Teams","adobe acrobat reader":"Adobe.Acrobat.Reader.64-bit",
+ "microsoft teams":"Microsoft.Teams","teams":"Microsoft.Teams",
+ "adobe acrobat reader":"Adobe.Acrobat.Reader.64-bit","acrobat reader":"Adobe.Acrobat.Reader.64-bit",
  "winrar":"RARLab.WinRAR","putty":"PuTTY.PuTTY","winscp":"WinSCP.WinSCP",
  "filezilla":"FileZilla.FileZilla","libreoffice":"TheDocumentFoundation.LibreOffice",
+ "microsoft onedrive":"Microsoft.OneDrive","onedrive":"Microsoft.OneDrive",
+ "brave":"Brave.Brave","opera":"Opera.Opera","thunderbird":"Mozilla.Thunderbird",
+ "mozilla thunderbird":"Mozilla.Thunderbird","spotify":"Spotify.Spotify",
+ "discord":"Discord.Discord","telegram":"Telegram.TelegramDesktop",
+ "telegram desktop":"Telegram.TelegramDesktop","signal":"OpenWhisperSystems.Signal",
+ "slack":"SlackTechnologies.Slack","dropbox":"Dropbox.Dropbox",
+ "google drive":"Google.GoogleDrive","python":"Python.Python.3.12",
+ "node.js":"OpenJS.NodeJS.LTS","docker desktop":"Docker.DockerDesktop",
+ "handbrake":"HandBrake.HandBrake","audacity":"Audacity.Audacity",
+ "gimp":"GIMP.GIMP","inkscape":"Inkscape.Inkscape","blender":"BlenderFoundation.Blender",
+ "steam":"Valve.Steam","epic games launcher":"EpicGames.EpicGamesLauncher",
+ "wireshark":"WiresharkFoundation.Wireshark","rufus":"Rufus.Rufus",
+ "balenaetcher":"Balena.Etcher","tailscale":"Tailscale.Tailscale",
+ "wireguard":"WireGuard.WireGuard","openvpn":"OpenVPNTechnologies.OpenVPN",
+ "virtualbox":"Oracle.VirtualBox","oracle vm virtualbox":"Oracle.VirtualBox",
+ "itunes":"Apple.iTunes","adobe creative cloud":"Adobe.CreativeCloud",
+ "lightroom":"Adobe.Lightroom","adobe lightroom":"Adobe.Lightroom",
+ "photoshop":"Adobe.Photoshop","adobe photoshop":"Adobe.Photoshop",
+ "davinci resolve":"BlackmagicDesign.DaVinciResolve",
+ "microsoft visual c++ 2015-2022 redistributable":"Microsoft.VCRedist.2015+.x64",
+ "microsoft visual c++ redistributable":"Microsoft.VCRedist.2015+.x64",
+ "microsoft .net runtime":"Microsoft.DotNet.Runtime.8",
+ "microsoft windows desktop runtime":"Microsoft.DotNet.DesktopRuntime.8",
+ "microsoft asp.net core runtime":"Microsoft.DotNet.AspNetCore.8",
 }
 WINGET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._-]*(\.[A-Za-z0-9][A-Za-z0-9+._-]*)+$")
 # SAMPLE latest-version catalogue for the mock check only (labelled).
@@ -3417,14 +3451,30 @@ APP_ACTION_KINDS = {"check":"winget_check_update","update":"winget_app_update",
                     "investigate":None,"create_case":None}
 # Device-changing / device-touching kinds: one-time consent + step-up.
 APP_STEPUP_KINDS = ("update","uninstall","startup_toggle","open_location")
+def _norm_app_name(name):
+    """Normalise a registry DisplayName for winget mapping: drop ™/®,
+    (x64)/(64-bit) arch tags, trailing version numbers and punctuation."""
+    n=str(name or "").strip().casefold()
+    n=n.replace("™","").replace("®","").replace("©","")
+    n=re.sub(r"\((x64|x86|arm64|64-bit|32-bit|64 bit|32 bit)\)","",n)
+    n=re.sub(r"\b(x64|x86|arm64|64-bit|32-bit)\b","",n)
+    n=re.sub(r"\s+-\s+\d+(\.\d+)*.*$","",n)          # "Runtime - 7.0.2"
+    n=re.sub(r"\s+v?\d+(\.\d+)+.*$","",n)             # "ShareX 16.1.0"
+    n=re.sub(r"\s+\d{4}\b.*$","",n)                    # "Capture One 23" handled below too
+    n=re.sub(r"[^a-z0-9+#. -]+"," ",n)
+    return re.sub(r"\s+"," ",n).strip()
 def winget_id_for(app):
     wid=str((app or {}).get("winget_id") or "").strip()
     if WINGET_ID_RE.match(wid): return wid
-    name=str((app or {}).get("name") or "").strip().casefold()
-    name=re.sub(r"\s+\d+(\.\d+)*.*$","",name).strip()
+    raw=str((app or {}).get("name") or "")
+    arch="x86" if re.search(r"\b(x86|32-bit)\b",raw,re.I) else "x64"
+    if "visual c++" in raw.casefold() and "redistributable" in raw.casefold():
+        return f"Microsoft.VCRedist.2015+.{arch}"
+    name=_norm_app_name(raw)
     if name in WINGET_ID_MAP: return WINGET_ID_MAP[name]
-    for k,v in WINGET_ID_MAP.items():
-        if name.startswith(k): return v
+    # longest prefix match wins ("microsoft teams" before "teams")
+    for k in sorted(WINGET_ID_MAP,key=len,reverse=True):
+        if name==k or name.startswith(k+" "): return WINGET_ID_MAP[k]
     return ""
 def _app_case(store, app, actor, kind):
     label=agent_label(store,app["device"],"")
@@ -3519,6 +3569,81 @@ def app_investigate(store, app):
             "install_location":raw.get("install_location",""),
             "startup":bool(app.get("startup")),"status":app.get("status","review"),
             "message":plain,"copy_text":copy_text}
+def record_agent_status(store, device, os_kind="", version="", interval_minutes=5):
+    device=str(device or "").strip()[:160]
+    if not device: return
+    try: iv=max(1,min(1440,int(interval_minutes or 5)))
+    except Exception: iv=5
+    now=datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with store.lock:
+        store.db.execute(
+          "INSERT INTO agent_status(device_key,device,os,version,interval_minutes,last_seen)"
+          " VALUES(?,?,?,?,?,?) ON CONFLICT(device_key) DO UPDATE SET device=excluded.device,"
+          "os=excluded.os,version=excluded.version,interval_minutes=excluded.interval_minutes,"
+          "last_seen=excluded.last_seen",
+          (device.casefold(),device,_os_norm(os_kind or "other"),str(version or "")[:40],iv,now))
+        store.db.commit()
+def agent_status_list(store):
+    rows=store.query("SELECT * FROM agent_status ORDER BY device")
+    for r in rows:
+        r.pop("device_key",None)
+        r["plain"]=(f"KirraWatch Agent — {r['device']}: checks in every "
+                    f"{r['interval_minutes']} min, last seen {r['last_seen'] or 'unknown'}"
+                    +(f", agent {r['version']}" if r.get("version") else "")+".")
+    return {"ok":True,"agents":rows,
+            "plain":"Agent check-in interval per machine. Rescan requests are picked up on the next check-in."}
+def request_rescan(store, device, actor, kind="both"):
+    device=str(device or "").strip()[:160]; kind=str(kind or "both").lower()
+    if kind not in ("apps","oslogs","both"):
+        return {"ok":False,"error":"kind must be apps, oslogs or both"}
+    if not device:
+        return {"ok":False,"error":"Pick a machine first (device dropdown), then Rescan machine."}
+    now=datetime.now(timezone.utc).isoformat(timespec="seconds")
+    label=agent_label(store,device,"")
+    with store.lock:
+        pend=store.db.execute("SELECT id FROM agent_commands WHERE device_key=? AND kind=? "
+                              "AND status IN ('pending','sent') ORDER BY id LIMIT 1",
+                              (device.casefold(),kind)).fetchone()
+        if pend:
+            cid=pend[0]; created=False
+        else:
+            cur=store.db.execute("INSERT INTO agent_commands(device_key,device,kind,status,created,requested_by)"
+                                 " VALUES(?,?,?,'pending',?,?)",(device.casefold(),device,kind,now,actor))
+            cid=cur.lastrowid; created=True
+        store.db.commit()
+    st=store.query("SELECT interval_minutes,last_seen FROM agent_status WHERE device_key=?",
+                   (device.casefold(),))
+    iv=st[0]["interval_minutes"] if st else 5
+    plain=(f"Rescan requested for {label} ({kind}) — the agent picks it up on its next "
+           f"check-in (every {iv} min) and sends fresh "
+           +("apps inventory + OS logs" if kind=="both" else
+             "apps inventory" if kind=="apps" else "OS logs")
+           +". Refresh this tab after that; result lands in Agent Actions.")
+    audit(store,actor,"agent.rescan.request",f"device={device} kind={kind} command={cid}")
+    log_agent_action(store,device,"agent_rescan","pending" if created else "completed",
+        plain,actor=actor,sample=False,
+        detail={"agent_label":label,"command_id":cid,"kind":kind,"interval_minutes":iv,"plain":plain})
+    return {"ok":True,"command_id":cid,"created":created,"device":device,
+            "agent_label":label,"kind":kind,"interval_minutes":iv,"message":plain,"plain":plain}
+def pending_agent_commands(store, device):
+    device=str(device or "").strip()
+    if not device: return []
+    rows=store.query("SELECT id,kind,created FROM agent_commands WHERE device_key=? "
+                     "AND status='pending' ORDER BY id",(device.casefold(),))
+    if rows:
+        with store.lock:
+            store.db.execute("UPDATE agent_commands SET status='sent' WHERE device_key=? "
+                             "AND status='pending'",(device.casefold(),))
+            store.db.commit()
+    return rows
+def complete_agent_command(store, command_id, device):
+    now=datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with store.lock:
+        cur=store.db.execute("UPDATE agent_commands SET status='done',completed=? "
+                             "WHERE id=? AND device_key=?",(now,int(command_id or 0),
+                             str(device or "").casefold()))
+        store.db.commit()
+    return {"ok":bool(cur.rowcount),"command_id":int(command_id or 0)}
 def app_action(store, cfg, app_id, kind, actor, consent="", cfg_path=None):
     """kind investigate|create_case|check|update|uninstall|startup_toggle|
     open_location. Caller verified admin session and, for APP_STEPUP_KINDS,
@@ -3565,9 +3690,17 @@ def app_action(store, cfg, app_id, kind, actor, consent="", cfg_path=None):
           f"Cannot {kind} {app['name']} on {label}: no known winget id, so no safe allowlisted job can be built. Nothing was changed.",
           actor=actor,sample=False,detail={"app_id":app["id"],"app":app["name"],
           "mitigation":"Update/uninstall it in Windows Settings > Apps, or wait until the agent reports its winget id."})
+        verb={"check":"check updates for","update":"update","uninstall":"uninstall"}.get(kind,kind)
         return {"ok":False,"agent_label":label,"winget_id":"",
-          "error":f"No known winget id for {app['name']} — KirraWatch will not guess or run arbitrary uninstall commands. "
-                  "Use Windows Settings > Apps for this one. Logged in Agent Actions."}
+          "error":(f"Can't {verb} {app['name']} from KirraWatch yet — no winget id is known for it, "
+                   "so there is no safe signed job to run. Nothing was changed. "
+                   f"To remove it now: Windows Settings > Apps > Installed apps > {app['name']} > Uninstall. "
+                   "Or press Rescan machine (Apps tab) — an updated agent reports real winget ids "
+                   "from winget list, then try again. Logged in Agent Actions."),
+          "plain":f"No winget id known for {app['name']} on {label}. Nothing changed.",
+          "next_steps":["Windows Settings > Apps > Installed apps > Uninstall",
+                        "Rescan machine in Apps tab (updated agent reports winget ids)",
+                        "Check Agent Actions for the blocked log entry"]}
     # Consent: check read-only; update once/always_apps; uninstall,
     # startup toggle and open-location always one-time only.
     if kind=="update" and consent not in ("once","always_apps"):
@@ -6544,6 +6677,80 @@ table th{white-space:nowrap}
 """
 
 
+# Rescan machine (Apps + OS Logs) + agent interval display. Request is
+# queued server-side; agent picks it up on next heartbeat check-in and
+# sends fresh apps inventory / OS logs, then marks the command done.
+RESCAN_JS = """
+<script>
+(function(){
+ if(window.kirraRescan)return;
+ function esc3(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+ var agents=[];
+ function intervalText(device){
+  var a=agents.find(function(x){return x.device.toLowerCase()===String(device||'').toLowerCase()});
+  if(a)return 'Agent checks in every '+a.interval_minutes+' min · last seen '+a.last_seen+
+   (a.version?' · agent '+a.version:'');
+  if(agents.length===1)return 'Agent checks in every '+agents[0].interval_minutes+
+   ' min ('+agents[0].device+') · last seen '+agents[0].last_seen;
+  return 'Agent check-in interval shows here once a machine reports (default every 5 min).';
+ }
+ function refreshStatus(){
+  return fetch('/api/agent-status').then(function(r){return r.json()}).then(function(d){
+   agents=d.agents||[];
+   document.querySelectorAll('.kwAgentInterval').forEach(function(el){
+    var inp=document.getElementById(el.dataset.input);
+    el.textContent=intervalText(inp?inp.value:'');
+   });
+  }).catch(function(){});
+ }
+ window.kirraRescan=async function(kind,inputId){
+  var inp=document.getElementById(inputId);
+  var device=inp?inp.value.trim():'';
+  if(!device&&agents.length===1)device=agents[0].device;
+  if(!device){
+   device=await kwPrompt('Which machine should rescan? Type its device name exactly as shown in the list.',
+    agents.map(function(a){return a.device}).join(', '),'Rescan machine');
+   if(!device)return; device=device.split(',')[0].trim();
+  }
+  var what=kind==='apps'?'installed-apps inventory':kind==='oslogs'?'OS logs':'apps inventory + OS logs';
+  if(!await kwConfirm('Rescan '+device+' now? Fresh '+what+' will be requested. '+
+    intervalText(device)+'. The agent picks the request up on its next check-in.',
+    {title:'Rescan machine',okLabel:'Rescan machine'}))return;
+  if(typeof kwActionStart==='function'){
+   kwActionStart('Rescan machine — '+device,'Sending rescan request…');
+   kwActionProgress(35,'Queueing request for the agent…');
+  }
+  try{
+   var d=await post('/api/agent/rescan',{device:device,kind:kind});
+   if(typeof kwActionDone==='function')kwActionDone(!!d.ok,d.message||d.error||'',
+    [{label:'Agent Actions',fn:function(){show('agent-actions')}},
+     {label:'Refresh list',fn:function(){
+       if(kind!=='oslogs'&&typeof loadApps==='function')loadApps();
+       if(kind!=='apps'&&typeof loadOsLogs==='function')loadOsLogs();}}]);
+   refreshStatus();
+  }catch(e){
+   if(typeof kwActionDone==='function')kwActionDone(false,'Rescan request failed: '+(e.message||e),[]);
+  }
+ };
+ function addBar(cardSel,kind,inputId,label){
+  var card=document.querySelector(cardSel);if(!card||card.querySelector('.kwRescanBar'))return;
+  var bar=document.createElement('p');bar.className='kwRescanBar';
+  bar.innerHTML='<button type=button class=btn>🔄 Rescan machine</button> '+
+   '<span class="muted kwAgentInterval" data-input="'+inputId+'"></span>';
+  bar.querySelector('button').onclick=function(){window.kirraRescan(kind,inputId)};
+  bar.title=label;
+  var h=card.querySelector('h3');
+  if(h&&h.nextSibling)card.insertBefore(bar,h.nextSibling);else card.insertBefore(bar,card.firstChild);
+ }
+ addBar('#t-apps .card','apps','appsDevice','Request fresh installed-apps inventory from the agent');
+ addBar('#t-oslogs .card','oslogs','osDevice','Request fresh OS logs from the agent');
+ refreshStatus();setInterval(refreshStatus,60000);
+})();
+</script>
+"""
+
+
 def render_page(store,cfg=None):
     """Server-render initial stats into the page: summary/cards show on first
     paint even before (or if) the /api/stats fetch completes."""
@@ -6553,7 +6760,7 @@ def render_page(store,cfg=None):
         init="{}"
     page = PAGE.replace("__INITIAL_STATS__",init).replace("__HELP_CARDS__",help_html())
     page = page.replace("<div class=card><h3>Security — HTTPS", NOTIFY_HTML + "<div class=card><h3>Security — HTTPS", 1)
-    return page.replace("</body></html>", CONFIRM_JS + NOTIFY_JS + OS_HTML_JS + ACTION_WIN_JS + FEATURE_HTML_JS + FILTER_JS + SETTINGS_JS + SUBMENU_JS + DASH_JS + "</body></html>", 1)
+    return page.replace("</body></html>", CONFIRM_JS + NOTIFY_JS + OS_HTML_JS + ACTION_WIN_JS + FEATURE_HTML_JS + FILTER_JS + SETTINGS_JS + SUBMENU_JS + DASH_JS + RESCAN_JS + "</body></html>", 1)
 
 def hash_password(pw,salt=None):
     salt=salt or secrets.token_hex(16)
@@ -7126,6 +7333,8 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                 return self._send(200, apps_list(store,q.get("device",[""])[0],q.get("os",[""])[0],
                     q.get("status",[""])[0],q.get("q",[""])[0],
                     int(q.get("min_score",["0"])[0] or 0),int(q.get("limit",["500"])[0] or 500)))
+            if u.path == "/api/agent-status":
+                return self._send(200, agent_status_list(store), headers={"Cache-Control":"no-store"})
             if u.path == "/api/alerts/suppressions":
                 return self._send(200, suppressions_list(store))
             if u.path == "/api/forwarder":
@@ -7310,7 +7519,7 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     if cfg_path: save_config(cfg,cfg_path)
                     return self._send(200,{"ok":True,"message":"Passkey removed."})
                 return self._send(404,{"error":"not found"})
-            if u.path in ("/api/ingest","/api/ingest/file","/api/wazuh/webhook","/api/ingest/wazuh","/api/agent/heartbeat","/api/agent/events","/api/agent/os-logs","/api/agent/apps"):
+            if u.path in ("/api/ingest","/api/ingest/file","/api/wazuh/webhook","/api/ingest/wazuh","/api/agent/heartbeat","/api/agent/events","/api/agent/os-logs","/api/agent/apps","/api/agent/command-done"):
                 kind="universal" if u.path in ("/api/ingest","/api/ingest/file") else "wazuh" if "wazuh" in u.path else "agent"
                 if kind=="wazuh" and not (cfg.get("wazuh",{}) or {}).get("receive_enabled",True):
                     return self._send(403, {"error":"Wazuh receiving is turned off in Integrations"})
@@ -7341,7 +7550,23 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                             device=str(payload.get("device") or payload.get("hostname","")), severity="critical",
                             dedupe_key="os-critical-"+hashlib.sha256(json.dumps(crit,sort_keys=True,default=str).encode()).hexdigest()[:16])
                     return self._send(200, {"ok":True, **r})
-                detail=ingest_payload_detailed(store,self.rfile.read(length) if length else b"",kind,
+                if u.path == "/api/agent/command-done":
+                    try: payload=json.loads(self.rfile.read(length) or b"{}")
+                    except Exception: payload={}
+                    return self._send(200, complete_agent_command(
+                        store,payload.get("command_id") or payload.get("id"),
+                        payload.get("device") or payload.get("hostname","")))
+                raw_body=self.rfile.read(length) if length else b""
+                _hb={}
+                if u.path == "/api/agent/heartbeat":
+                    try: _hb=json.loads(raw_body or b"{}")
+                    except Exception: _hb={}
+                    if isinstance(_hb,dict):
+                        _inv=_hb.get("inventory") or {}
+                        record_agent_status(store,_hb.get("hostname") or _inv.get("hostname",""),
+                            _inv.get("os",""),_hb.get("agent_version",""),
+                            _hb.get("interval_minutes",5))
+                detail=ingest_payload_detailed(store,raw_body,kind,
                     sender_ip=self.client_address[0],
                     filename=parse_qs(u.query).get("filename",[""])[0])
                 n=detail["received"]
@@ -7349,10 +7574,13 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     "categories":detail["categories"],
                     "source":"Universal log receiver" if kind=="universal" else "Wazuh" if kind=="wazuh" else "KirraWatch Agent",
                     "plain":f"{n} event(s) received, normalised and stored. Unknown formats are kept raw and searchable. Check Overview source cards.",
-                    **({"warning":warn} if warn else {})})
+                    **({"warning":warn} if warn else {}),
+                    **({"commands":pending_agent_commands(store,_hb.get("hostname","")),
+                        "agent_interval_minutes":int(_hb.get("interval_minutes",5) or 5)}
+                       if u.path=="/api/agent/heartbeat" and isinstance(_hb,dict) else {})})
             if not self._authed():
                 return self._send(401, {"error":"login required"})
-            if not (u.path.startswith("/api/wazuh/") or u.path in ("/api/agent/token/show","/api/cases","/api/cases/from-event","/api/cases/checklist","/api/patch/stepup","/api/security/policy","/api/security/passkey/stepup/options","/api/security/passkey/stepup/verify","/api/patch/consent","/api/patch/consent/revoke","/api/patch/run","/api/patch/reboot-consent","/api/patch/reboot-snooze","/api/patch/dry-run","/api/patch/key/revoke","/api/cases/status","/api/cases/update","/api/cases/note","/api/config","/api/notifications/settings","/api/notifications/test","/api/notifications/weekly/send-now","/api/os-logs/import","/api/ticketing/settings","/api/ticketing/test","/api/ticketing/weekly/send-now","/api/apps/status","/api/alerts/disposition","/api/alerts/suppressions/remove","/api/forwarder/settings","/api/forwarder/test")):
+            if not (u.path.startswith("/api/wazuh/") or u.path in ("/api/agent/token/show","/api/cases","/api/cases/from-event","/api/cases/checklist","/api/patch/stepup","/api/security/policy","/api/security/passkey/stepup/options","/api/security/passkey/stepup/verify","/api/patch/consent","/api/patch/consent/revoke","/api/patch/run","/api/patch/reboot-consent","/api/patch/reboot-snooze","/api/patch/dry-run","/api/patch/key/revoke","/api/cases/status","/api/cases/update","/api/cases/note","/api/config","/api/notifications/settings","/api/notifications/test","/api/notifications/weekly/send-now","/api/os-logs/import","/api/ticketing/settings","/api/ticketing/test","/api/ticketing/weekly/send-now","/api/apps/status","/api/apps/action","/api/agent/rescan","/api/alerts/disposition","/api/alerts/suppressions/remove","/api/forwarder/settings","/api/forwarder/test")):
                 return self._send(404, {"error": "not found"})
             if not self._guard():
                 return self._send(403, {"error": "cross-site POST blocked"})
@@ -7700,10 +7928,14 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                     return self._send(400,{"error":"Ticketing not ready — turn it on, add recipients/webhook, save, then send."})
                 return self._send(200,{"ok":True,"queued":ids,
                     "message":f"Weekly OS logs queued/sent on {len(ids)} ticketing channel(s). See Agent Actions."})
-            if u.path in ("/api/apps/status","/api/apps/action","/api/alerts/disposition",
+            if u.path in ("/api/apps/status","/api/apps/action","/api/agent/rescan","/api/alerts/disposition",
                           "/api/alerts/suppressions/remove",
                           "/api/forwarder/settings","/api/forwarder/test"):
                 actor=(self._session() or {}).get("username","") or str(body.get("actor",""))
+                if u.path == "/api/agent/rescan":
+                    r=request_rescan(store,body.get("device",""),actor,
+                                     str(body.get("kind","both")))
+                    return self._send(200 if r.get("ok") else 400,r)
                 if u.path == "/api/apps/status":
                     r=app_status_action(store,body.get("id"),str(body.get("status","")),actor,
                                         str(body.get("note","")))

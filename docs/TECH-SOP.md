@@ -45,6 +45,8 @@ one source of truth, refreshed every 30s and on tab change.
 
 **Inbuilt confirmation window:** every confirmation in the portal (app update/uninstall/startup/open-location, removal decision, Wazuh install, new agent token, assign case, copy summary, errors) uses KirraWatch's own floating confirmation window — never the browser confirm/alert/prompt popup. Esc cancels, Enter confirms, focus returns to the button you clicked.
 
+**Rescan machine + agent interval:** Apps and OS Logs tabs have a 🔄 Rescan machine button and show the agent check-in interval (e.g. every 5 min, last seen, agent version). Rescan queues a request; the agent picks it up on its next check-in and sends fresh apps inventory / OS logs, then marks it done — result in Agent Actions. Winget ids now come from the agent's real `winget list` plus a wider name map (Capture One 23, .NET Desktop Runtime, VC++ Redistributable, 7-Zip…); unknown-id uninstall gives a plain-English error with Settings > Apps steps, nothing changed.
+
 **Normalised checklist template — every patch job**
 
 - [ ] Warning triaged: device agent named `KirraWatch Agent — hostname (IP)`, blocked vs allowed, severity

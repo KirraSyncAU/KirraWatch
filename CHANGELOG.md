@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-28 — Winget id fix, Rescan machine, agent interval
+- Fixed /api/apps/action missing from POST allowlist (app actions
+  404'd). Agent reports real winget ids from `winget list`; server
+  name map widened + normalised (arch/version/™ stripped, VC++
+  Redistributable arch-aware). Unknown-id check/update/uninstall:
+  plain-English error, nothing changed, Settings > Apps steps.
+- 🔄 Rescan machine button on Apps + OS Logs: queued request, agent
+  picks up on next heartbeat, sends fresh inventory/OS logs, marks
+  done; deduped while pending; Agent Actions log.
+- Agent interval display on Apps/OS Logs (checks in every N min,
+  last seen, agent version) from heartbeat agent_status.
+
 ## 2026-12-28 — Inbuilt floating confirmation (no browser popups)
 - All portal confirmations/alerts/prompts (Apps action + removal
   decision, Wazuh install, new agent token, assign case, copy

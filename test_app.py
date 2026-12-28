@@ -1795,7 +1795,7 @@ class T34(unittest.TestCase):
    self.assertIn("SAMPLE check",r["message"])
    # unknown winget id: blocked, no guessing
    r2=app.app_action(st,cfg,mystery["id"],"uninstall","rasel",consent="once")
-   self.assertFalse(r2["ok"]); self.assertIn("No known winget id",r2["error"])
+   self.assertFalse(r2["ok"]); self.assertIn("no winget id is known",r2["error"])
    # consent rules
    self.assertFalse(app.app_action(st,cfg,sharex["id"],"update","rasel")["ok"])
    self.assertFalse(app.app_action(st,cfg,sharex["id"],"uninstall","rasel",consent="always_apps")["ok"])
@@ -1951,3 +1951,78 @@ class T39(unittest.TestCase):
    bare=[m.group(0) for m in re.finditer(r"(?<![\w.])confirm\(|(?<![\w.])alert\(|(?<![\w.])prompt\(",page)]
    self.assertEqual(bare,[])
    self.assertLess(page.index("window.kwConfirm"),page.index("kwActionStart=function"))
+
+class T40(unittest.TestCase):
+ def test_winget_mapping_rescan_interval(self):
+  # name normalisation / mapping
+  cases={"Capture One 23":"CaptureOne.CaptureOne",
+         "Microsoft Windows Desktop Runtime - 7.0.2 (x64)":"Microsoft.DotNet.DesktopRuntime.8",
+         "ShareX 16.1.0":"ShareX.ShareX","7-Zip 24.09 (x64)":"7zip.7zip",
+         "Microsoft Visual C++ 2015-2022 Redistributable (x86)":"Microsoft.VCRedist.2015+.x86",
+         "Google Chrome":"Google.Chrome","Notepad++ (64-bit x64)":"Notepad++.Notepad++",
+         "Sniper: Ghost Warrior Contracts":""}
+  for name,wid in cases.items():
+   self.assertEqual(app.winget_id_for({"name":name}),wid,name)
+  self.assertEqual(app.winget_id_for({"name":"x","winget_id":"Vendor.App"}),"Vendor.App")
+  # agent winget list parser
+  import importlib.util
+  spec=importlib.util.spec_from_file_location("kwagent","agent/kirrawatch_agent.py")
+  ag=importlib.util.module_from_spec(spec); spec.loader.exec_module(ag)
+  sample=("Name                          Id                              Version     Source\n"
+          "-----------------------------------------------------------------------------------\n"
+          "Google Chrome                 Google.Chrome                   131.0       winget\n"
+          "ShareX                        ShareX.ShareX                   16.1.0      winget\n")
+  self.assertEqual(ag.parse_winget_list(sample),
+                   {"google chrome":"Google.Chrome","sharex":"ShareX.ShareX"})
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   app.ingest_apps(st,[{"name":"Sniper: Ghost Warrior Contracts","publisher":"",
+                        "version":"1.0","size_mb":9000}],"HomeHUB","windows")
+   row=st.query("SELECT id FROM installed_apps")[0]
+   r=app.app_action(st,{},row["id"],"uninstall","rasel",consent="once")
+   self.assertFalse(r["ok"])
+   self.assertIn("Can't uninstall",r["error"])
+   self.assertIn("Nothing was changed",r["error"])
+   self.assertIn("Settings > Apps",r["error"])
+   self.assertIn("Rescan machine",r["error"])
+   # rescan queue + interval display
+   app.record_agent_status(st,"HomeHUB","windows","0.5.0",5)
+   lst=app.agent_status_list(st)
+   self.assertEqual(lst["agents"][0]["interval_minutes"],5)
+   self.assertIn("every 5 min",lst["agents"][0]["plain"])
+   r1=app.request_rescan(st,"HomeHUB","rasel","apps")
+   self.assertTrue(r1["ok"] and r1["created"])
+   self.assertIn("next check-in (every 5 min)",r1["message"])
+   r2=app.request_rescan(st,"HomeHUB","rasel","apps")
+   self.assertFalse(r2["created"])  # dedupe pending
+   cmds=app.pending_agent_commands(st,"HomeHUB")
+   self.assertEqual(len(cmds),1)
+   self.assertTrue(app.complete_agent_command(st,cmds[0]["id"],"HomeHUB")["ok"])
+   page=app.render_page(st)
+   for frag in ["Rescan machine","kwAgentInterval","kirraRescan",
+                "/api/agent/rescan","/api/agent-status","checks in every"]:
+    self.assertIn(frag,page)
+ def test_apps_action_route_not_404(self):
+  import threading, urllib.request, urllib.error, copy
+  from http.server import ThreadingHTTPServer
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   app.ingest_apps(st,[{"name":"ShareX","version":"16.1.0"}],"HomeHUB","windows")
+   aid=st.query("SELECT id FROM installed_apps")[0]["id"]
+   cfg=copy.deepcopy(app.DEFAULT_CONFIG)
+   srv=ThreadingHTTPServer(("127.0.0.1",0),app.make_handler(st,cfg,demo=True))
+   threading.Thread(target=srv.serve_forever,daemon=True).start()
+   base=f"http://127.0.0.1:{srv.server_address[1]}"
+   def post(path,body):
+    req=urllib.request.Request(base+path,data=json.dumps(body).encode(),method="POST",
+      headers={"Content-Type":"application/json","X-KirraWatch":"1"})
+    try:
+     with urllib.request.urlopen(req,timeout=5) as r: return r.status,json.loads(r.read())
+    except urllib.error.HTTPError as e: return e.code,json.loads(e.read())
+   try:
+    code,body=post("/api/apps/action",{"id":aid,"action":"check"})
+    self.assertNotEqual(code,404,body)
+    code,body=post("/api/agent/rescan",{"device":"HomeHUB","kind":"both"})
+    self.assertEqual(code,200,body); self.assertTrue(body["ok"])
+   finally:
+    srv.shutdown()
