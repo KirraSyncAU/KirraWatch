@@ -1,6 +1,44 @@
+<p align="center"><img src="assets/icon.webp" width="96" alt="KirraWatch icon"></p>
+
 # KirraWatch
 
-![KirraWatch icon](assets/icon.webp)
+![KirraWatch overview banner — Enterprise-grade SIEM / SOC, simplified: Investigate, Cases, Agent Actions, OS Logs, Apps cleanup, Log Forwarder, Auto-patch, Weekly report. LAN-only, self-hosted, no subscription](docs/banner-overview.png)
+
+## The idea
+
+Logs are hard. A firewall, router or server can tell you exactly what
+happened — but only in raw lines nobody has time to read, and every brand
+speaks a different dialect. KirraWatch is one LAN-only receiver for **any**
+firewall, router or server log, and it explains what it sees in **plain
+English**: traffic-light status, what happened, which device, and what to
+do next. Click any warning to **Investigate** it, turn it into a **Case**
+with one button, and watch every agent task in the visible **Agent
+Actions** log — agents auto-create Cases and auto-close them only when
+verified, so there is no silent automation. Patching and app changes need
+your consent and Confirm-it's-you first. Self-hosted, no subscription,
+your logs never leave your network.
+
+## Features at a glance
+
+- 🔎 **Investigate** — every warning clickable: devices, destinations, ports explained, timeline, evidence, what-to-do-next
+- 📋 **Cases + Action Needed** — one-button Create Case, Confirm / False alarm / Ignore / Resolve, handled warnings turn green
+- ⭐ **Agent Actions** — visible plain-English log of every agent task, expandable tech detail, weekly report
+- 📥 **Universal log receiver** — syslog, CEF/LEEF/JSON/XML/CSV auto-detect, NetFlow/IPFIX, sFlow, SNMP traps, API/file import; unknown logs stored, never dropped
+- ⇄ **Log Forwarder** — receive once, fan-out filtered copies to unlimited SIEM/SOC destinations
+- 🖥 **OS Logs** — Windows Event Log, Linux journald/auth, macOS Unified Log live via agent; Android/iOS import
+- 🧹 **Installed Apps** — unused/rubbish score with reasons, Check update / Update / Uninstall / Rescan machine, never auto-uninstalls
+- 🩹 **Auto-patch (sample)** — dry-run, consent once/always, Confirm-it's-you, signed allowlisted jobs, reboot always separate
+- 📊 **Custom Dashboard + Report** — drag/resize widgets, visual summary, Essential Eight at a glance, detailed PDF
+- 🎨 **Themes** — Purple (default), White, Simple (KirraEncode), Midnight, Ocean; saved in your browser
+- 🔔 **Notifications + Ticketing** — email SMTP, Telegram, signed webhook, weekly report PDF
+- 🪟 **Windows native** — GUI server installer + agent tray, no Docker/WSL needed; Linux + ISO too
+- 🔐 **Security** — HTTPS, TOTP 2FA, passkey, case-insensitive usernames, Essential Eight minded, LAN-only
+
+![Sample screenshot: Themes — Purple, White, Simple (KirraEncode), Midnight, Ocean](docs/screenshots/31-themes.png)
+
+![Sample screenshot: Custom Dashboard widgets](docs/screenshots/28-dashboard.png)
+
+![Sample screenshot: Report visual summary and Essential Eight](docs/screenshots/29-report-visual.png)
 
 **Monitor any firewall, router or server log in plain English.**
 Enterprise-grade SIEM / SOC, simplified: Investigate, Cases, Agent Actions,
@@ -46,9 +84,11 @@ Most portals hide agent work in raw logs. KirraWatch shows it: a visible **Agent
 Live at Rasel's site 27 Dec 2026: dedicated LXC, gateway syslog + flow
 records, 10 agents (9 Linux + Windows), Report/Network Health/Essential
 Eight, Cases, Help Centre, HTTPS own CA, TOTP 2FA, passkey, KirraNAS SSO.
-Universal log ingestion + OS Logs + ticketing + Apps/alert decisions/
-Log Forwarder added 28 Dec 2026
-(built/pushed; **live deploy pending owner desktop step — not live yet**).
+Universal log ingestion, OS Logs, ticketing, Apps/alert decisions,
+Log Forwarder, Dashboard, Report visuals, Integrations main settings,
+responsive windows and Themes added 28 Dec 2026 — built, pushed and
+deployed live; v0.5.0 released 28 Dec 2026 (ISO follows as a separate
+release update).
 Update process: [docs/UPDATE-SOP.md](docs/UPDATE-SOP.md) · [CHANGELOG.md](CHANGELOG.md)
 
 Feature research/matrix: [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md)
@@ -401,6 +441,8 @@ Security standard (all Kirra apps, Essential Eight): [docs/SECURITY-ESSENTIAL-EI
 **Submenus (every tab):** same neat left submenu structure on all menu tabs — Overview Summary/Warnings/Activity/Network, Events Search/Export, OS Logs Timeline/Weekly/Import, Apps List/Action/Investigate, Cases, Agent Actions Log/Weekly, Patching Dry-run/Consent, Report, Threat Intel, Integrations, Help topics, Settings. One panel at a time, last choice remembered, mobile scrolls sideways, floating dock stays available.
 
 **Custom Dashboard + full width:** 📊 Dashboard tab (next to Overview, also in floating dock menu) is your own page — widgets for overall status, Action Needed, events/blocked/critical/failed logins/open cases (24h), warnings, timeline, top categories/devices/countries/ports, sources, Essential Eight and weekly summary. ✏ Edit layout: drag widgets to move, −/+ narrower/wider, ↕ taller/shorter, × remove, ＋ Add widget, 💾 Save layout (saved in this browser, restored next visit), ↺ Reset. Portal panels now use the full screen width on every tab — no black space on wide monitors. **Responsive screen adaptation:** every window adapts to screen size — wide monitors stretch charts/tables with no dead gaps (Report/Network health/Essential Eight donut scales, bars take the remaining width), narrow screens stack panels, submenus scroll sideways, top nav scrolls, and tables scroll inside their window instead of compressing columns. Screenshot 30.
+
+**Themes (Kirra standard, all repos):** Theme picker in the top header — 🟣 **Purple** (default), ⚪ **White**, ◻ **Simple (KirraEncode)** clean light with purple accent, 🌙 **Midnight**, 🌊 **Ocean**. Applies immediately to every window (cards, tables, submenus, dock, floating windows), is saved in this browser (`kirrawatch-theme`) and applied before first paint on the next visit. Same five themes and picker in every Kirra portal/app and live demo, so users get the same choice everywhere. Screenshot 31 (`docs/screenshots/31-themes.png`).
 
 **Floating action window:** Any Apps/Patch command that makes you wait (Check update, Update, Uninstall, Investigate, Create Case, decision, dry-run, Patch now, revoke) opens a floating portal window: progress bar %, current step, plain log, result, and next-step options (e.g. Update… after a check, Agent Actions, Cases). Minimise (–) keeps a small header to reopen and check status; Close (×) dismisses — result stays in Agent Actions.
 

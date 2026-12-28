@@ -1341,7 +1341,7 @@ class T25(unittest.TestCase):
   readme=open(os.path.join(base,"README.md")).read()
   for frag in ["OS Logs — every device timeline","Ticketing — your own ticketing system",
                "GitHub About (repo description)","docs/UPDATE-SOP.md","CHANGELOG.md",
-               "not live yet","17-os-logs.png"]:
+               "deployed live","17-os-logs.png"]:
    self.assertIn(frag,readme)
   demo=open(os.path.join(base,"demo/index.html")).read()
   self.assertIn('id="os-logs"',demo); self.assertIn("Ticketing (sample)",demo)
@@ -1917,7 +1917,7 @@ class T37(unittest.TestCase):
                 "window.openHelp=function","window.filterHelp=function",
                 "kirrawatch-sub-","setnav"]:
     self.assertIn(frag,page)
-   self.assertEqual(len(app.HELP_TOPICS),29)
+   self.assertEqual(len(app.HELP_TOPICS),30)
    self.assertIn("submenus",[t["id"] for t in app.HELP_TOPICS])
 
 class T38(unittest.TestCase):
@@ -2121,3 +2121,22 @@ class T44(unittest.TestCase):
    demo=open("demo/index.html").read()
    self.assertEqual(demo,open("docs/demo/index.html").read())
    self.assertIn("adapts to your screen",demo)
+
+class T45(unittest.TestCase):
+ def test_theme_picker_saved_standard(self):
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db")); page=app.render_page(st)
+   for frag in ["themePick","kirraSetTheme","kirrawatch-theme",
+                "Purple (default)","White","Simple (KirraEncode)","Midnight","Ocean",
+                "html[data-theme=white]","html[data-theme=simple]",
+                "html[data-theme=midnight]","html[data-theme=ocean]",
+                "localStorage.setItem('kirrawatch-theme',t)",
+                "Themes — Purple, White, Simple, Midnight, Ocean"]:
+    self.assertIn(frag,page)
+   # saved theme applied before first paint (early script in head)
+   self.assertLess(page.index("kirrawatch-theme"),page.index("</head>"))
+   demo=open("demo/index.html").read()
+   self.assertEqual(demo,open("docs/demo/index.html").read())
+   for frag in ["themePick","kirraSetTheme","Simple (KirraEncode)",
+                "html[data-theme=white]","saved in this browser"]:
+    self.assertIn(frag,demo)

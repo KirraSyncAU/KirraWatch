@@ -5319,6 +5319,9 @@ HELP_TOPICS=[
   "steps":["Open any tab, pick a section in the left submenu.","Only that panel shows — nothing everywhere.","Help search filters the Help submenu and opens the first match; ? buttons jump straight to the topic.","On mobile the submenu scrolls sideways at the top."]},
  {"id":"dashboard","title":"Dashboard — your widgets, your layout","plain":"Dashboard tab (next to Overview) is your own page: pick widgets (status, Action Needed, events, blocked, warnings, timeline, categories, devices, countries, Essential Eight, weekly summary), drag them into your order, resize wider/taller, remove or add widgets, and save the layout. Full-width portal: panels use the whole screen, no black space.",
   "steps":["Open 📊 Dashboard.","Click ✏ Edit layout.","Drag a widget to move it; −/+ makes it narrower/wider; ↕ taller/shorter; × removes it.","Add widget from the dropdown, then 💾 Save layout (saved in this browser).","↺ Reset returns to the default layout."]},
+ {"id":"themes","title":"Themes — Purple, White, Simple, Midnight, Ocean",
+  "plain":"Theme picker in the top header: Purple (default), White, Simple (KirraEncode style — clean light with purple accent), Midnight and Ocean. Your choice is saved in this browser and applied automatically next visit. Same theme standard across all Kirra apps.",
+  "steps":["Pick a theme from the Theme dropdown in the top header.","It applies immediately and is saved in this browser.","Pick Purple (default) to return to the original KirraWatch look."]},
  {"id":"settings","title":"Settings — submenu","plain":"Left submenu: General, Notifications, Ticketing, Log Forwarder, Security, Log Receiver — one panel at a time. Change one thing, test, record in a Case/change note.",
   "steps":["Settings tab, pick a section in the left submenu.","Change, save, send test event.","Confirm Overview still receiving."]},
 ]
@@ -6837,6 +6840,77 @@ td,th{overflow-wrap:break-word}
 """
 
 
+THEME_JS = """
+<style>
+/* Theme picker — Kirra standard for all repos/portals: Purple (default),
+   White, Simple (KirraEncode style: clean light, purple accent), Midnight,
+   Ocean. Choice saved in this browser (localStorage kirrawatch-theme) and
+   applied before first paint, so it survives reloads/logins on this device. */
+#themePick{margin-left:6px}
+html[data-theme=white]{--bg:#f4f5f7;--panel:#ffffff;--panel2:#eef0f4;--header:#ffffff;--text:#1c1e26;--muted:#5b6070;--border:#d7dae2;--accent:#6d28d9;--accent2:#6d28d9;--onaccent:#ffffff;--input:#ffffff;color-scheme:light}
+html[data-theme=simple]{--bg:#fafafa;--panel:#ffffff;--panel2:#f3f0ff;--header:#ffffff;--text:#171717;--muted:#666666;--border:#e5e5e5;--accent:#7c3aed;--accent2:#7c3aed;--onaccent:#ffffff;--input:#ffffff;color-scheme:light}
+html[data-theme=midnight]{--bg:#0b0e14;--panel:#141a24;--panel2:#1b2432;--header:#10151f;--text:#e6edf3;--muted:#93a1b3;--border:#2a3547;--accent:#f2c14e;--accent2:#7dd3fc;--onaccent:#141a24;--input:#0b0e14;color-scheme:dark}
+html[data-theme=ocean]{--bg:#06202b;--panel:#0a2e3d;--panel2:#0e3a4d;--header:#082635;--text:#e6f6fb;--muted:#9fc6d4;--border:#17506a;--accent:#2dd4bf;--accent2:#5eead4;--onaccent:#04202b;--input:#06202b;color-scheme:dark}
+html[data-theme] body{background:var(--bg)!important;color:var(--text)!important}
+html[data-theme] header{background:var(--header)!important;border-bottom-color:var(--accent)!important;color:var(--text)}
+html[data-theme] header a{color:var(--accent2)!important}
+html[data-theme] h1,html[data-theme] .card b,html[data-theme] .repkpi b{color:var(--accent2)!important}
+html[data-theme] h2,html[data-theme] h3,html[data-theme] h4{color:var(--text)!important}
+html[data-theme] .sub,html[data-theme] .muted,html[data-theme] small{color:var(--muted)!important}
+html[data-theme] a{color:var(--accent2)}
+html[data-theme] nav button,html[data-theme] .btn,html[data-theme] .dockbtn,html[data-theme] .dockmenu button{background:var(--panel2)!important;color:var(--text)!important;border-color:var(--border)!important}
+html[data-theme] nav button.on,html[data-theme] .kwsubnav button.on,html[data-theme] #t-settings .setnav button.on,html[data-theme] .dockmenu button.on{background:var(--accent)!important;color:var(--onaccent)!important}
+html[data-theme] .card,html[data-theme] .repkpi,html[data-theme] .srccard,html[data-theme] .summary,html[data-theme] .finding,html[data-theme] .pendingitem,html[data-theme] .kwwidget{background:var(--panel)!important;border-color:var(--border)!important;color:var(--text)}
+html[data-theme] input,html[data-theme] select,html[data-theme] textarea{background:var(--input)!important;color:var(--text)!important;border-color:var(--border)!important}
+html[data-theme] td,html[data-theme] th{border-bottom-color:var(--border)!important;color:var(--text)}
+html[data-theme] .kwsubnav,html[data-theme] #t-settings .setnav,html[data-theme] .dock,html[data-theme] .dockmenu{background:var(--panel)!important;border-color:var(--border)!important;color:var(--text)}
+html[data-theme] .kwsubnav button,html[data-theme] #t-settings .setnav button{color:var(--text)!important}
+html[data-theme] .modal,html[data-theme] #kwActionWin{background:var(--panel)!important;color:var(--text)!important;border-color:var(--accent)!important}
+html[data-theme] #kwActionWin .kwhead{background:var(--panel2)!important}
+html[data-theme] #kwActionWin .kwtitle{color:var(--accent2)!important}
+html[data-theme] .pill,html[data-theme] .badge{background:var(--panel2);color:var(--text);border:1px solid var(--border)}
+html[data-theme] .alert{color:var(--text)}
+html[data-theme] code,html[data-theme] pre{background:var(--panel2);color:var(--text)}
+html[data-theme=simple] .card,html[data-theme=simple] .modal,html[data-theme=simple] #kwActionWin{border-radius:8px!important;box-shadow:none!important}
+html[data-theme=simple] header{border-bottom-width:1px!important}
+</style>
+<script>
+(function(){
+ var THEMES=[['purple','\U0001F7E3 Purple (default)'],['white','\u26AA White'],['simple','\u25FB Simple (KirraEncode)'],['midnight','\U0001F319 Midnight'],['ocean','\U0001F30A Ocean']];
+ function valid(t){return THEMES.some(function(x){return x[0]===t})}
+ function apply(t){
+  if(!valid(t))t='purple';
+  if(t==='purple')document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.dataset.theme=t;
+  var p=document.getElementById('themePick');if(p)p.value=t;
+  return t;
+ }
+ window.kirraSetTheme=function(t){
+  t=apply(t);
+  try{localStorage.setItem('kirrawatch-theme',t)}catch(e){}
+ };
+ var header=document.querySelector('header');
+ if(header&&!document.getElementById('themePick')){
+  var label=document.createElement('label');
+  label.style.cssText='margin-left:12px;font-size:13px;white-space:nowrap';
+  label.textContent='Theme';
+  var sel=document.createElement('select');
+  sel.id='themePick';sel.setAttribute('aria-label','Theme');
+  THEMES.forEach(function(x){
+   var o=document.createElement('option');o.value=x[0];o.textContent=x[1];sel.appendChild(o);
+  });
+  sel.onchange=function(){window.kirraSetTheme(sel.value)};
+  label.appendChild(sel);
+  (header.lastElementChild||header).appendChild(label);
+ }
+ var saved='purple';
+ try{saved=localStorage.getItem('kirrawatch-theme')||'purple'}catch(e){}
+ apply(saved);
+})();
+</script>
+"""
+
+
 def render_page(store,cfg=None):
     """Server-render initial stats into the page: summary/cards show on first
     paint even before (or if) the /api/stats fetch completes."""
@@ -6845,8 +6919,12 @@ def render_page(store,cfg=None):
     except Exception:
         init="{}"
     page = PAGE.replace("__INITIAL_STATS__",init).replace("__HELP_CARDS__",help_html())
+    page = page.replace('<meta name=viewport content="width=device-width,initial-scale=1">',
+        '<meta name=viewport content="width=device-width,initial-scale=1">'
+        "<script>try{var _t=localStorage.getItem('kirrawatch-theme');"
+        "if(_t&&_t!='purple')document.documentElement.dataset.theme=_t}catch(e){}</script>", 1)
     page = page.replace("<div class=card><h3>Security — HTTPS", NOTIFY_HTML + "<div class=card><h3>Security — HTTPS", 1)
-    return page.replace("</body></html>", CONFIRM_JS + NOTIFY_JS + OS_HTML_JS + ACTION_WIN_JS + FEATURE_HTML_JS + FILTER_JS + SETTINGS_JS + SUBMENU_JS + DASH_JS + RESCAN_JS + RESPONSIVE_JS + "</body></html>", 1)
+    return page.replace("</body></html>", CONFIRM_JS + NOTIFY_JS + OS_HTML_JS + ACTION_WIN_JS + FEATURE_HTML_JS + FILTER_JS + SETTINGS_JS + SUBMENU_JS + DASH_JS + RESCAN_JS + RESPONSIVE_JS + THEME_JS + "</body></html>", 1)
 
 def hash_password(pw,salt=None):
     salt=salt or secrets.token_hex(16)
