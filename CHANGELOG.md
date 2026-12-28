@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-28 — Inno upgrade fix
+
+- Agent+Server EXE: `UninstallSilent` guarded by `IsUninstaller` (was: Internal error during Setup upgrade); PrepareToInstall stops running agent/service, config/token/data preserved, no manual uninstall needed.
+
 ## 2026-12-28 — WiX MSI build fix (WIX0005)
 - Agent MSI failed: `<Condition>` child under Component is not WiX v5
   syntax. Replaced DeleteData component with conditioned uninstall

@@ -94,11 +94,30 @@ function HasServerToken: Boolean; begin Result := (GetServer('') <> '') and (Get
 function ConfigExists: Boolean; begin Result := FileExists(ExpandConstant('{app}\kirrawatch-agent.json')); end;
 { Upgrade with existing config/token: do not re-open setup, keep settings. }
 function NoServerToken: Boolean; begin Result := (not HasServerToken) and (not ConfigExists); end;
+var DeleteDataAsked: Boolean; DeleteDataAnswer: Boolean;
 function DeleteData: Boolean;
 begin
-  if ParamValue('DELETEDATA') = '1' then Result := True
-  else if UninstallSilent then Result := False
-  else Result := MsgBox('Delete KirraWatch Agent settings and token as well?' + #13#10 +
-    'Yes = complete removal. No = keep settings for a clean reinstall/upgrade.',
-    mbConfirmation, MB_YESNO) = IDYES;
+  { [UninstallDelete] Check is also evaluated during Setup, where
+    UninstallSilent raises "Cannot call UninstallSilent during Setup".
+    Guard with IsUninstaller; during Setup/upgrade always keep data. }
+  if not IsUninstaller then Result := False
+  else if DeleteDataAsked then Result := DeleteDataAnswer
+  else begin
+    DeleteDataAsked := True;
+    if ParamValue('DELETEDATA') = '1' then DeleteDataAnswer := True
+    else if UninstallSilent then DeleteDataAnswer := False
+    else DeleteDataAnswer := MsgBox('Delete KirraWatch Agent settings/data as well?' + #13#10 +
+      'Yes = complete removal. No = keep settings for a clean reinstall/upgrade.',
+      mbConfirmation, MB_YESNO) = IDYES;
+    Result := DeleteDataAnswer;
+  end;
+end;
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var ResultCode: Integer;
+begin
+  { Upgrade in place: stop running agent so files can be replaced.
+    Config/token/data are untouched and preserved. }
+  Exec('schtasks.exe', '/End /TN "KirraWatch Agent"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/IM KirraWatchAgent.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := '';
 end;

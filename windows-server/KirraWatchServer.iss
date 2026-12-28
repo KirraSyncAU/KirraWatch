@@ -84,11 +84,30 @@ begin
       Result := Copy(P, Length(Name) + 3, MaxInt);
   end;
 end;
+var DeleteDataAsked: Boolean; DeleteDataAnswer: Boolean;
 function DeleteData: Boolean;
 begin
-  if ParamValue('DELETEDATA') = '1' then Result := True
-  else if UninstallSilent then Result := False
-  else Result := MsgBox('Delete KirraWatch data as well (config, database, certificates in ProgramData)?' + #13#10 +
-    'Yes = complete removal. No = keep data for a clean reinstall/upgrade.',
-    mbConfirmation, MB_YESNO) = IDYES;
+  { [UninstallDelete] Check is also evaluated during Setup, where
+    UninstallSilent raises "Cannot call UninstallSilent during Setup".
+    Guard with IsUninstaller; during Setup/upgrade always keep data. }
+  if not IsUninstaller then Result := False
+  else if DeleteDataAsked then Result := DeleteDataAnswer
+  else begin
+    DeleteDataAsked := True;
+    if ParamValue('DELETEDATA') = '1' then DeleteDataAnswer := True
+    else if UninstallSilent then DeleteDataAnswer := False
+    else DeleteDataAnswer := MsgBox('Delete KirraWatch Server settings/data as well?' + #13#10 +
+      'Yes = complete removal. No = keep settings for a clean reinstall/upgrade.',
+      mbConfirmation, MB_YESNO) = IDYES;
+    Result := DeleteDataAnswer;
+  end;
+end;
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var ResultCode: Integer;
+begin
+  { Upgrade in place: stop running server so files can be replaced.
+    Config/token/data are untouched and preserved. }
+  Exec('sc.exe', 'stop KirraWatchServer', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/IM KirraWatchServer.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := '';
 end;

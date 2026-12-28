@@ -33,6 +33,11 @@ for f in sys.argv[1:]:
     assert not bad, f"{f}: <Condition> child element not allowed in WiX v5"
     print("wxs OK:", f)
 PY
+# Inno guard: UninstallSilent raises during Setup; must be IsUninstaller-guarded
+for iss in "$ROOT/agent/windows-installer/KirraWatchAgent.iss" "$ROOT/windows-server/KirraWatchServer.iss"; do
+  grep -q 'if not IsUninstaller' "$iss" || { echo "UNGUARDED UninstallSilent: $iss" >&2; exit 1; }
+  grep -q 'PrepareToInstall' "$iss" || { echo "NO PrepareToInstall: $iss" >&2; exit 1; }
+done
 rm -f "$OUT"
 (cd "$STAGE" && zip -qr "$OUT" "KirraWatch-BuildKit-$VER")
 unzip -l "$OUT" | tail -3
