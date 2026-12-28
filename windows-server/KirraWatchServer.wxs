@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- KirraWatch Server for Windows - WiX v5 MSI (native, no Docker/WSL)
-     Build: wix build KirraWatchServer.wxs -ext WixToolset.UI.wixext -o Output\KirraWatchServer-0.3.0.msi
-     Silent install: msiexec /i KirraWatchServer-0.3.0.msi /qn  (runs --install default plan)
-     Uninstall: msiexec /x KirraWatchServer-0.3.0.msi /qn (keeps ProgramData;
+     Build: wix build KirraWatchServer.wxs -ext WixToolset.UI.wixext -o Output\KirraWatchServer-0.5.0.msi
+     Silent install: msiexec /i KirraWatchServer-0.5.0.msi /qn  (runs --install default plan)
+     Uninstall: msiexec /x KirraWatchServer-0.5.0.msi /qn (keeps ProgramData;
        add KIRRA_DELETE_DATA=1 for complete removal incl. data folder)
      Upgrade preserves C:\ProgramData\KirraWatch. Unsigned unless signed. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="KirraWatch Server" Manufacturer="KirraSync AU" Version="0.3.0"
+  <Package Name="KirraWatch Server" Manufacturer="KirraSync AU" Version="0.5.0"
            UpgradeCode="8f3a2c41-6b7d-4e9a-a1c2-4b5d6e7f8092" Scope="perMachine">
     <MajorUpgrade DowngradeErrorMessage="A newer KirraWatch Server is already installed." />
     <MediaTemplate EmbedCab="yes" />

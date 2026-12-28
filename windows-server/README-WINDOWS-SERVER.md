@@ -8,7 +8,7 @@ optional advanced route at the bottom, not the default).
 
 ## Install (end user)
 
-1. Run `KirraWatchServer-Setup-0.3.0.exe` (or the `.msi`) as administrator.
+1. Run `KirraWatchServer-Setup-0.5.0.exe` (or the `.msi`) as administrator.
    Unsigned sample build: SmartScreen may warn "Windows protected your PC"
    → **More info → Run anyway**, only for a build you made/trust.
 2. Setup wizard guides you:
@@ -42,8 +42,8 @@ the service → HTTPS on 9443.
   It stops/removes the service and firewall rules, then asks:
   **Yes** = delete data too (complete removal), **No** = keep data for
   clean reinstall. Silent MSI complete removal:
-  `msiexec /x KirraWatchServer-0.3.0.msi /qn KIRRA_DELETE_DATA=1`
-  Silent EXE: `KirraWatchServer-Setup-0.3.0.exe /VERYSILENT`
+  `msiexec /x KirraWatchServer-0.5.0.msi /qn KIRRA_DELETE_DATA=1`
+  Silent EXE: `KirraWatchServer-Setup-0.5.0.exe /VERYSILENT`
   (add `/DELETEDATA=1` on uninstall to also delete data).
 
 ## Build on your Windows desktop (Rasel)
@@ -60,8 +60,8 @@ Checks/installs via winget if missing: Python 3.12, Inno Setup 6,
 .NET SDK 8, **WiX 5.0.2 pinned** (WiX 7 avoided — fee EULA). Builds and
 verifies both, printing path, size and SHA256:
 
-- `Output\KirraWatchServer-Setup-0.3.0.exe`
-- `Output\KirraWatchServer-0.3.0.msi`
+- `Output\KirraWatchServer-Setup-0.5.0.exe`
+- `Output\KirraWatchServer-0.5.0.msi`
 
 No token/password in any build script. Test on a test PC/VM first:
 install → wizard → portal answers → service running → tray menu →

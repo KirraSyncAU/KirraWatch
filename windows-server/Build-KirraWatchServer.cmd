@@ -1,5 +1,5 @@
 @echo off
-rem KirraWatch Server for Windows - one-command desktop build (EXE + MSI, 0.3.0)
+rem KirraWatch Server for Windows - one-command desktop build (EXE + MSI, 0.5.0)
 rem Native Windows service installer sample: no Docker, no WSL for end users.
 rem Double-click, or run from a normal (non-admin) window in the full repo.
 rem Dependencies install via winget if missing (Python 3.12, Inno Setup 6,
@@ -7,7 +7,7 @@ rem .NET SDK 8, WiX 5.0.2 pinned). No token/password in this script.
 setlocal
 cd /d "%~dp0"
 echo ============================================================
-echo  KirraWatch Server build - EXE + MSI (0.3.0)
+echo  KirraWatch Server build - EXE + MSI (0.5.0)
 echo  Dependencies install automatically via winget if missing.
 echo  This can take a few minutes the first time.
 echo ============================================================
@@ -21,11 +21,11 @@ if %RC% NEQ 0 (
   echo   - Build from the full repo: windows-server folder with ..\app.py present.
 ) else (
   echo BUILD OK. Installers are in: %~dp0Output\
-  echo   KirraWatchServer-Setup-0.3.0.exe
-  echo   KirraWatchServer-0.3.0.msi
+  echo   KirraWatchServer-Setup-0.5.0.exe
+  echo   KirraWatchServer-0.5.0.msi
   echo SmartScreen may warn because the build is unsigned:
   echo   More info -^> Run anyway ^(only for this trusted build you just made^).
 )
 echo.
-pause
+if not defined KIRRA_NO_PAUSE pause
 exit /b %RC%

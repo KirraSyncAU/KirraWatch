@@ -1,10 +1,10 @@
 ; KirraWatch Server for Windows — Inno Setup EXE installer (native, no Docker/WSL)
 ; Build: ISCC.exe KirraWatchServer.iss  (after PyInstaller, dist\KirraWatchServer.exe)
-; Silent: KirraWatchServer-Setup-0.3.0.exe /VERYSILENT
+; Silent: KirraWatchServer-Setup-0.5.0.exe /VERYSILENT
 ; Upgrade keeps C:\ProgramData\KirraWatch (config/db/tls). Uninstall asks
 ; delete-data; silent keeps data unless /DELETEDATA=1.
 #define MyAppName "KirraWatch Server"
-#define MyAppVersion "0.3.0"
+#define MyAppVersion "0.5.0"
 #define MyAppPublisher "KirraSync AU"
 
 [Setup]

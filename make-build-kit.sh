@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Make standalone KirraWatch BuildKit zip: app.py+assets at root beside
+# agent/ and windows-server/ so Build-All.cmd works after unzip anywhere.
+set -euo pipefail
+cd "$(dirname "$0")"
+VER="${1:-0.5.0}"
+OUT="${2:-$HOME/workspace/KirraWatch-BuildKit-$VER.zip}"
+STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
+ROOT="$STAGE/KirraWatch-BuildKit-$VER"; mkdir -p "$ROOT"
+cp Build-All.cmd README-BUILD-KIT.md app.py VERSION LICENSE config.example.json "$ROOT/"
+cp -r assets agent windows-server "$ROOT/"
+find "$ROOT" -name __pycache__ -type d -prune -exec rm -rf {} +
+find "$ROOT" -name '*.pyc' -delete
+# Verify required paths before zipping (the 0.5.0 first kit missed app.py)
+for p in Build-All.cmd app.py assets agent/kirrawatch_agent.py \
+  agent/windows-installer/Build-KirraWatchAgent.cmd \
+  agent/windows-installer/KirraWatchAgentTray.ps1 \
+  windows-server/Build-KirraWatchServer.cmd \
+  windows-server/kirrawatch_windows.py windows-server/assets/kirrawatch.ico; do
+  test -e "$ROOT/$p" || { echo "MISSING in kit: $p" >&2; exit 1; }
+done
+grep -q '0.5.0' "$ROOT/windows-server/Build-KirraWatchServer.cmd"
+grep -q 'winget' "$ROOT/windows-server/build-windows-server.ps1"
+grep -q 'winget' "$ROOT/agent/windows-installer/build-windows.ps1"
+rm -f "$OUT"
+(cd "$STAGE" && zip -qr "$OUT" "KirraWatch-BuildKit-$VER")
+unzip -l "$OUT" | tail -3
+sha256sum "$OUT"; ls -l "$OUT"

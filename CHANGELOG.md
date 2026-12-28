@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-28 — BuildKit 0.5.0 standalone fix
+- Build kit now standalone: `app.py` + `assets/` at kit root beside `agent/`
+  and `windows-server/` (first kit missed `app.py`, server build failed).
+  One `Build-All.cmd` builds Agent + Server EXE/MSI; winget auto-installs
+  missing dependencies. Server/agent build scripts aligned to 0.5.0.
+  `make-build-kit.sh` verifies required paths before zipping.
+
 ## 2026-12-28 — Dropdown panel no longer cut short
 - Dropdown panel is fixed-position above cards (was clipped by card overflow), full responsive width/height with internal scroll, flips up near screen bottom, status text never wraps. Screenshot 25.
 
