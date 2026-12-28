@@ -1703,3 +1703,19 @@ class T31(unittest.TestCase):
     st.db.execute("UPDATE cases SET closed_at=?,updated=? WHERE id=?",(old,old,cid)); st.db.commit()
    auth=[w for w in app.plain_summary(st,cfg)["warnings"] if w["kind"]=="auth"]
    self.assertEqual(auth[0]["level"],"red")
+
+class T32(unittest.TestCase):
+ def test_full_menu_nav_and_dock(self):
+  import tempfile as _tf
+  with _tf.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db")); page=app.render_page(st)
+  for label in ["Overview","Events / Hunt","OS Logs","Apps","Cases","Agent Actions",
+                "Patching","Report","Help ?","Settings"]:
+   self.assertIn(label,page)
+  for dock in ["data-dock=oslogs","data-dock=apps","data-dock=patching",
+               "data-dock=agent-actions","data-dock=cases"]:
+   self.assertEqual(page.count(dock),1,dock)
+  self.assertIn("mkTab",page); self.assertIn("patchCard",page)
+  self.assertIn("overflow-x:auto",page)  # mobile nav scrolls, nothing hidden
+  self.assertNotIn("navBtn.dataset.t='oslogs'",page)
+  self.assertTrue(os.path.exists("docs/screenshots/23-full-menu.png"))

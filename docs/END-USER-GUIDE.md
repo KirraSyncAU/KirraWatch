@@ -383,3 +383,5 @@ alarms, Cases, and the weekly report. No production changes; rollback
 is one setting. Full guide: `docs/COMPARISON-TRIAL.md`.
 
 **Handled warnings turn GREEN:** Handled warnings turn GREEN: closing/resolving a case (matched by category, title, source or device — even older cases with no category saved) turns its warning green '— handled' with case number, leaves Action Needed, and counts new matching events since close without instantly reviving RED. After 24h, if still happening, it reminds again. Reopen brings RED back at once. Events never deleted.
+
+**Full menu everywhere:** Full menu everywhere: Overview, Events / Hunt, OS Logs, Apps, Cases, Agent Actions, Patching, Report, Threat Intel & Rules, Integrations, Help, Settings — in top nav and floating dock menu. Patching and Agent Actions are their own sections. Mobile nav scrolls sideways so nothing is hidden.

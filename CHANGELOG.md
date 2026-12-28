@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-28 — Full menu: OS Logs, Apps, Patching visible
+- Full menu everywhere: Overview, Events / Hunt, OS Logs, Apps, Cases, Agent Actions, Patching, Report, Threat Intel & Rules, Integrations, Help, Settings — in top nav and floating dock menu. Patching and Agent Actions are their own sections. Mobile nav scrolls sideways so nothing is hidden. Screenshot 23.
+
 ## 2026-12-28 — Handled warning turns GREEN (failed-logins fix)
 - Handled warnings turn GREEN: closing/resolving a case (matched by category, title, source or device — even older cases with no category saved) turns its warning green '— handled' with case number, leaves Action Needed, and counts new matching events since close without instantly reviving RED. After 24h, if still happening, it reminds again. Reopen brings RED back at once. Events never deleted.
 - Case status now records closed_at/closed_by. Regression test T31 exact: 492 failed logins, closed title-only case, new events after close.
