@@ -36,7 +36,7 @@ your logs never leave your network.
 
 ![Sample screenshot: Themes — Purple, White, Kirra, Midnight, Ocean](docs/screenshots/31-themes.png)
 
-![Sample screenshot: Custom Dashboard widgets](docs/screenshots/28-dashboard.png)
+![KirraWatch Dashboard — real portal, demo data](docs/screenshots/28-dashboard.png)
 
 ![Sample screenshot: Report visual summary and Essential Eight](docs/screenshots/29-report-visual.png)
 
