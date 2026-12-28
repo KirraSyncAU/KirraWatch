@@ -1771,7 +1771,7 @@ class T33(unittest.TestCase):
    for frag in ["/api/filter-options","kwcombo","All devices","Favourites",
                 "free text allowed","osDevice","appsScore","patchDevice","dropdowns",
                 ".kwpanel{position:fixed;z-index:9999","document.body.appendChild(panel)",
-                "placePanel","max-height:min(70vh,440px)","white-space:nowrap"]:
+                "placePanel","max-height:min(70vh,440px)","white-space:nowrap","kwdrop","Show grouped options","#patchPlatform,#patchScope{min-width:150px}"]:
     self.assertIn(frag,page)
   self.assertTrue(os.path.exists("docs/screenshots/24-dropdowns.png"))
 

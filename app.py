@@ -5706,7 +5706,7 @@ FILTER_JS = """
  // always allowed if a value is not listed yet.
  var FO=null, panels={};
  var css=document.createElement('style');
- css.textContent='.kwcombo{position:relative;display:inline-block}.kwpanel{position:fixed;z-index:9999;min-width:min(320px,calc(100vw - 16px));max-width:min(94vw,520px);max-height:min(70vh,440px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;background:#1d1438;border:1px solid #7b5cff;border-radius:10px;padding:8px;box-shadow:0 14px 40px rgba(0,0,0,.65)}.kwpanel h5{margin:8px 4px 4px;color:#f2c14e;font-size:12px;text-transform:uppercase;letter-spacing:.04em;overflow-wrap:anywhere}.kwopt{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;width:100%;text-align:left;background:transparent;color:#f4f1ff;border:0;border-radius:7px;padding:7px 8px;cursor:pointer}.kwopt:hover,.kwopt:focus{background:#3b2566}.kwopt span{min-width:0;overflow-wrap:anywhere}.kwopt small{color:#b9aede;white-space:nowrap;flex:0 0 auto;padding-top:2px}.kwfav{padding:7px 9px}';
+ css.textContent='.kwcombo{position:relative;display:inline-block}.kwpanel{position:fixed;z-index:9999;min-width:min(320px,calc(100vw - 16px));max-width:min(94vw,520px);max-height:min(70vh,440px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;background:#1d1438;border:1px solid #7b5cff;border-radius:10px;padding:8px;box-shadow:0 14px 40px rgba(0,0,0,.65)}.kwpanel h5{margin:8px 4px 4px;color:#f2c14e;font-size:12px;text-transform:uppercase;letter-spacing:.04em;overflow-wrap:anywhere}.kwopt{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;width:100%;text-align:left;background:transparent;color:#f4f1ff;border:0;border-radius:7px;padding:7px 8px;cursor:pointer}.kwopt:hover,.kwopt:focus{background:#3b2566}.kwopt span{min-width:0;overflow-wrap:anywhere}.kwopt small{color:#b9aede;white-space:nowrap;flex:0 0 auto;padding-top:2px}.kwfav{padding:7px 9px}.kwdrop{padding:7px 10px;font-weight:700}#t-patching .card p,#t-patching .alert{overflow-wrap:anywhere;white-space:normal;max-width:100%}#t-patching input,#t-patching select{max-width:100%}#patchPlatform,#patchScope{min-width:150px}';
  document.head.appendChild(css);
  function flat(groups){var out=[];(groups||[]).forEach(function(g){(g.options||[]).forEach(function(o){out.push(Object.assign({group:g.group},o))})});return out}
  function storeGet(k){try{return JSON.parse(localStorage.getItem(k)||'[]')}catch(e){return[]}}
@@ -5728,7 +5728,10 @@ FILTER_JS = """
   fav.onclick=function(){var v=input.value.trim();if(!v)return;var f=storeGet('kw-fav-'+input.id);
    f=f.indexOf(v)>=0?f.filter(function(x){return x!==v}):[v].concat(f);storeSet('kw-fav-'+input.id,f);
    fav.textContent=f.indexOf(v)>=0?'★':'☆';renderPanel();};
-  wrap.appendChild(fav);
+  var drop=document.createElement('button');drop.type='button';drop.className='btn kwdrop';drop.textContent='▾';
+  drop.title='Show grouped options';drop.setAttribute('aria-label','Show options for '+input.id);
+  drop.onmousedown=function(e){e.preventDefault();input.focus();showPanel();};
+  wrap.appendChild(drop);wrap.appendChild(fav);
   var panel=document.createElement('div');panel.className='kwpanel';panel.hidden=true;
   panel.setAttribute('role','listbox');document.body.appendChild(panel);panels[input.id]=panel;
   function placePanel(){
