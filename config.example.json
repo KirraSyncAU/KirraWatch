@@ -122,5 +122,18 @@
     ],
     "login_url": "",
     "require_sso": false
+  },
+  "netflow_port": 2055,
+  "netflow_enabled": true,
+  "netflow_flush_seconds": 15,
+  "ingestion": {
+    "allowed_sources": [],
+    "rate_limit_per_minute": 6000,
+    "max_message_bytes": 65536,
+    "sflow_enabled": true,
+    "sflow_port": 6343,
+    "snmp_trap_enabled": true,
+    "snmp_trap_port": 1162,
+    "api_token": ""
   }
 }

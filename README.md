@@ -2,23 +2,25 @@
 
 ![KirraWatch icon](assets/icon.webp)
 
-**Enterprise-grade SIEM / SOC, simplified.** KirraWatch turns firewall,
-UniFi, NetFlow/IPFIX, Wazuh and endpoint-agent logs into plain-English
-security answers anyone can act on: traffic-light status, what happened,
-what to do next, Cases, weekly board-ready reports, Network Health and
-ASD Essential Eight standing — with HTTPS, TOTP 2FA, passkey login and
-KirraNAS single sign-on. By Rasel Mahmud / Kirra Sync AU.
+**Monitor any firewall, router or server log in plain English.**
+Enterprise-grade SIEM / SOC, simplified: Investigate, Cases, Agent Actions,
+consent-first auto-patch and weekly reports — traffic-light status, what
+happened, what to do next, Network Health and ASD Essential Eight standing,
+with HTTPS, TOTP 2FA, passkey login and KirraNAS single sign-on.
+By Rasel Mahmud / Kirra Sync AU.
 
 ▶ **Try the live demo** (sample data, nothing to install): https://kirrasyncau.github.io/KirraWatch/demo/
 
-> **GitHub About (repo description):** Enterprise-grade SIEM / SOC,
-> simplified — plain-English security, UniFi + NetFlow + Wazuh + endpoint
-> agents, Cases, board reports, Network Health, Essential Eight, HTTPS,
-> 2FA/passkey, KirraNAS SSO. By Kirra Sync AU.
+> **GitHub About (repo description):** Monitor any firewall, router or
+> server log in plain English — Investigate, Cases, Agent Actions,
+> auto-patch, weekly reports, Essential Eight. Enterprise SIEM/SOC,
+> simplified, LAN-only. By Kirra Sync AU.
 
 ## ⭐ Agent Actions — see everything your agents do
 
 Most portals hide agent work in raw logs. KirraWatch shows it: a visible **Agent Actions** log in the menu reports every agent task in plain English — which device, what was done, what happened — with expandable technical detail. Agents auto-create a Case for each job and auto-close it **only when verified**; anything waiting on you sits in **Action Needed** with a count badge, and the weekly report summarises it all. No silent automation.
+
+![Sample screenshot: universal log receiver — any firewall/router/server log, auto-detect formats, normalised plain-English events](docs/screenshots/16-universal-logs.png)
 
 ## Screenshots
 
@@ -30,9 +32,11 @@ Most portals hide agent work in raw logs. KirraWatch shows it: a visible **Agent
 ![KirraWatch Windows agent install](docs/screenshot-windows-agent-install.png)
 ![KirraWatch agent token help](docs/screenshot-agent-token-help.png)
 
-Live at Rasel's site 27 Dec 2026: LXC 192.168.11.29, UniFi syslog + NetFlow,
-10 agents (9 Linux + Windows HomeHUB), Report/Network Health/Essential Eight,
-Cases, Help Centre, HTTPS own CA, TOTP 2FA, passkey, KirraNAS SSO.
+Live at Rasel's site 27 Dec 2026: dedicated LXC, gateway syslog + flow
+records, 10 agents (9 Linux + Windows), Report/Network Health/Essential
+Eight, Cases, Help Centre, HTTPS own CA, TOTP 2FA, passkey, KirraNAS SSO.
+Universal log ingestion added 28 Dec 2026 (built/pushed; live deploy pending
+owner desktop step).
 
 Feature research/matrix: [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md)
 
@@ -60,23 +64,31 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
 - **Window controls on every section/card**: minimize/collapse, maximize,
   fullscreen, expand/collapse all — state remembered in the browser
 - **SOC panels**: asset inventory (friendly hostname first, IP small;
-  UniFi/Wazuh/agent names then reverse DNS/mDNS; unknown-device plain
+  gateway/endpoint/agent names then reverse DNS/mDNS; unknown-device plain
   warning; summaries for users / managers / board), identity/MFA, patch &
   vulnerability, backup health, weekly plain-English report — branded HTML in a new tab (`/report`),
   professional A4 PDF download (`/api/report.pdf`), text (`/api/report.txt`),
-  response playbooks, UniFi API / Wazuh / KirraBackup integration hooks
-- **Source breakdown**: where data came from (UniFi UDM, Sophos, Wazuh,
-  NetFlow/IPFIX, Suricata, Zeek…), events/blocked per source, last received,
-  devices; source badge on every finding and event
-- Syslog listener, UDP + TCP (default port **5514**, configurable)
-- **NetFlow/IPFIX collector UDP 2055** (v5, v9, IPFIX v10, template-based,
-  15s aggregation): top talkers by data volume, flows in summary/sources.
-  UniFi: CyberSecure → Traffic Logging → NetFlow on, collector = KirraWatch
-  host, port 2055, version 10
-- Parsers: **UniFi UDM (iptables + CEF)**, **Sophos XG/XGS**, **pfSense/OPNsense filterlog**,
-  **Suricata EVE JSON**, **Zeek conn JSON**, **Wazuh manager alerts**
-  (JSON/CEF/ossec syslog: FIM, vulnerability/CVE, auth, rootcheck, SCA),
-  **KirraWatch Agent** direct events, generic syslog fallback
+  response playbooks, gateway-inventory / endpoint-manager / backup integration hooks
+- **Universal log ingestion — any firewall, router or server log:**
+  syslog UDP+TCP **5514** (RFC3164/RFC5424, newline + octet-counted TCP),
+  NetFlow v5/v9 + IPFIX UDP **2055**, sFlow UDP **6343** (sampled = estimate),
+  SNMP traps UDP **1162** (community string never stored), and
+  API/webhook/file import `POST /api/ingest` + `/api/ingest/file`.
+  Formats auto-detect: **CEF, LEEF, key=value, JSON, XML, CSV** (header or
+  headerless), intrusion-detection JSON, network-connection JSON,
+  Windows/Linux device logs, endpoint-manager alerts and KirraWatch Agent
+  events. Categories auto-recognised: firewall, **DNS, DHCP, VPN,
+  RADIUS/login, web/proxy/WAF, email gateway, antivirus/EDR**, intrusion,
+  vulnerability, file-integrity, flow and device. Every event normalises to
+  one schema (device, user, source/destination, action, category, severity,
+  format, plain-English explanation + original raw). **Unknown formats are
+  stored raw and searchable — never dropped.** Optional source allowlist +
+  per-sender rate limit (`ingestion` config); LAN only.
+  Compatibility detail: common vendor log shapes are auto-detected
+  internally — you never pick a brand.
+- **Source breakdown**: where data came from (firewall/gateway, flow
+  records, endpoint manager, server/application logs…), events/blocked per
+  source, last received, devices; source badge on every finding and event
 - Enrichment: severity 1–10, risk, category, **MITRE ATT&CK mapping**,
   service name, public/private scope, threat-intel IP/CIDR matching
 - Visual KirraNAS-style tabs: Overview, Events/Hunt, Cases, **Report**
@@ -108,14 +120,15 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
 - Alert rules v1: block-rate spike, port scan, auth brute force, threat-intel hit,
   possible beaconing, high-risk ports —
   shown in the dashboard, optional webhook POST
-- Demo mode with realistic sample UDM + Sophos events
-- **Wazuh receiving**: manager forwards agent alerts to KirraWatch webhook
-  (`POST /api/wazuh/webhook`, token) or syslog JSON/CEF 5514 — setup guide
-  GUI, downloadable integrator script, test alert (see docs/WAZUH.md)
+- Demo mode with realistic sample universal log events (firewall, DNS, DHCP, VPN, RADIUS, web, email, endpoint, unknown raw)
+- **Endpoint-manager receiving**: manager forwards agent alerts to the
+  KirraWatch webhook (token) or syslog JSON/CEF 5514 — setup guide GUI,
+  downloadable integrator script, test alert (compatibility detail in
+  docs/WAZUH.md)
 - **KirraWatch Agent** (`agent/`): lightweight Windows/Linux/macOS direct
   agent — heartbeat inventory, patch, antivirus, firewall, login, FIM,
   token + TLS, tray/status GUI, sample installers
-- Optional **Wazuh** auto-configuration: one-click install, CEF event forwarding, agent commands (see below)
+- Optional endpoint-manager auto-configuration: one-click install, CEF event forwarding, agent commands (see below)
 
 ## Quick install (Debian/Ubuntu)
 
@@ -148,7 +161,7 @@ cp config.example.json config.json   # edit as needed
 python3 app.py                       # https://kirrawatch.local:9443/ + http://localhost:8767/ redirect
 ```
 
-> LAN only — never port-forward 8767/9443/5514/2055. First run: setup wizard at `/setup`, then Settings → Security: trust CA, enable 2FA/passkey. Behind KirraNAS, landing-page login + signed SSO headers sign you in; local login is fallback.
+> LAN only — never port-forward 8767/9443/5514/2055/6343/1162. First run: setup wizard at `/setup`, then Settings → Security: trust CA, enable 2FA/passkey. Behind KirraNAS, landing-page login + signed SSO headers sign you in; local login is fallback.
 
 ## Quick start
 
@@ -159,17 +172,26 @@ python3 app.py            # real use; copy config.example.json to config.json fi
 
 Open `https://kirrawatch.local:9443/` (CA trusted, hostname in DNS/hosts).
 
-## Point your firewall at it
+## Point any device at it
 
-Use the KirraWatch host's LAN IP and port 5514 (or 514 if you set
-`syslog_port: 514` and run with permission to bind low ports).
+Use the KirraWatch host's LAN IP. No brand to pick — formats auto-detect.
 
-- **UniFi UDM:** Settings → System → Advanced → Remote Logging / Syslog:
-  enable, server = KirraWatch IP, port = 5514. Enable traffic/threat
-  logging categories you want.
-- **Sophos XG/XGS:** System services → Log settings → Syslog servers:
-  add KirraWatch IP, port 5514, UDP; select Firewall, IPS, Authentication
-  and other log types to forward.
+- **Any firewall / router / switch / server / NAS / application:**
+  remote syslog → KirraWatch IP, UDP or TCP port **5514**. Enable the log
+  categories you want (traffic, threat/intrusion, authentication, DNS,
+  DHCP, VPN, web, email…). CEF/LEEF/key=value/JSON/XML/CSV inside syslog
+  are recognised automatically.
+- **Traffic flow:** NetFlow/IPFIX exporter → UDP **2055**;
+  sFlow exporter → UDP **6343** (sampled figures are estimates).
+- **Device status:** SNMP trap destination → UDP **1162**.
+- **API / webhook / file import:** `POST /api/ingest` (or
+  `/api/ingest/file?filename=logs.csv`) with header
+  `X-KirraWatch-Token: <ingestion.api_token or agent token>`, body JSON /
+  NDJSON / CSV / XML / plain log lines. Response counts events by format
+  and category.
+- **Safety:** LAN only, never port-forward receiver ports. Restrict
+  senders with `ingestion.allowed_sources` (IPs/CIDRs) and tune
+  `ingestion.rate_limit_per_minute` if a device is noisy.
 
 ## Docker
 
@@ -185,8 +207,9 @@ copy this repo into the container, then run `lxc/install-in-lxc.sh` inside.
 
 ## Configuration
 
-See `config.example.json`: web/syslog ports, UDP/TCP toggles, database
-path, retention days, webhook URL, alert thresholds.
+See `config.example.json`: web/syslog/flow/trap ports, UDP/TCP toggles,
+ingestion allowlist/rate-limit/API token, database path, retention days,
+webhook URL, alert thresholds.
 
 ## API
 
@@ -195,7 +218,8 @@ path, retention days, webhook URL, alert thresholds.
 - `GET /api/wazuh`, `GET /api/wazuh/health` — Wazuh status/health
 - `GET /api/wazuh/setup`, `GET /api/wazuh/integrator.py` — receiver setup guide/script
 - `POST /api/wazuh/install|settings|test|receiver-test` — guarded (same-site header/referer)
-- `POST /api/wazuh/webhook` — Wazuh manager alerts (JSON/list/NDJSON/CEF/syslog), `X-KirraWatch-Token`
+- `POST /api/ingest`, `POST /api/ingest/file` — universal log import (JSON/NDJSON/CSV/XML/plain), `X-KirraWatch-Token`; returns received + formats + categories
+- `POST /api/wazuh/webhook` — endpoint-manager alerts (JSON/list/NDJSON/CEF/syslog), `X-KirraWatch-Token` (compatibility path)
 - `POST /api/agent/heartbeat`, `POST /api/agent/events` — KirraWatch Agent direct, `X-KirraWatch-Token`
 - `POST /api/agent/token/show` — reveal existing agent token, signed-in admin + admin password only, `no-store`
 
@@ -206,9 +230,9 @@ your firewall logs. Do not port-forward it. Add a reverse proxy with
 authentication before any wider exposure. Syslog is unauthenticated by
 nature — only accept it from your own network.
 
-## Wazuh (optional advanced SIEM)
+## Endpoint security manager (optional advanced SIEM)
 
-KirraWatch is the plain-English everyday view; [Wazuh](https://wazuh.com) adds
+KirraWatch is the plain-English everyday view; an endpoint security manager adds
 full SIEM/XDR: agents, file-integrity monitoring, vulnerability
 detection and compliance. The dashboard has a **Wazuh panel** that
 auto-configures the connection — no manual wiring:
@@ -246,7 +270,7 @@ syslog. Demo mode shows the panel with sample status and sends nothing.
 
 ## Roadmap
 
-OIDC/KirraNAS SSO, MISP feed sync, file import, email alerts, geo lookup,
+OIDC/KirraNAS SSO, threat-intel feed sync, geo lookup,
 saved searches, Splunk HEC / Graylog GELF forwarding, Sigma rule import.
 
 ## License

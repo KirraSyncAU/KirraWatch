@@ -35,7 +35,7 @@ warning needs follow-up — not for every blocked log (blocked = stopped, good).
 3. Severity: **critical** = serious allowed/active, **high** = repeated,
    **medium** = review, **low** = tidy-up.
 4. Assignee/owner and due date.
-5. Device/hostname and source (e.g. UniFi UDM, Wazuh, KirraWatch Agent).
+5. Device/hostname and source (e.g. Firewall / gateway, endpoint manager, KirraWatch Agent).
 6. Evidence: event time, source/destination IPs, port, screenshot or report
    reference. Find it first in **Events / Hunt**.
 7. First note: what happened and your first check. Click **Create case**.
@@ -99,7 +99,7 @@ warning needs follow-up — not for every blocked log (blocked = stopped, good).
    stops together suggest WAN/ISP/gateway; client disconnect clusters suggest
    DHCP/session/AP roaming.
 3. Click **Show disconnect logs in Events/Hunt** to verify yourself.
-4. Follow the action: UniFi WAN, AP roaming, DHCP lease, ISP.
+4. Follow the action: gateway WAN, AP roaming, DHCP lease, ISP.
 
 ## 7. Essential Eight — where you stand
 
@@ -111,11 +111,11 @@ warning needs follow-up — not for every blocked log (blocked = stopped, good).
 
 ## 8. Data sources — where data came from
 
-- **UniFi UDM — Syslog CEF:** security diary messages from the gateway
+- **Firewall/gateway — syslog:** security diary messages (CEF/LEEF/key=value/JSON/XML/CSV auto-detect)
   (blocked threats, P2P blocks, admin activity). Port **5514**.
 - **NetFlow/IPFIX:** traffic summaries like a phone bill — who talked to
   whom, how much data. Port **2055**.
-- **Wazuh:** endpoint alerts forwarded by the Wazuh manager (file changes,
+- **Endpoint manager:** endpoint alerts forwarded by the manager (file changes,
   vulnerabilities, logins).
 - **KirraWatch Agent:** device health sent direct (hostname, patch,
   antivirus, firewall, logins).
@@ -125,10 +125,10 @@ IP/port/firewall, then send a test event.
 
 ## 9. Integrations — connect a source
 
-1. **UniFi:** System Logging/SIEM server = KirraWatch IP, port 5514;
+1. **Any firewall/router/server:** remote syslog server = KirraWatch IP, port 5514 (UDP/TCP); flow export 2055, sFlow 6343, SNMP traps 1162; API/file import `/api/ingest`;
    CyberSecure → Traffic Logging → NetFlow collector = KirraWatch IP,
    port 2055. Apply, Send Test Event.
-2. **Wazuh:** manager forwards alerts to KirraWatch webhook/syslog — follow
+2. **Endpoint manager:** manager forwards alerts to KirraWatch webhook/syslog — follow
    the Integrations setup guide in the portal.
 3. **KirraWatch Agent:** install on Windows/Linux/macOS; enter server URL
    (`http://<kirrawatch-ip>:8767`) and the existing token. To find it:

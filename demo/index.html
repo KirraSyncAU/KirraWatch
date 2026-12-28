@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>KirraWatch — Live Demo (sample data)</title>
-<meta name="description" content="Try KirraWatch before you install: plain-English SIEM/SOC demo with sample data. Investigate, Cases, Agent Actions, Action Needed, weekly report.">
+<meta name="description" content="Try KirraWatch before you install: monitor any firewall, router or server log in plain English. Investigate, Cases, Agent Actions, auto-patch, weekly report — sample data.">
 <style>
 :root{--bg:#0f172a;--card:#1e293b;--card2:#16213a;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--green:#22c55e;--amber:#f59e0b;--red:#ef4444;--border:#334155}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
@@ -43,7 +43,7 @@ html{scroll-behavior:smooth}
 <div class="demo-banner">🧪 DEMO — SAMPLE DATA ONLY · Nothing here is real · No device is patched or rebooted · Resets on reload</div>
 <header id="top">
   <h1>🛡️ KirraWatch <span class="sub">— Live Demo</span></h1>
-  <p class="sub"><b>Enterprise-grade SIEM / SOC, simplified.</b> Plain-English security anyone can act on. Click around — this is how the real portal feels, with invented demo devices.</p>
+  <p class="sub"><b>Monitor any firewall, router or server log in plain English.</b> Enterprise-grade SIEM / SOC, simplified — Investigate, Cases, Agent Actions, auto-patch, weekly report. Click around — this is how the real portal feels, with invented demo devices.</p>
   <div class="row"><span>▶ Try before you install · <a href="https://github.com/KirraSyncAU/KirraWatch">GitHub</a> · MIT · By Kirra Sync AU</span>
   <span><button class="ghost" onclick="shareDemo()">🔗 Share demo</button></span></div>
   <p><input type="search" id="search" placeholder="🔎 Search this demo… (try: patch, case, reboot)" aria-label="Search demo" oninput="filterCards(this.value)"></p>
@@ -134,6 +134,18 @@ html{scroll-behavior:smooth}
   <button onclick="toast('Sample only — demo sends no email/Telegram/webhook')">Send test (sample)</button>
 </section>
 
+<section class="card searchable" id="universal-logs" data-k="universal logs any firewall router server syslog cef leef json csv dns dhcp vpn radius web email edr sflow snmp api import">
+  <h2>🌐 Universal logs — any firewall, router or server (sample)</h2>
+  <p class="sub">No brand to pick. Point a device at KirraWatch; the format auto-detects and every event is explained the same way. This demo receives nothing.</p>
+  <table><tr><th>Receiver</th><th>What arrives</th><th>Plain English</th></tr>
+  <tr><td>Syslog 5514 UDP/TCP</td><td>CEF · LEEF · key=value · JSON · XML · CSV</td><td>Security diary from any device</td></tr>
+  <tr><td>Flow 2055 / sFlow 6343</td><td>NetFlow/IPFIX · sampled sFlow</td><td>Traffic summary like a phone bill</td></tr>
+  <tr><td>SNMP traps 1162</td><td>Link/hardware status</td><td>Check the named device if it repeats</td></tr>
+  <tr><td>API / file import</td><td>JSON · NDJSON · CSV · XML · plain lines</td><td>Server/app/cloud logs with a token</td></tr></table>
+  <p>Categories explained automatically: <span class="badge b-blue">DNS</span> <span class="badge b-blue">DHCP</span> <span class="badge b-blue">VPN</span> <span class="badge b-blue">RADIUS/login</span> <span class="badge b-blue">web/WAF</span> <span class="badge b-blue">email</span> <span class="badge b-blue">antivirus/EDR</span></p>
+  <p class="sub">Unknown format? Stored raw and searchable — never dropped. LAN only, source allowlist + rate limit available.</p>
+</section>
+
 <section class="card searchable" id="install" data-k="install github download windows exe msi linux">
   <h2>Like the feel? Install the real thing</h2>
   <p>LAN-only, open source (MIT), no subscription. Linux portal + Windows/Linux agents (EXE/MSI build kit included).</p>
@@ -149,7 +161,7 @@ html{scroll-behavior:smooth}
   <a href="#overview" id="menuAction">⚠ Action Needed (<span id="menuCount">2</span>)</a>
   <a href="#overview" aria-current="page">Overview</a><a href="#events">Events / Hunt</a>
   <a href="#cases">Cases</a><a href="#agent-actions">Agent Actions</a>
-  <a href="#report">Weekly Report</a><a href="#notifications">Notifications</a><a href="#install">Install</a>
+  <a href="#report">Weekly Report</a><a href="#universal-logs">Universal Logs</a><a href="#notifications">Notifications</a><a href="#install">Install</a>
   <a href="#" onclick="toggleMenu();return false">✕ Close</a>
 </nav>
 <div class="dock">
@@ -172,7 +184,7 @@ function shareDemo(){var url=location.href;if(navigator.share){navigator.share({
 function investigate(kind){var b=document.getElementById('investigateBox');b.classList.remove('hidden');
  b.innerHTML=kind==='patch'
  ?'<div class="warn red"><b>🔎 Investigation — security updates (sample)</b><p><b>Verdict:</b> demo-office-pc (192.0.2.41) is missing 6 security updates. Not hacked — just unpatched, which is how most break-ins start.</p><p class="mono">first seen Mon 09:12 · severity high · source KirraWatch Agent — demo-office-pc · evidence 6 update records</p><p><b>What to do next:</b> 1) Patch now (sample below) 2) Confirm reboot 3) Case auto-closes after re-scan verifies 0 pending.</p><button onclick="showPatch()">Patch now (sample)</button> <button class="ghost" onclick="createCase(\'Patch demo-office-pc\')">Create Case</button></div>'
- :'<div class="warn"><b>🔎 Investigation — unknown device (sample)</b><p><b>Verdict:</b> demo-unknown (192.0.2.77) joined Wi-Fi at 09:41, only browsed the web, nothing suspicious yet. If it is not yours, block it and change the Wi-Fi password.</p><p class="mono">first seen 09:41 · 38 connections · all allowed web traffic · source UniFi (sample)</p><button onclick="createCase(\'Unknown device demo-unknown\')">Create Case</button></div>';
+ :'<div class="warn"><b>🔎 Investigation — unknown device (sample)</b><p><b>Verdict:</b> demo-unknown (192.0.2.77) joined Wi-Fi at 09:41, only browsed the web, nothing suspicious yet. If it is not yours, block it and change the Wi-Fi password.</p><p class="mono">first seen 09:41 · 38 connections · all allowed web traffic · source Firewall / gateway (sample)</p><button onclick="createCase(\'Unknown device demo-unknown\')">Create Case</button></div>';
  b.scrollIntoView({behavior:'smooth',block:'nearest'})}
 function createCase(title){caseSeq++;var d=document.createElement('details');d.open=true;
  d.innerHTML='<summary><b>CASE-'+caseSeq+' · '+title+'</b> <span class="badge b-blue">open (sample)</span></summary><ul class="check"><li>☐ Confirm this is expected</li><li>☐ Apply mitigation suggestion</li><li>☐ Verify fixed — then auto-close</li></ul><p class="sub">Evidence, device, time and mitigation were filled in automatically. Duplicate guard: an existing open Case for the same device opens instead.</p>';

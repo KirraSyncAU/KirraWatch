@@ -216,7 +216,7 @@ from real patching evidence once real devices are enabled.
 
 ## 9. Onboarding a new device agent (naming standard)
 
-- [ ] Friendly hostname set on device/UniFi first (name users recognise)
+- [ ] Friendly hostname set on device/router first (name users recognise)
 - [ ] Agent installed; server URL + existing token (never generate a
       replacement token for a normal install — it breaks installed agents)
 - [ ] Portal shows `KirraWatch Agent — hostname (IP)` in sources/assets
@@ -246,9 +246,9 @@ from real patching evidence once real devices are enabled.
 | Dry-run empty | No updates / agent not reporting | Check agent heartbeat, package lists refresh |
 | Case not auto-closed | A guard failed (see timeline) | Clear blocker: reboot/re-scan/health, then verify |
 | Reboot popup keeps returning | Snooze expired, still pending | Confirm reboot or snooze with owner-agreed window |
-| Agent label shows IP only | Hostname unknown | Rename in UniFi/device; check reverse DNS/agent name |
+| Agent label shows IP only | Hostname unknown | Rename in router/gateway/device; check reverse DNS/agent name |
 | Job rejected: signature/expiry/replay | Key rotated, clock skew, replayed job | Issue fresh job; check device time; re-pair if key revoked |
-| Device offline after patch | Service/network failure | Console/UniFi check, snapshot restore per §7, keep case open |
+| Device offline after patch | Service/network failure | Console/gateway check, snapshot restore per §7, keep case open |
 | Weekly counts look wrong | Sample actions mixed with real | Filter Agent Actions; sample rows are labelled sample |
 
 ## 12. Notifications SOP (email / Telegram / webhook)
@@ -281,3 +281,50 @@ Troubleshooting: email login failed = App Password/SMTP AUTH; Telegram
 401 = bot token, chat not found = message bot first / wrong chat ID;
 webhook non-2xx = receiver URL/payload rules; nothing arrives = channel
 off, event unticked, or queue rate-limited (Agent Actions says which).
+
+
+## 13. Universal log ingestion SOP (any firewall/router/server)
+
+Headline function: monitor any firewall, router or server log in plain
+English. Brand parsers are internal auto-detect only; never present a
+brand list as the product scope.
+
+Receivers (LAN only, never port-forward):
+
+| Receiver | Port | Formats |
+|---|---|---|
+| Syslog UDP+TCP | 5514 | RFC3164, RFC5424, octet-counted TCP; CEF, LEEF, key=value, JSON, XML, CSV |
+| NetFlow/IPFIX UDP | 2055 | v5, v9, IPFIX v10 (template-based, 15s aggregation) |
+| sFlow UDP | 6343 | v5 flow samples (sampled estimates, 15s aggregation) |
+| SNMP traps UDP | 1162 | v1/v2c trap/inform; community string never stored |
+| API/webhook/file | 8767/9443 | `POST /api/ingest`, `/api/ingest/file` — JSON/NDJSON/CSV/XML/plain + `X-KirraWatch-Token` |
+
+Normalised schema: device, user, source/destination IP+port, action,
+category (firewall/DNS/DHCP/VPN/RADIUS/web/email/endpoint/intrusion/
+vulnerability/file-integrity/flow/device), severity, format, plain-English
+explanation, original raw. Unknown = stored raw + searchable, never dropped.
+
+Onboarding checklist:
+
+- [ ] Sender identified (device, owner, expected log categories, volume)
+- [ ] `ingestion.allowed_sources` includes the sender IP/CIDR (recommended);
+      rate limit reviewed for noisy senders
+- [ ] Test event sent; Overview source card shows recent last-received with
+      generic source label; Events/Hunt finds device/user/category/format
+- [ ] Investigate + Create Case checked on a sample event from the source
+- [ ] Retention/privacy reviewed (usernames, DNS, email metadata); access
+      limited to admins; receiver ports confirmed not port-forwarded
+- [ ] API token set (`ingestion.api_token`) before API/file import use;
+      rotate on staff change; never in chat/screenshots
+- [ ] Weekly: unknown-format volume reviewed; add parser pack if a new
+      format is frequent; spot-check category/severity accuracy
+
+Troubleshooting: nothing arrives = sender IP/port/protocol, allowlist,
+rate limit, host firewall; arrives as unknown = search raw text, capture a
+redacted sample line for a parser; flow bytes look estimated = sFlow/NetFlow
+sampling; trap missing detail = sender MIB/varbinds, check raw OID pairs.
+Honest limits: SNMP is trap-receive only (no polling/MIB walks yet);
+cloud/SaaS logs arrive via API/webhook/file import, no native cloud
+connectors yet; syslog TLS is planned, use LAN + allowlist meanwhile.
+
+![Sample screenshot: universal log receiver ports/formats and normalised schema](screenshots/16-universal-logs.png)

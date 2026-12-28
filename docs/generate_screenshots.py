@@ -342,4 +342,25 @@ s.callout(1, 40, 116); s.callout(2, 64, 230)
 s.text(40, 700, "1  Pick channels + events.   2  Test each channel; secrets masked/encrypted.", 15, True, GOLD, 112)
 s.save("15-notifications.png", "notifications settings, secrets masked")
 
+# 16 universal logs
+s = Shot("Integrations", "Universal log receiver — any device log")
+y = s.card(40, 116, 1160, 520, "Monitor any firewall, router or server log in plain English")
+y = s.text(64, y, "Investigate · Cases · Agent Actions · Auto-patch · Weekly report — same for every source.", 18, True, GOLD, 94)
+rows = [
+    ("Syslog UDP/TCP 5514", "RFC3164 + RFC5424 · CEF · LEEF · key=value · JSON · XML · CSV auto-detect"),
+    ("Flow UDP 2055 / 6343", "NetFlow v5/v9 + IPFIX · sFlow sampled (estimate)"),
+    ("SNMP traps UDP 1162", "Link/hardware status · community string never stored"),
+    ("API / file import", "POST /api/ingest — JSON, NDJSON, CSV, XML, plain lines + token"),
+]
+y += 10
+for title, detail in rows:
+    x = s.badge(64, y, title, PURPLE)
+    y = s.text(64, y + 38, detail, 16, False, INK, 96)
+    y += 12
+y = s.text(64, y + 4, "Normalised: device · user · source/destination · action · category (DNS/DHCP/VPN/RADIUS/web/email/EDR) · severity · plain explanation. Unknown format kept raw + searchable — never dropped.", 16, True, GOLD, 96)
+s.callout(1, 40, 116)
+s.text(40, 688, "1  Point any device at KirraWatch — no brand to pick. LAN only, allowlist + rate limit available.", 15, True, GOLD, 112)
+s.save("16-universal-logs.png", "universal log receiver, sample data")
+
+
 print("done", len(os.listdir(OUT)))

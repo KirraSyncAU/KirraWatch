@@ -28,7 +28,7 @@ class T2(unittest.TestCase):
   line='Dec 27 UCG CEF:0|Ubiquiti|UniFi Network|11|201|Threat Detected and Blocked|9|proto=TCP spt=28974 dpt=6881 act=blocked UNIFIpolicyName=P2P dst=70.23.138.240 UNIFIsrcClientHostname=KIRRA-HPTV UNIFIdstRegion=US UNIFIipsSignature=GPL P2P BitTorrent transfer msg=blocked'
   e=app.parse_line(line)
   self.assertEqual((e["vendor"],e["source"],e["device"],e["dst_port"],e["category"]),
-                   ("unifi","UniFi UDM","KIRRA-HPTV",6881,"p2p"))
+                   ("unifi","Firewall / gateway","KIRRA-HPTV",6881,"p2p"))
  def test_summary_and_sources(self):
   with tempfile.TemporaryDirectory() as d:
    st=app.Store(os.path.join(d,"t.db"))
@@ -39,7 +39,7 @@ class T2(unittest.TestCase):
    self.assertEqual(s["status"],"amber"); self.assertTrue(s["action_needed"])
    self.assertTrue(any("torrent" in w["title"].lower() for w in s["warnings"]))
    labels=[x["label"] for x in s["sources"]]
-   self.assertIn("UniFi UDM",labels); self.assertIn("NetFlow/IPFIX",labels)
+   self.assertIn("Firewall / gateway",labels); self.assertIn("NetFlow/IPFIX",labels)
    self.assertEqual(s["top_talkers"][0]["k"],"192.168.1.50")
    self.assertEqual(st.query("SELECT COUNT(*) c FROM events")[0]["c"],2)
  def test_netflow_v5_v9_ipfix(self):
@@ -102,11 +102,11 @@ class T5(unittest.TestCase):
    st.add(app.netflow_event({"version":10,"src_ip":"192.168.1.50","dst_ip":"8.8.8.8","src_port":51000,"dst_port":443,"protocol_num":6,"bytes":5000,"packets":4},"192.168.1.1"))
    s=app.plain_summary(st)
    by={x["label"]:x for x in s["sources"]}
-   self.assertEqual(by["UniFi UDM"]["data_type"],"Syslog CEF")
-   self.assertIn("security diary",by["UniFi UDM"]["meaning"].lower())
+   self.assertEqual(by["Firewall / gateway"]["data_type"],"Syslog CEF")
+   self.assertIn("security diary",by["Firewall / gateway"]["meaning"].lower())
    self.assertIn("NetFlow/IPFIX",by["NetFlow/IPFIX"]["data_type"])
    terms={g["term"] for g in s["glossary"]}
-   self.assertTrue(any("NetFlow" in t for t in terms)); self.assertTrue(any("CEF"==t for t in terms))
+   self.assertTrue(any("NetFlow" in t for t in terms)); self.assertTrue(any("CEF" in t for t in terms))
    self.assertGreaterEqual(app.PAGE.count("What is this?"),12)
 
 class T6(unittest.TestCase):
@@ -161,7 +161,7 @@ class T9(unittest.TestCase):
   vuln=app.parse_line(json.dumps({"rule":{"level":12,"description":"Vuln","groups":["vulnerability-detector"]},
    "agent":{"name":"KIRRA-HPTV","ip":"192.168.11.50"},
    "data":{"vulnerability":{"cve":"CVE-2026-1234","severity":"Critical","package":{"name":"openssl","version":"3.0"}}}}))
-  self.assertEqual((vuln["vendor"],vuln["source"],vuln["device"],vuln["category"]),("wazuh","Wazuh","KIRRA-HPTV","vulnerability"))
+  self.assertEqual((vuln["vendor"],vuln["source"],vuln["device"],vuln["category"]),("wazuh","Endpoint security manager","KIRRA-HPTV","vulnerability"))
   self.assertGreaterEqual(vuln["severity"],8); self.assertIn("CVE-2026-1234",vuln["message"])
   fim=app.parse_line(json.dumps({"rule":{"level":7,"description":"File modified","groups":["syscheck"]},
    "agent":{"name":"nas1","ip":"192.168.11.3"},"syscheck":{"path":"/etc/passwd","event":"modified"}}))
@@ -185,7 +185,7 @@ class T9(unittest.TestCase):
      "events":[{"kind":"patch","severity":6,"message":"12 updates pending"}]}).encode(),"agent")
    self.assertEqual(n,2)
    s=app.plain_summary(st); labels=[x["label"] for x in s["sources"]]
-   self.assertIn("Wazuh",labels); self.assertIn("KirraWatch Agent",labels)
+   self.assertIn("Endpoint security manager",labels); self.assertIn("KirraWatch Agent",labels)
    self.assertTrue(any("file" in w["title"].lower() for w in s["warnings"]))
    guide=app.wazuh_setup_guide(app.DEFAULT_CONFIG,"192.168.11.9")
    self.assertIn("/api/wazuh/webhook",guide["webhook_url"]); self.assertIn("does not",guide["plain"])
@@ -1129,3 +1129,116 @@ class T23(unittest.TestCase):
    demo=open(os.path.join(base,"demo/index.html")).read()
    self.assertIn('id="notifications"',demo)
    self.assertEqual(demo,open(os.path.join(base,"docs/demo/index.html")).read())
+
+
+class T24(unittest.TestCase):
+ def test_universal_log_ingestion_all_formats(self):
+  import socket,struct,threading,urllib.request,urllib.error
+  from http.server import ThreadingHTTPServer
+  samples={
+   "syslog3164":("<134>Dec 28 13:00:00 demo-fw firewall: action=blocked src_ip=192.0.2.5 dst_ip=198.51.100.9 dst_port=443 user=rasel message=\"web blocked\"","syslog RFC3164","blocked"),
+   "syslog5424":("<134>1 2026-12-28T13:00:00Z demo-fw firewall 1 - - action=blocked src_ip=192.0.2.5 dst_ip=198.51.100.9 dst_port=443 user=rasel message=\"web blocked\"","syslog RFC5424","blocked"),
+   "cef":("CEF:0|Vendor|Firewall|1|100|Blocked|7|src=192.0.2.5 dst=198.51.100.9 dpt=22 act=blocked suser=rasel","CEF","blocked"),
+   "leef":("LEEF:1.0|Vendor|Firewall|1|auth|\tsrc=192.0.2.5\tdst=198.51.100.9\tdstPort=443\tusrName=rasel\tmsg=login failed","LEEF","blocked"),
+   "kv":("category=dns action=blocked src_ip=192.0.2.5 dst_ip=198.51.100.53 dst_port=53 message=\"DNS query blocked\"","key=value","blocked"),
+   "json":(json.dumps({"category":"vpn","action":"allowed","user":"rasel","src_ip":"203.0.113.44","message":"VPN login succeeded"}),"JSON","allowed"),
+   "xml":("<event><category>dhcp</category><action>allowed</action><device>demo-router</device><message>DHCP lease renewed</message></event>","XML","allowed"),
+   "csv":("2026-12-28,192.0.2.5,198.51.100.9,51000,443,TCP,blocked,web","CSV","blocked"),
+   "ids":(json.dumps({"event_type":"alert","src_ip":"203.0.113.9","dest_ip":"192.0.2.10","src_port":40000,"dest_port":443,"proto":"TCP","alert":{"signature":"ET SCAN sample","action":"blocked"}}),"JSON (EVE)","blocked"),
+   "conn":(json.dumps({"id.orig_h":"192.0.2.5","id.resp_h":"198.51.100.9","id.orig_p":51000,"id.resp_p":443,"proto":"tcp","service":"ssl"}),"JSON (conn)","info"),
+   "windows":("EventID=4625 An account failed to log on Account Name: rasel Source Network Address: 203.0.113.44","Windows Event Log","blocked"),
+   "linux":("Dec 28 13:00:00 demo-server sshd[123]: Failed password for invalid user admin from 203.0.113.44 port 51000 ssh2","Linux auth log","blocked"),
+   "unknown":("totally unknown diary line from demo-router: something happened","plain text","info"),
+  }
+  for name,(line,fmt,action) in samples.items():
+   e=app.parse_line(line)
+   self.assertIn(fmt,e["format"],(name,e)); self.assertEqual(e["action"],action,(name,e))
+   for k in ("vendor","source","device","user_name","src_ip","dst_ip","category","severity","format","explanation","raw"):
+    self.assertIn(k,e,(name,k))
+   self.assertTrue(e["explanation"] and e["raw"]==line)
+  cats={}
+  for line in [
+    'category=dns action=blocked message="DNS query blocked"',
+    'category=dhcp action=allowed message="DHCP lease renewed"',
+    'category=vpn action=allowed message="VPN login succeeded"',
+    'category=radius action=blocked message="RADIUS access-reject login failed"',
+    'category=web action=blocked message="WAF blocked web attack"',
+    'category=email action=blocked message="Email gateway quarantined phishing"',
+    'category=endpoint action=blocked message="Antivirus quarantined malware"']:
+   e=app.parse_line(line); cats[e["category"]]=e
+  self.assertEqual(set(cats),{"dns","dhcp","vpn","radius","web","email","endpoint"})
+  # unknown stored raw + searchable fields in DB
+  with tempfile.TemporaryDirectory() as td:
+   st=app.Store(os.path.join(td,"t.db"))
+   detail=app.ingest_payload_detailed(st,b"src_ip,dst_ip,dst_port,action,category,user,message\n192.0.2.5,198.51.100.9,443,blocked,web,rasel,WAF blocked\nunknown raw diary xyzzy\n","universal",sender_ip="192.0.2.1")
+   self.assertEqual(detail["received"],2); self.assertIn("CSV (header)",detail["formats"])
+   rows=st.query("SELECT format,user_name,category,explanation,raw FROM events ORDER BY id")
+   self.assertEqual(rows[0]["user_name"],"rasel"); self.assertIn("xyzzy",rows[1]["raw"])
+   self.assertTrue(all(r["explanation"] for r in rows))
+   xml=app.ingest_payload_detailed(st,b"<events><event><category>dns</category><message>DNS blocked</message></event><event><category>vpn</category><message>VPN up</message></event></events>")
+   self.assertEqual(xml["received"],2); self.assertEqual(set(xml["categories"]),{"dns","vpn"})
+   # guard: allowlist + rate limit + size
+   guard=app.IngestGuard({"ingestion":{"allowed_sources":["192.0.2.0/24"],"rate_limit_per_minute":2,"max_message_bytes":100}})
+   self.assertTrue(guard.allow("192.0.2.5",10)); self.assertTrue(guard.allow("192.0.2.5",10))
+   self.assertFalse(guard.allow("192.0.2.5",10)); self.assertFalse(guard.allow("198.51.100.5",10))
+   self.assertFalse(guard.allow("192.0.2.6",101)); self.assertGreaterEqual(guard.dropped,3)
+   # sFlow v5 mock packet: Ethernet/IP/UDP header sample, sampling 10
+   ip_hdr=bytes([0x45,0])+struct.pack("!HHHBBH",40,1,0,64,17,0)+socket.inet_aton("192.0.2.5")+socket.inet_aton("198.51.100.53")
+   udp_hdr=struct.pack("!HHHH",51000,53,20,0)
+   pkt=b"\x00"*12+struct.pack("!H",0x0800)+ip_hdr+udp_hdr
+   rec=struct.pack("!IIII",1,len(pkt),0,len(pkt))+pkt
+   record=struct.pack("!II",1,len(rec))+rec
+   sample_body=struct.pack("!IIIIIIII",1,1,10,100,0,1,2,1)+record
+   sample=struct.pack("!II",1,len(sample_body))+sample_body
+   datagram=struct.pack("!II",5,1)+socket.inet_aton("192.0.2.1")+struct.pack("!IIII",0,1,1000,1)+sample
+   flows=app.parse_sflow_packet(datagram,"192.0.2.1")
+   self.assertEqual(len(flows),1); self.assertEqual((flows[0]["dst_port"],flows[0]["sampling_rate"]),(53,10))
+   self.assertEqual(app.sflow_event(flows[0])["format"],"sFlow v5")
+   # SNMP v2c trap mock; community must not be stored
+   def ber(tag,body): return bytes([tag,len(body)])+body
+   def oid(parts):
+    out=bytes([parts[0]*40+parts[1]])
+    for x in parts[2:]:
+     enc=[x&0x7f]; x>>=7
+     while x: enc.insert(0,0x80|(x&0x7f)); x>>=7
+     out+=bytes(enc)
+    return ber(0x06,out)
+   vb=ber(0x30,oid([1,3,6,1,6,3,1,1,4,1,0])+oid([1,3,6,1,6,3,1,1,5,3]))
+   pdu=ber(0xa7,ber(0x02,b"\x01")+ber(0x02,b"\x00")+ber(0x02,b"\x00")+ber(0x30,vb))
+   trap=ber(0x30,ber(0x02,b"\x01")+ber(0x04,b"secret-community")+pdu)
+   ev=app.parse_snmp_trap(trap,"192.0.2.2")
+   self.assertEqual(ev["category"],"device"); self.assertIn("linkDown",ev["message"]+ev["raw"])
+   self.assertNotIn("secret-community",ev["raw"]+ev["message"])
+   # API ingest token + formats/categories response (mock HTTP, no external send)
+   cfg=dict(app.DEFAULT_CONFIG); cfg["ingestion"]={**app.DEFAULT_CONFIG["ingestion"],"api_token":"ingest-secret"}
+   cfg["_ingest_guard"]=app.IngestGuard(cfg)
+   srv=ThreadingHTTPServer(("127.0.0.1",0),app.make_handler(st,cfg))
+   threading.Thread(target=srv.serve_forever,daemon=True).start()
+   try:
+    base=f"http://127.0.0.1:{srv.server_address[1]}"
+    req=urllib.request.Request(base+"/api/ingest",data=b'{"category":"email","action":"blocked","message":"phishing quarantined"}\nunknown api diary\n',
+      headers={"X-KirraWatch-Token":"ingest-secret","Content-Type":"application/x-ndjson"},method="POST")
+    with urllib.request.urlopen(req,timeout=5) as r: body=json.loads(r.read())
+    self.assertEqual(body["received"],2); self.assertIn("JSON",body["formats"])
+    bad=urllib.request.Request(base+"/api/ingest",data=b"{}",headers={"X-KirraWatch-Token":"wrong"},method="POST")
+    with self.assertRaises(urllib.error.HTTPError) as cm: urllib.request.urlopen(bad,timeout=5)
+    self.assertEqual(cm.exception.code,401)
+   finally: srv.shutdown()
+  # headline copy function-first, brands only internal/lower compatibility
+  base=os.path.dirname(os.path.abspath(app.__file__))
+  readme=open(os.path.join(base,"README.md")).read(); demo=open(os.path.join(base,"demo/index.html")).read()
+  for frag in ["Monitor any firewall, router or server log in plain English","Universal log ingestion",
+               "Unknown formats are","/api/ingest","sFlow","SNMP traps"]:
+   self.assertIn(frag,readme)
+  self.assertIn("Monitor any firewall, router or server log in plain English",demo)
+  self.assertIn('id="universal-logs"',demo)
+  self.assertEqual(demo,open(os.path.join(base,"docs/demo/index.html")).read())
+  for brand in ("UniFi","Sophos"):
+   self.assertNotIn(brand,readme); self.assertNotIn(brand,demo); self.assertNotIn(brand,app.PAGE)
+   self.assertNotIn(brand,app.help_html())
+  self.assertIn("help-16-universal-logs.png",app.help_html())
+  for rel in ["assets/help-16-universal-logs.png","docs/screenshots/16-universal-logs.png",
+              "docs/END-USER-GUIDE.md","docs/TECH-SOP.md"]:
+   self.assertTrue(os.path.getsize(os.path.join(base,rel))>1000,rel)
+  self.assertIn("Universal logs",open(os.path.join(base,"docs/END-USER-GUIDE.md")).read())
+  self.assertIn("Universal log ingestion SOP",open(os.path.join(base,"docs/TECH-SOP.md")).read())

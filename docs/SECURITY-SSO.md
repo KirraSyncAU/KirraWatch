@@ -41,7 +41,7 @@ Trust the CA once per device:
   run `sudo update-ca-certificates`.
 
 Hostname: add `kirrawatch.local` (or your chosen name, e.g.
-`kirrawatch.mahmud.au`) in UniFi DNS / local DNS / hosts file pointing to the
+`kirrawatch.mahmud.au`) in your router/DNS / local DNS / hosts file pointing to the
 KirraWatch IP. **Passkeys require a hostname over HTTPS — browsers reject
 passkeys on IP addresses.** That is a browser/WebAuthn rule, not KirraWatch.
 

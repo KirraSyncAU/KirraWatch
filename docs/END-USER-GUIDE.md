@@ -249,3 +249,26 @@ Settings → **Notifications**: get alerts where you already are.
   Actions** in plain English with tech detail.
 
 ![Sample screenshot: Settings Notifications with email, Telegram, webhook, weekly schedule and masked secrets, numbered callouts](screenshots/15-notifications.png)
+
+
+## 12. Universal logs — any firewall, router or server
+
+KirraWatch monitors **any firewall, router, switch, server, NAS or
+application log** in plain English. You do not pick a brand: point the
+device at KirraWatch and the format is auto-detected. Investigate, Cases,
+Agent Actions, auto-patch and the weekly report work the same for every
+source.
+
+- **Syslog:** device remote-logging → KirraWatch IP, UDP/TCP **5514**.
+- **Traffic flow:** NetFlow/IPFIX → UDP **2055**; sFlow → UDP **6343**
+  (sampled = estimate, like a phone bill, not the conversation).
+- **Device status:** SNMP traps → UDP **1162**.
+- **File/API import:** an admin can POST JSON/CSV/XML/plain log files to
+  `/api/ingest/file` with a token.
+- Categories you will see explained: firewall, DNS, DHCP, VPN,
+  RADIUS/login, web/proxy, email, antivirus/EDR, intrusion, patching.
+- **Unknown format?** It is still stored and searchable in Events/Hunt —
+  never dropped. Tell your admin the device type so a parser can be added.
+- Safety: LAN only. Never port-forward the receiver ports.
+
+![Sample screenshot: universal log receiver ports and formats, normalised plain-English events, unknown raw kept searchable](screenshots/16-universal-logs.png)

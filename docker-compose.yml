@@ -7,6 +7,9 @@ services:
       - "8767:8767"
       - "5514:5514/udp"
       - "5514:5514/tcp"
+      - "2055:2055/udp"
+      - "6343:6343/udp"
+      - "1162:1162/udp"
     volumes:
       - ./config.json:/app/config.json:ro
       - kirrawatch-data:/app/data

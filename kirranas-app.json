@@ -2,7 +2,7 @@
   "id": "kirrawatch",
   "name": "KirraWatch",
   "category": "Kirra Built-in",
-  "description": "Enterprise-grade SIEM / SOC, simplified \u2014 Kirra built-in security operations: UniFi/Sophos/pfSense/Suricata/Zeek syslog, NetFlow, Wazuh manager alerts, direct KirraWatch Agent, plain-English summary, Essential Eight, visual dashboard, MITRE, cases, threat intel, branded PDF report.",
+  "description": "Monitor any firewall, router or server log in plain English \u2014 Investigate, Cases, Agent Actions, auto-patch, weekly report. Universal ingestion: syslog, flow, SNMP traps, API/file import, format auto-detect, unknown raw kept searchable. Enterprise SIEM/SOC, simplified, LAN-only.",
   "image": "python:3.12-alpine",
   "port": 8767,
   "container_port": 8767,
@@ -14,7 +14,9 @@
   "extra_ports": [
     "5514:5514/udp",
     "5514:5514/tcp",
-    "2055:2055/udp"
+    "2055:2055/udp",
+    "6343:6343/udp",
+    "1162:1162/udp"
   ],
   "website": "https://github.com/KirraSyncAU/KirraWatch",
   "logo_url": "",

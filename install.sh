@@ -221,6 +221,6 @@ $APP_NAME installed.
   Update    : re-run this installer (config/state are preserved)
   Uninstall : sudo bash install.sh --uninstall
 
-WARNING: LAN only - never port-forward $PORT/9443/5514/2055.
+WARNING: LAN only - never port-forward $PORT/9443/5514/2055/6343/1162.
 First run: create admin, then Settings > Security: trust CA, enable 2FA/passkey.
 EOF
