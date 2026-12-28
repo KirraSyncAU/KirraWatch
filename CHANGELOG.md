@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-28 — Live demo rebuilt as exact portal
+- Demo no longer a separate simplified page: generated from the real
+  portal (`tools/build_demo.py`) — same layout, top menu, submenus on
+  every tab, Dashboard, floating dock and themes, with sample data only
+  (demo-* devices, documentation IPs, DEMO banner). Actions return a
+  plain-English sample result and change nothing real. Test T46.
+
 ## 2026-12-28 — Themes: Purple, White, Kirra, Midnight, Ocean
 - Theme picker in the top header (Kirra standard for all repos/portals):
   Purple (default), White, Kirra (clean light, purple

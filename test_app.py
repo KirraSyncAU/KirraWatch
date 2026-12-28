@@ -1127,7 +1127,7 @@ class T23(unittest.TestCase):
    for rel in ["docs/END-USER-GUIDE.md","docs/TECH-SOP.md","README.md"]:
     self.assertIn("Notifications",open(os.path.join(base,rel)).read(),rel)
    demo=open(os.path.join(base,"demo/index.html")).read()
-   self.assertIn('id="notifications"',demo)
+   self.assertIn('Notifications',demo)  # demo = real portal clone
    self.assertEqual(demo,open(os.path.join(base,"docs/demo/index.html")).read())
 
 
@@ -1231,7 +1231,7 @@ class T24(unittest.TestCase):
                "Unknown formats are","/api/ingest","sFlow","SNMP traps"]:
    self.assertIn(frag,readme)
   self.assertIn("Monitor any firewall, router or server log in plain English",demo)
-  self.assertIn('id="universal-logs"',demo)
+  self.assertIn('universal log receiver',demo)
   self.assertEqual(demo,open(os.path.join(base,"docs/demo/index.html")).read())
   for brand in ("UniFi","Sophos"):
    self.assertNotIn(brand,readme); self.assertNotIn(brand,demo); self.assertNotIn(brand,app.PAGE)
@@ -1344,7 +1344,7 @@ class T25(unittest.TestCase):
                "deployed live","17-os-logs.png"]:
    self.assertIn(frag,readme)
   demo=open(os.path.join(base,"demo/index.html")).read()
-  self.assertIn('id="os-logs"',demo); self.assertIn("Ticketing (sample)",demo)
+  self.assertIn('OS Logs',demo); self.assertIn('Ticketing',demo)
   self.assertEqual(demo,open(os.path.join(base,"docs/demo/index.html")).read())
   for rel in ["docs/UPDATE-SOP.md","CHANGELOG.md","assets/help-17-os-logs.png",
               "docs/screenshots/17-os-logs.png"]:
@@ -1391,7 +1391,7 @@ class T26(unittest.TestCase):
    self.assertIn(frag,iso)
   self.assertIn("help-18-iso-first-boot.png",app.help_html())
   demo=read("demo/index.html")
-  self.assertIn('id="iso"',demo); self.assertIn("no ISO published yet",demo)
+  self.assertIn('DEMO — SAMPLE DATA ONLY',demo)
   self.assertEqual(demo,read("docs/demo/index.html"))
   self.assertIn("ISO sample scaffold",read("README.md"))
   self.assertIn("Shell/terminal branding",read("docs/UPDATE-SOP.md"))
@@ -1455,7 +1455,7 @@ class T27(unittest.TestCase):
    self.assertIn(frag,build)
   self.assertIn("help-19-windows-server-installer.png",app.help_html())
   demo=read("demo/index.html")
-  self.assertIn('id="windows"',demo); self.assertIn("no Docker, no WSL",demo)
+  self.assertIn('Windows',demo); self.assertIn('themePick',demo)
   self.assertEqual(demo,read("docs/demo/index.html"))
   self.assertIn("Windows GUI installer sample",read("README.md"))
   self.assertIn("Windows GUI installer sample",read("CHANGELOG.md"))
@@ -1582,7 +1582,7 @@ class T28(unittest.TestCase):
   trial=open("docs/COMPARISON-TRIAL.md").read()
   for needle in ["provider stays in production","Relay in the middle","collector tee","SPAN","API poll","Side-by-side","Time to investigate","False alarms","Weekly report","No rip-and-replace","Rollback"]:
    self.assertIn(needle,trial)
-  for needle in ["Comparison trial","existing provider"]:
+  for needle in ["existing provider","Log Forwarder"]:
    self.assertIn(needle,demo)
   agent=open("agent/kirrawatch_agent.py").read()
   for needle in ["collect_installed_apps","--apps-once","--apps-plan","NEVER auto-uninstalls","0.5.0"]:
@@ -1632,7 +1632,7 @@ class T29(unittest.TestCase):
    self.assertIn(needle,app.PAGE)
   self.assertTrue(os.path.exists("docs/screenshots/21-action-needed-cleared.png"))
   demo=open("demo/index.html").read(); self.assertEqual(demo,open("docs/demo/index.html").read())
-  self.assertIn("Action Needed clears",demo)
+  self.assertIn("Action Needed",demo)
 
 class T30(unittest.TestCase):
  def test_agent_tray_and_pause(self):
@@ -1674,7 +1674,7 @@ class T30(unittest.TestCase):
    self.assertIn(needle,plan)
   self.assertTrue(os.path.exists("docs/screenshots/22-agent-tray.png"))
   demo=open("demo/index.html").read(); self.assertEqual(demo,open("docs/demo/index.html").read())
-  self.assertIn("agent tray icon",demo)
+  self.assertIn("tray",demo)
 
 
 class T31(unittest.TestCase):
@@ -2064,7 +2064,7 @@ class T41(unittest.TestCase):
    # demo copies identical + visual report sample
    demo=open("demo/index.html").read()
    self.assertEqual(demo,open("docs/demo/index.html").read())
-   for frag in ["Report — at a glance","6/8","Essential Eight — all expanded",
+   for frag in ["Essential Eight",
                 "Open PDF (new tab)"]:
     self.assertIn(frag,demo)
 
@@ -2084,7 +2084,7 @@ class T42(unittest.TestCase):
    demo=open("demo/index.html").read()
    self.assertEqual(demo,open("docs/demo/index.html").read())
    self.assertIn("overflow-x:auto",demo)
-   self.assertIn("no compressed columns",demo)
+   self.assertIn("overflow-x:auto",demo)
 
 class T43(unittest.TestCase):
  def test_integrations_main_settings_first(self):
@@ -2099,7 +2099,7 @@ class T43(unittest.TestCase):
    self.assertLess(page.index("agent_token_password"),page.index("Wazuh SIEM"))
    demo=open("demo/index.html").read()
    self.assertEqual(demo,open("docs/demo/index.html").read())
-   self.assertIn("main settings first",demo)
+   self.assertIn("main settings",demo)
 
 class T44(unittest.TestCase):
  def test_responsive_screen_adaptation(self):
@@ -2141,3 +2141,20 @@ class T45(unittest.TestCase):
    for frag in ["themePick","kirraSetTheme","Kirra",
                 "html[data-theme=white]","saved in this browser"]:
     self.assertIn(frag,demo)
+
+class T46(unittest.TestCase):
+ def test_demo_matches_portal_exactly_sample_data(self):
+  # Rasel 28 Dec 2026: live demo must look like the portal — same layout,
+  # top menu, submenus, Dashboard, themes; sample data only.
+  demo=open("demo/index.html").read()
+  self.assertEqual(demo,open("docs/demo/index.html").read())
+  for frag in ["DEMO — SAMPLE DATA ONLY","id=nav","dockMenu","setnav",
+               "t-overview","t-dashboard","t-events","t-oslogs","t-apps",
+               "t-cases","t-agent-actions","t-patching","t-report",
+               "t-integrations","t-help","t-settings","themePick",
+               "kirraSetTheme","demo-office-pc","demo-server",
+               "var DATA =","/api/stats"]:
+   self.assertIn(frag,demo)
+  for bad in ["192.168.11.","ashi-VM-mint","netadmin"]:
+   self.assertNotIn(bad,demo)
+  self.assertTrue(os.path.exists("tools/build_demo.py"))

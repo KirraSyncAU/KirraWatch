@@ -24,9 +24,12 @@ Try before install.
    real device.
 6. **No real portal exposed** — never publish a real home-lab/business portal
    as the demo. No real agents, enrolment keys, SSO or admin login in a demo.
-7. **Real UI feel** — the demo mirrors the real portal: plain-English summary,
-   menu, search, share, floating dock + back-to-top, Action Needed count,
-   Agent Actions log, Cases, weekly report — so the feel is honest.
+7. **Real UI feel — exact portal** (Rasel, 28 Dec 2026: "live demo doesn't
+   look like our portal"): the demo IS the real portal page — same layout,
+   top menu, left submenus on every tab, Dashboard widgets, floating dock,
+   themes — generated from the portal code (`tools/build_demo.py`) with
+   sample API data behind a fetch stub. Never a separate simplified page.
+   Rebuild the demo after every portal change (update SOP).
 8. **Honest maturity** — demo copy states what is built, sample/mock, planned
    or roadmap. A demo must not imply a feature is released before it is.
 9. **Screenshots** — README/docs screenshots come from the demo (sample data),
