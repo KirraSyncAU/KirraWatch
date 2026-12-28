@@ -29,12 +29,12 @@ your logs never leave your network.
 - 🧹 **Installed Apps** — unused/rubbish score with reasons, Check update / Update / Uninstall / Rescan machine, never auto-uninstalls
 - 🩹 **Auto-patch (sample)** — dry-run, consent once/always, Confirm-it's-you, signed allowlisted jobs, reboot always separate
 - 📊 **Custom Dashboard + Report** — drag/resize widgets, visual summary, Essential Eight at a glance, detailed PDF
-- 🎨 **Themes** — Purple (default), White, Simple (KirraEncode), Midnight, Ocean; saved in your browser
+- 🎨 **Themes** — Purple (default), White, Kirra, Midnight, Ocean; saved in your browser
 - 🔔 **Notifications + Ticketing** — email SMTP, Telegram, signed webhook, weekly report PDF
 - 🪟 **Windows native** — GUI server installer + agent tray, no Docker/WSL needed; Linux + ISO too
 - 🔐 **Security** — HTTPS, TOTP 2FA, passkey, case-insensitive usernames, Essential Eight minded, LAN-only
 
-![Sample screenshot: Themes — Purple, White, Simple (KirraEncode), Midnight, Ocean](docs/screenshots/31-themes.png)
+![Sample screenshot: Themes — Purple, White, Kirra, Midnight, Ocean](docs/screenshots/31-themes.png)
 
 ![Sample screenshot: Custom Dashboard widgets](docs/screenshots/28-dashboard.png)
 
@@ -442,7 +442,7 @@ Security standard (all Kirra apps, Essential Eight): [docs/SECURITY-ESSENTIAL-EI
 
 **Custom Dashboard + full width:** 📊 Dashboard tab (next to Overview, also in floating dock menu) is your own page — widgets for overall status, Action Needed, events/blocked/critical/failed logins/open cases (24h), warnings, timeline, top categories/devices/countries/ports, sources, Essential Eight and weekly summary. ✏ Edit layout: drag widgets to move, −/+ narrower/wider, ↕ taller/shorter, × remove, ＋ Add widget, 💾 Save layout (saved in this browser, restored next visit), ↺ Reset. Portal panels now use the full screen width on every tab — no black space on wide monitors. **Responsive screen adaptation:** every window adapts to screen size — wide monitors stretch charts/tables with no dead gaps (Report/Network health/Essential Eight donut scales, bars take the remaining width), narrow screens stack panels, submenus scroll sideways, top nav scrolls, and tables scroll inside their window instead of compressing columns. Screenshot 30.
 
-**Themes (Kirra standard, all repos):** Theme picker in the top header — 🟣 **Purple** (default), ⚪ **White**, ◻ **Simple (KirraEncode)** clean light with purple accent, 🌙 **Midnight**, 🌊 **Ocean**. Applies immediately to every window (cards, tables, submenus, dock, floating windows), is saved in this browser (`kirrawatch-theme`) and applied before first paint on the next visit. Same five themes and picker in every Kirra portal/app and live demo, so users get the same choice everywhere. Screenshot 31 (`docs/screenshots/31-themes.png`).
+**Themes (Kirra standard, all repos):** Theme picker in the top header — 🟣 **Purple** (default), ⚪ **White**, ◻ **Kirra** clean light with purple accent, 🌙 **Midnight**, 🌊 **Ocean**. Applies immediately to every window (cards, tables, submenus, dock, floating windows), is saved in this browser (`kirrawatch-theme`) and applied before first paint on the next visit. Same five themes and picker in every Kirra portal/app and live demo, so users get the same choice everywhere. Screenshot 31 (`docs/screenshots/31-themes.png`).
 
 **Floating action window:** Any Apps/Patch command that makes you wait (Check update, Update, Uninstall, Investigate, Create Case, decision, dry-run, Patch now, revoke) opens a floating portal window: progress bar %, current step, plain log, result, and next-step options (e.g. Update… after a check, Agent Actions, Cases). Minimise (–) keeps a small header to reopen and check status; Close (×) dismisses — result stays in Agent Actions.
 

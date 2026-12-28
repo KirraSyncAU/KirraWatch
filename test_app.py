@@ -2127,16 +2127,17 @@ class T45(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d:
    st=app.Store(os.path.join(d,"t.db")); page=app.render_page(st)
    for frag in ["themePick","kirraSetTheme","kirrawatch-theme",
-                "Purple (default)","White","Simple (KirraEncode)","Midnight","Ocean",
+                "Purple (default)","White","Kirra","Midnight","Ocean",
                 "html[data-theme=white]","html[data-theme=simple]",
                 "html[data-theme=midnight]","html[data-theme=ocean]",
                 "localStorage.setItem('kirrawatch-theme',t)",
-                "Themes — Purple, White, Simple, Midnight, Ocean"]:
+                "Themes — Purple, White, Kirra, Midnight, Ocean"]:
     self.assertIn(frag,page)
    # saved theme applied before first paint (early script in head)
+   self.assertNotIn("Simple (KirraEncode)",page)
    self.assertLess(page.index("kirrawatch-theme"),page.index("</head>"))
    demo=open("demo/index.html").read()
    self.assertEqual(demo,open("docs/demo/index.html").read())
-   for frag in ["themePick","kirraSetTheme","Simple (KirraEncode)",
+   for frag in ["themePick","kirraSetTheme","Kirra",
                 "html[data-theme=white]","saved in this browser"]:
     self.assertIn(frag,demo)

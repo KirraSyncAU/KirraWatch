@@ -1,13 +1,13 @@
 # Changelog
 
-## 2026-12-28 — Themes: Purple, White, Simple (KirraEncode), Midnight, Ocean
+## 2026-12-28 — Themes: Purple, White, Kirra, Midnight, Ocean
 - Theme picker in the top header (Kirra standard for all repos/portals):
-  Purple (default), White, Simple (KirraEncode clean light, purple
+  Purple (default), White, Kirra (clean light, purple
   accent), Midnight, Ocean. Applies to every window — cards, tables,
   submenus, dock, floating action/confirmation windows — saved in this
   browser (localStorage `kirrawatch-theme`), applied before first paint
   on reload. Live demo same picker/themes (demo default now Purple to
-  match the portal). Help topic, README/guides/SOP updated, screenshot 31, test T45.
+  match the portal). Clean-light theme renamed to Kirra. Help topic, README/guides/SOP updated, screenshot 31, test T45.
 
 ## 2026-12-28 — Responsive screen adaptation, all windows
 - Every portal window adapts to screen size: Report / Network

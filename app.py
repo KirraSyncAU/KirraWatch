@@ -5319,8 +5319,8 @@ HELP_TOPICS=[
   "steps":["Open any tab, pick a section in the left submenu.","Only that panel shows — nothing everywhere.","Help search filters the Help submenu and opens the first match; ? buttons jump straight to the topic.","On mobile the submenu scrolls sideways at the top."]},
  {"id":"dashboard","title":"Dashboard — your widgets, your layout","plain":"Dashboard tab (next to Overview) is your own page: pick widgets (status, Action Needed, events, blocked, warnings, timeline, categories, devices, countries, Essential Eight, weekly summary), drag them into your order, resize wider/taller, remove or add widgets, and save the layout. Full-width portal: panels use the whole screen, no black space.",
   "steps":["Open 📊 Dashboard.","Click ✏ Edit layout.","Drag a widget to move it; −/+ makes it narrower/wider; ↕ taller/shorter; × removes it.","Add widget from the dropdown, then 💾 Save layout (saved in this browser).","↺ Reset returns to the default layout."]},
- {"id":"themes","title":"Themes — Purple, White, Simple, Midnight, Ocean",
-  "plain":"Theme picker in the top header: Purple (default), White, Simple (KirraEncode style — clean light with purple accent), Midnight and Ocean. Your choice is saved in this browser and applied automatically next visit. Same theme standard across all Kirra apps.",
+ {"id":"themes","title":"Themes — Purple, White, Kirra, Midnight, Ocean",
+  "plain":"Theme picker in the top header: Purple (default), White, Kirra (clean light with purple accent), Midnight and Ocean. Your choice is saved in this browser and applied automatically next visit. Same theme standard across all Kirra apps.",
   "steps":["Pick a theme from the Theme dropdown in the top header.","It applies immediately and is saved in this browser.","Pick Purple (default) to return to the original KirraWatch look."]},
  {"id":"settings","title":"Settings — submenu","plain":"Left submenu: General, Notifications, Ticketing, Log Forwarder, Security, Log Receiver — one panel at a time. Change one thing, test, record in a Case/change note.",
   "steps":["Settings tab, pick a section in the left submenu.","Change, save, send test event.","Confirm Overview still receiving."]},
@@ -6843,7 +6843,7 @@ td,th{overflow-wrap:break-word}
 THEME_JS = """
 <style>
 /* Theme picker — Kirra standard for all repos/portals: Purple (default),
-   White, Simple (KirraEncode style: clean light, purple accent), Midnight,
+   White, Kirra (clean light, purple accent), Midnight,
    Ocean. Choice saved in this browser (localStorage kirrawatch-theme) and
    applied before first paint, so it survives reloads/logins on this device. */
 #themePick{margin-left:6px}
@@ -6876,7 +6876,7 @@ html[data-theme=simple] header{border-bottom-width:1px!important}
 </style>
 <script>
 (function(){
- var THEMES=[['purple','\U0001F7E3 Purple (default)'],['white','\u26AA White'],['simple','\u25FB Simple (KirraEncode)'],['midnight','\U0001F319 Midnight'],['ocean','\U0001F30A Ocean']];
+ var THEMES=[['purple','\U0001F7E3 Purple (default)'],['white','\u26AA White'],['simple','\u25FB Kirra'],['midnight','\U0001F319 Midnight'],['ocean','\U0001F30A Ocean']];
  function valid(t){return THEMES.some(function(x){return x[0]===t})}
  function apply(t){
   if(!valid(t))t='purple';
