@@ -138,7 +138,7 @@ class T7(unittest.TestCase):
    self.assertIn('href="/report" target=_blank',app.PAGE)
    self.assertIn('href="/api/report.pdf"',app.PAGE)
    # Report menu/tab: weekly new tab + PDF + text + network health + E8
-   for x in ("['report','Report']","id=t-report","Open weekly report (new tab)",
+   for x in ("['report','Report']","id=t-report","Open detailed report (new tab)",
              'href="/api/report.txt"',"id=report-network","id=report-e8",
              "report-weekly-plain","Network health — did the network drop?",
              "Essential Eight (ASD) — where you stand"):
@@ -2026,3 +2026,44 @@ class T40(unittest.TestCase):
     self.assertEqual(code,200,body); self.assertTrue(body["ok"])
    finally:
     srv.shutdown()
+
+class T41(unittest.TestCase):
+ def test_report_visual_e8_expanded_pdf_new_tab(self):
+  import threading, urllib.request, copy
+  from http.server import ThreadingHTTPServer
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db")); app.seed_demo(st)
+   page=app.render_page(st)
+   for frag in ["report-visual","repkpis","Report — at a glance",
+                "Action mix (24h)","Weekly totals (7 days)",
+                "Top categories (24h)","Essential Eight at a glance",
+                "details class=finding open","e8bar",
+                "Open detailed report (new tab)","Open PDF (new tab)",
+                "/api/report.pdf?view=1","Download PDF"]:
+    self.assertIn(frag,page)
+   html=app.report_html(st,{})
+   for frag in ["At a glance — charts and numbers","Open PDF (new tab)",
+                "Essential Eight (ASD)"]:
+    self.assertIn(frag,html)
+   pdf=app.report_pdf(st,{})
+   self.assertTrue(pdf.startswith(b"%PDF"))
+   self.assertGreater(len(pdf),10000)
+   # PDF inline (new tab) vs attachment (download)
+   cfg=copy.deepcopy(app.DEFAULT_CONFIG)
+   srv=ThreadingHTTPServer(("127.0.0.1",0),app.make_handler(st,cfg,demo=True))
+   threading.Thread(target=srv.serve_forever,daemon=True).start()
+   base=f"http://127.0.0.1:{srv.server_address[1]}"
+   try:
+    with urllib.request.urlopen(base+"/api/report.pdf?view=1",timeout=10) as r:
+     self.assertIn("inline",r.headers.get("Content-Disposition",""))
+     self.assertTrue(r.read().startswith(b"%PDF"))
+    with urllib.request.urlopen(base+"/api/report.pdf",timeout=10) as r:
+     self.assertIn("attachment",r.headers.get("Content-Disposition",""))
+   finally:
+    srv.shutdown()
+   # demo copies identical + visual report sample
+   demo=open("demo/index.html").read()
+   self.assertEqual(demo,open("docs/demo/index.html").read())
+   for frag in ["Report — at a glance","6/8","Essential Eight — all expanded",
+                "Open PDF (new tab)"]:
+    self.assertIn(frag,demo)

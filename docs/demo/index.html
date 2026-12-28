@@ -114,10 +114,24 @@ html{scroll-behavior:smooth}
   <p class="mono">job=demo-8801 · result=offline · next=retry on reconnect · action-needed=yes</p></details>
 </section>
 
-<section class="card searchable" id="report" data-k="weekly report board pdf essential eight">
-  <h2>Weekly report (sample)</h2>
-  <p><b>This week in plain English:</b> 8,412 bad connections blocked, 11 of 12 devices fully patched, 3 Cases opened, 2 auto-closed after verification, 1 reboot waiting on you. Essential Eight indicative standing: 94%.</p>
-  <p class="sub">Real KirraWatch sends this as a board-ready PDF + text, including the Agent Actions summary.</p>
+<section class="card searchable" id="report" data-k="weekly report board pdf essential eight visual summary charts">
+  <h2>📊 Report — at a glance (sample)</h2>
+  <p><b>This week in plain English:</b> 8,412 bad connections blocked, 11 of 12 devices fully patched, 3 Cases opened, 2 auto-closed after verification, 1 reboot waiting on you.</p>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px">
+    <div class="card">Events (24h)<b style="display:block;font-size:30px">12,480</b></div>
+    <div class="card">Blocked<b style="display:block;font-size:30px">3,210</b><span class="sub">stopped — good</span></div>
+    <div class="card">Serious 8+<b style="display:block;font-size:30px">14</b></div>
+    <div class="card">Failed logins<b style="display:block;font-size:30px">492</b></div>
+    <div class="card">Open cases<b style="display:block;font-size:30px">3</b></div>
+    <div class="card">Essential Eight<b style="display:block;font-size:30px">6/8</b><span class="sub">partly seen</span></div>
+  </div>
+  <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:14px">
+    <div style="width:150px;height:150px;border-radius:50%;background:conic-gradient(#7b5cff 0 75%,#e5484d 75% 100%);display:grid;place-items:center"><span style="background:#241a45;width:92px;height:92px;border-radius:50%;display:grid;place-items:center;text-align:center"><b>6/8<br>partly seen</b></span></div>
+    <div style="flex:1;min-width:220px"><p>🟪 Partly seen — 6 (75%)</p><p>🟥 No evidence yet — 2 (25%)</p>
+    <p class="sub">Donut + bar charts for action mix, weekly totals and categories in the real Report tab. Evidence bar is not a maturity score.</p></div>
+  </div>
+  <h3>Essential Eight — all expanded (sample)</h3><details open><summary>1. Application control — Partly seen</summary><div style="height:12px;background:#17102b;border-radius:6px;overflow:hidden"><i style="display:block;height:100%;width:50%;background:#f2c14e"></i></div><p class="sub">Evidence, gap and action shown expanded in the real portal (sample).</p></details><details open><summary>2. Patch applications — Partly seen</summary><div style="height:12px;background:#17102b;border-radius:6px;overflow:hidden"><i style="display:block;height:100%;width:50%;background:#f2c14e"></i></div><p class="sub">Evidence, gap and action shown expanded in the real portal (sample).</p></details><details open><summary>3. Office macro settings — No evidence yet</summary><div style="height:12px;background:#17102b;border-radius:6px;overflow:hidden"><i style="display:block;height:100%;width:3%;background:#e5484d"></i></div><p class="sub">Evidence, gap and action shown expanded in the real portal (sample).</p></details><details open><summary>4. User application hardening — Partly seen</summary><div style="height:12px;background:#17102b;border-radius:6px;overflow:hidden"><i style="display:block;height:100%;width:50%;background:#f2c14e"></i></div><p class="sub">Evidence, gap and action shown expanded in the real portal (sample).</p></details><details open><summary>5. Restrict admin privileges — Partly seen</summary><div style="height:12px;background:#17102b;border-radius:6px;overflow:hidden"><i style="display:block;height:100%;width:50%;background:#f2c14e"></i></div><p class="sub">Evidence, gap and action shown expanded in the real portal (sample).</p></details><details open><summary>6. Patch operating systems — Partly seen</summary><div style="height:12px;background:#17102b;border-radius:6px;overflow:hidden"><i style="display:block;height:100%;width:50%;background:#f2c14e"></i></div><p class="sub">Evidence, gap and action shown expanded in the real portal (sample).</p></details><details open><summary>7. Multi-factor authentication — Partly seen</summary><div style="height:12px;background:#17102b;border-radius:6px;overflow:hidden"><i style="display:block;height:100%;width:50%;background:#f2c14e"></i></div><p class="sub">Evidence, gap and action shown expanded in the real portal (sample).</p></details><details open><summary>8. Regular backups — No evidence yet</summary><div style="height:12px;background:#17102b;border-radius:6px;overflow:hidden"><i style="display:block;height:100%;width:3%;background:#e5484d"></i></div><p class="sub">Evidence, gap and action shown expanded in the real portal (sample).</p></details>
+  <p class="sub">Real KirraWatch: Open detailed report (new tab), Open PDF (new tab) or Download PDF — full formatted report with warnings, evidence, devices, Network Health, Agent Actions and every control. This demo generates no PDF.</p>
 </section>
 
 <section class="card searchable" id="notifications" data-k="notifications email telegram webhook weekly report alerts">

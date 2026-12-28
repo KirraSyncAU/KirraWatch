@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-28 — Report visual summary + Essential Eight expanded + PDF new tab
+- Report tab at a glance: status, KPI numbers, action-mix donut,
+  weekly/category bars, Essential Eight donut/gauge/bars, Network
+  Health chart; all 8 controls expanded with evidence bars
+  (evidence seen, not a maturity score).
+- Open detailed report (new tab), Open PDF (new tab, inline
+  /api/report.pdf?view=1), Download PDF (attachment). Detailed
+  HTML/PDF: at-a-glance charts incl. categories/severity, full
+  warnings/evidence/devices/Network Health/Agent Actions/Essential
+  Eight with per-control evidence bars. Screenshot 29, demo updated.
+
 ## 2026-12-28 — Winget id fix, Rescan machine, agent interval
 - Fixed /api/apps/action missing from POST allowlist (app actions
   404'd). Agent reports real winget ids from `winget list`; server

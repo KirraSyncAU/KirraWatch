@@ -403,3 +403,7 @@ is one setting. Full guide: `docs/COMPARISON-TRIAL.md`.
 **Submenus (every tab):** same neat left submenu structure on all menu tabs — Overview Summary/Warnings/Activity/Network, Events Search/Export, OS Logs Timeline/Weekly/Import, Apps List/Action/Investigate, Cases, Agent Actions Log/Weekly, Patching Dry-run/Consent, Report, Threat Intel, Integrations, Help topics, Settings. One panel at a time, last choice remembered, mobile scrolls sideways, floating dock stays available.
 
 ![Sample screenshot: Help left submenu, Submenus topic selected, one panel at a time](screenshots/27-submenus.png)
+
+**Report at a glance:** Report tab opens with a visual summary — status, big KPI numbers (events/blocked/allowed/serious/failed logins/open cases/Essential Eight/warnings), donut chart for action mix and Essential Eight, bar charts for weekly totals and top categories, Network Health chart, and all 8 Essential Eight controls expanded with evidence bars (evidence seen, not a maturity score; evidence/gap/action/source each). **Open detailed report (new tab)** and **Open PDF (new tab)** show the full formatted report (warnings, evidence, devices, Network Health, Agent Actions, Essential Eight); **Download PDF** saves it. Screenshot 29 (sample).
+
+![Sample screenshot: Report at a glance with KPI numbers, donut/bar charts and Essential Eight expanded](screenshots/29-report-visual.png)
