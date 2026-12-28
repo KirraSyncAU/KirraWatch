@@ -1249,49 +1249,96 @@ HANDLED_CASE_STATUSES=("resolved","closed","false_alarm","ignored")
 WARNING_CATEGORY={"threat-intel":"threat-intel","auth":"authentication",
  "repeated-auth-failures":"authentication","p2p":"p2p","fim":"file-integrity",
  "vuln":"vulnerability","patch-reboot":"vulnerability"}
-def warning_handled(store, warning):
-    """True when user already dealt with this warning: active suppression,
-    or a resolved/closed/false-alarm/ignored case covering it with no newer
-    matching events after the decision. Reopen makes it show again; new
-    events after resolution also bring it back. Events stay searchable."""
+# title words that identify a warning kind when an older/manual case has no
+# category saved (Rasel 28 Dec: Case "Many failed logins" category='' closed,
+# RED warning stayed). Matching must not depend on category alone.
+WARNING_TITLE_WORDS={"auth":("failed login","authentication","login failure"),
+ "repeated-auth-failures":("failed login","authentication"),
+ "threat-intel":("known bad","threat intel","threat-intel"),
+ "crit-allowed":("allowed through","serious traffic"),
+ "critical-blocked":("serious attempts","blocked"),
+ "p2p":("peer-to-peer","p2p","torrent"),
+ "unknown":("unknown device",),
+ "fim":("files changed","file-integrity","fim"),
+ "vuln":("vulnerabilit","patching","patch"),
+ "possible-port-scan":("port scan",),"high-risk-port":("high-risk port",),
+ "possible-beaconing":("beaconing",),"block-rate-spike":("block-rate",)}
+def _parse_ts(v):
+    try: return datetime.fromisoformat(str(v).replace("Z","+00:00"))
+    except Exception: return None
+def warning_disposition(store, warning):
+    """Handled info when user already dealt with this warning, else None.
+
+    A resolved/closed/false-alarm/ignored case (or active suppression)
+    matching by category, title, source or device turns the warning GREEN
+    handled for 24h from the decision — new matching events in that window
+    are counted and shown, they do NOT instantly revive RED (continuous
+    failed logins made closing useless). After 24h, if it is still
+    happening, the warning returns as a reminder. Reopen revives at once.
+    Events are never deleted; they stay searchable."""
     kind=str(warning.get("kind") or ""); params=warning.get("params") or {}
     category=WARNING_CATEGORY.get(kind,"")
     device=str(params.get("device") or params.get("src_ip") or "")
     try:
-        if alert_suppressed(store,{"rule":kind,"device":device,"category":category}):
-            return True
-        for ip in params.get("src_ips") or []:
-            if alert_suppressed(store,{"rule":kind,"device":ip,"category":category}):
-                return True
+        sup=alert_suppressed(store,{"rule":kind,"device":device,"category":category})
+        if not sup:
+            for ip in params.get("src_ips") or []:
+                sup=alert_suppressed(store,{"rule":kind,"device":ip,"category":category})
+                if sup: break
+        if sup:
+            return {"handled":True,"via":"suppression","status":"ignored",
+                    "until":str(sup.get("expires") or ""),"case_id":None,"new_since":0}
     except Exception:
         pass
     if kind in ("no-logs","patch-reboot"):
-        return False  # patch-reboot handled via pending_actions() itself
-    # latest matching event time
-    if category:
-        rows=store.query("SELECT MAX(ts) m FROM events WHERE category=?",(category,))
-    elif kind=="crit-allowed":
-        rows=store.query("SELECT MAX(ts) m FROM events WHERE severity>=8 AND action='allowed'")
-    elif kind=="critical-blocked":
-        rows=store.query("SELECT MAX(ts) m FROM events WHERE severity>=8 AND action='blocked'")
-    elif kind=="unknown":
-        rows=store.query("SELECT MAX(ts) m FROM events WHERE src_scope='private' AND src_ip!='' AND COALESCE(device,'')=''")
-    else:
-        rows=store.query("SELECT MAX(ts) m FROM events")
-    latest=str(rows[0]["m"] or "") if rows else ""
-    for c in store.query("SELECT * FROM cases WHERE status IN ('resolved','closed','false_alarm','ignored')"):
-        decided=str(c.get("closed_at") or c.get("updated") or "")
-        if latest and decided and latest>decided:
-            continue  # newer events since decision -> warning returns
-        ccat=str(c.get("category") or ""); cdev=str(c.get("device") or "")
-        if category and ccat==category:
-            if not device or not cdev or cdev.casefold()==device.casefold():
-                return True
-        if kind=="unknown" and cdev and cdev in (params.get("src_ips") or []):
-            return True
-        if not category and device and cdev and cdev.casefold()==device.casefold():
-            return True
-    return False
+        return None  # patch-reboot handled via pending_actions() itself
+    now=datetime.now(timezone.utc)
+    title_words=WARNING_TITLE_WORDS.get(kind,())
+    wtitle=str(warning.get("title") or "").casefold()
+    for c in store.query("SELECT * FROM cases WHERE status IN ('resolved','closed','false_alarm','ignored') ORDER BY id DESC"):
+        decided=_parse_ts(c.get("closed_at") or c.get("updated") or "")
+        if decided is None: continue
+        if decided.tzinfo is None: decided=decided.replace(tzinfo=timezone.utc)
+        until=decided+timedelta(hours=24)
+        if now>until: continue  # handled window over: remind again if still happening
+        ccat=str(c.get("category") or "").strip().lower()
+        cdev=str(c.get("device") or "").strip()
+        ctitle=str(c.get("title") or "").casefold()
+        csource=str(c.get("source") or "").casefold()
+        if device and cdev and cdev.casefold()!=device.casefold() and cdev not in (params.get("src_ips") or []):
+            continue
+        matched=False
+        if category and ccat==category: matched=True
+        if not matched and title_words and any(w in ctitle for w in title_words): matched=True
+        if not matched and wtitle and wtitle in ctitle: matched=True
+        if not matched and kind=="unknown" and cdev and cdev in (params.get("src_ips") or []): matched=True
+        if not matched and not category and device and cdev and cdev.casefold()==device.casefold(): matched=True
+        if not matched and not ccat and csource and csource in str(warning.get("source") or "").casefold() and title_words and any(w in ctitle for w in title_words):
+            matched=True
+        if not matched: continue
+        # count matching events since the decision (shown, not reviving RED)
+        ds=decided.isoformat(timespec="seconds")
+        try:
+            if category:
+                rows=store.query("SELECT COUNT(*) c FROM events WHERE category=? AND ts>=?",(category,ds))
+            elif kind=="crit-allowed":
+                rows=store.query("SELECT COUNT(*) c FROM events WHERE severity>=8 AND action='allowed' AND ts>=?",(ds,))
+            elif kind=="critical-blocked":
+                rows=store.query("SELECT COUNT(*) c FROM events WHERE severity>=8 AND action='blocked' AND ts>=?",(ds,))
+            elif kind=="unknown":
+                rows=store.query("SELECT COUNT(*) c FROM events WHERE src_scope='private' AND src_ip!='' AND COALESCE(device,'')='' AND ts>=?",(ds,))
+            else:
+                rows=store.query("SELECT COUNT(*) c FROM events WHERE ts>=?",(ds,))
+            new_since=int(rows[0]["c"]) if rows else 0
+        except Exception:
+            new_since=0
+        return {"handled":True,"via":"case","status":str(c.get("status") or ""),
+                "case_id":c.get("id"),"closed_by":str(c.get("closed_by") or ""),
+                "decided":ds,"until":until.isoformat(timespec="seconds"),
+                "new_since":new_since}
+    return None
+def warning_handled(store, warning):
+    return warning_disposition(store,warning) is not None
 
 def plain_summary(store, cfg=None):
     cfg=cfg or DEFAULT_CONFIG
@@ -1370,11 +1417,21 @@ def plain_summary(store, cfg=None):
     if not total: warn("amber","No logs received yet",
         "KirraWatch has received nothing in 24h, so it cannot protect or explain anything yet.",
         "Point any firewall/router/server syslog to this host port 5514, flow records to port 2055, then send a test event.","—","no-logs")
-    warnings=[w for w in warnings if not warning_handled(store,w)]
+    for w in warnings:
+        disp=warning_disposition(store,w)
+        if disp:
+            w["handled"]=True; w["disposition"]=disp; w["level"]="green"
+            if "— handled" not in w["title"]: w["title"]=w["title"]+" — handled"
+            who=("Case #"+str(disp["case_id"])+" "+disp["status"].replace("_"," ")) if disp.get("case_id") else "your ignore/false-alarm rule"
+            w["detail"]=w["detail"]+f" Handled: {who}"+(f" by {disp['closed_by']}" if disp.get("closed_by") else "")+f". {disp.get('new_since',0)} matching event(s) since then — shown for awareness, not a new alarm. Events stay searchable; if still happening after {str(disp.get('until',''))[:16].replace('T',' ')} UTC this will remind you again. Reopen the case to bring it back now."
+            w["action"]="No action needed — you already dealt with this. Reopen the case if it returns or you want it back in Action Needed."
+        else:
+            w["handled"]=False
     order={"red":0,"amber":1,"green":2}; warnings.sort(key=lambda w:order[w["level"]])
-    if any(w["level"]=="red" for w in warnings):
+    open_warnings=[w for w in warnings if not w.get("handled")]
+    if any(w["level"]=="red" for w in open_warnings):
         status,headline,action_needed="red","Action needed now",True
-    elif warnings:
+    elif open_warnings:
         status,headline,action_needed="amber","Protected — please review",True
     elif total:
         status,headline,action_needed="green","All good — nothing worrying",False
@@ -1398,7 +1455,7 @@ def plain_summary(store, cfg=None):
     suggestions=[]
     if p2p: suggestions.append("Check the named device for torrent/P2P apps. Expected = ignore; unexpected = remove app + antivirus scan.")
     if auth: suggestions.append("Turn on MFA/2FA and use a strong unique password where failed logins happened.")
-    if blocked and not warnings: suggestions.append("Keep firewall/IPS on — blocked events show it is working.")
+    if blocked and not open_warnings: suggestions.append("Keep firewall/IPS on — blocked events show it is working.")
     if not talkers: suggestions.append("Turn on gateway flow export (collector this host, port 2055) to see top talkers by data volume.")
     suggestions.append("Review this summary daily; act on red first, amber when you have time, green needs nothing.")
     numbers=[f"Events = log messages received ({total} in 24h). More events does not mean more danger — one app can retry many times.",
@@ -3300,7 +3357,7 @@ def alert_disposition(store, cfg, action, actor="", case_id=None, event_id=None,
     return {"ok":True,"action":action,"case_id":case_id,"suppression_id":suppression_id,
             "status":status_map[action],"message":plain,
             "action_needed_count":len(pending_actions(store)),
-            "warnings_count":len(plain_summary(store,cfg)["warnings"])}
+            "warnings_count":len([w for w in plain_summary(store,cfg)["warnings"] if not w.get("handled")])}
 
 # --- log forwarder: receive once, fan-out to many SIEM/SOC ---
 FORWARD_FORMATS=("syslog","cef","json","webhook")
@@ -6133,7 +6190,10 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
             if u.path == "/api/cases/status":
                 with store.lock:
                     now=datetime.now(timezone.utc).isoformat(timespec="seconds"); cid=int(body.get("id",0))
-                    store.db.execute("UPDATE cases SET status=?,updated=? WHERE id=?",(body.get("status","open"),now,cid))
+                    _st=str(body.get("status","open"))
+                    store.db.execute("UPDATE cases SET status=?,updated=?,closed_at=?,closed_by=? WHERE id=?",
+                      (_st,now,now if _st in HANDLED_CASE_STATUSES else "",
+                       str(body.get("actor","")) if _st in HANDLED_CASE_STATUSES else "",cid))
                     store.db.execute("INSERT INTO case_notes(case_id,created,kind,text) VALUES(?,?,?,?)",
                       (cid,now,"status","Status changed to "+str(body.get("status","open"))))
                     store.db.commit()
@@ -6146,7 +6206,7 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                 return self._send(200,{"ok":True})
             if u.path == "/api/cases/update":
                 cid=int(body.get("id",0)); now=datetime.now(timezone.utc).isoformat(timespec="seconds")
-                fields={k:str(body[k]) for k in ("assignee","status","severity","due","evidence","resolution","device","source") if k in body}
+                fields={k:str(body[k]) for k in ("assignee","status","severity","due","evidence","resolution","device","source","category") if k in body}
                 if not cid or not fields: return self._send(400,{"error":"id and field required"})
                 with store.lock:
                     store.db.execute("UPDATE cases SET "+", ".join(f"{k}=?" for k in fields)+",updated=? WHERE id=?",

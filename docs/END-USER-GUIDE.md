@@ -381,3 +381,5 @@ API poll for names/health only. For 2–4 weeks compare the same alerts:
 which explanation is plainer, which investigation is faster, false
 alarms, Cases, and the weekly report. No production changes; rollback
 is one setting. Full guide: `docs/COMPARISON-TRIAL.md`.
+
+**Handled warnings turn GREEN:** Handled warnings turn GREEN: closing/resolving a case (matched by category, title, source or device — even older cases with no category saved) turns its warning green '— handled' with case number, leaves Action Needed, and counts new matching events since close without instantly reviving RED. After 24h, if still happening, it reminds again. Reopen brings RED back at once. Events never deleted.

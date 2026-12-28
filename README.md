@@ -392,3 +392,5 @@ MIT © Rasel Mahmud
 Copyright and takedown notices: see [COPYRIGHT.md](COPYRIGHT.md) — contact **KirraSyncAU@gmail.com**.
 
 Security standard (all Kirra apps, Essential Eight): [docs/SECURITY-ESSENTIAL-EIGHT.md](docs/SECURITY-ESSENTIAL-EIGHT.md)
+
+**Handled warnings turn GREEN:** Handled warnings turn GREEN: closing/resolving a case (matched by category, title, source or device — even older cases with no category saved) turns its warning green '— handled' with case number, leaves Action Needed, and counts new matching events since close without instantly reviving RED. After 24h, if still happening, it reminds again. Reopen brings RED back at once. Events never deleted.

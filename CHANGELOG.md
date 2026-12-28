@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-28 — Handled warning turns GREEN (failed-logins fix)
+- Handled warnings turn GREEN: closing/resolving a case (matched by category, title, source or device — even older cases with no category saved) turns its warning green '— handled' with case number, leaves Action Needed, and counts new matching events since close without instantly reviving RED. After 24h, if still happening, it reminds again. Reopen brings RED back at once. Events never deleted.
+- Case status now records closed_at/closed_by. Regression test T31 exact: 492 failed logins, closed title-only case, new events after close.
+
 ## 2026-12-28 — Windows agent tray icon (0.5.0)
 - Tray logo/menu status/portal/pause-resume logs/apps/update/restart/
   logs/uninstall, autostart logon, EXE+MSI wiring, upgrade keeps config.

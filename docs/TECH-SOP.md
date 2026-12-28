@@ -470,3 +470,5 @@ connectors yet; syslog TLS is planned, use LAN + allowlist meanwhile.
 - Exit: provider only (remove tee/relay, delete trial data), both
   (plain-English layer + provider depth), or migrate with forwarder
   already proven. Record decision + evidence in the change note.
+
+**Handled warnings turn GREEN:** Handled warnings turn GREEN: closing/resolving a case (matched by category, title, source or device — even older cases with no category saved) turns its warning green '— handled' with case number, leaves Action Needed, and counts new matching events since close without instantly reviving RED. After 24h, if still happening, it reminds again. Reopen brings RED back at once. Events never deleted.

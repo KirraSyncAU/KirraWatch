@@ -1603,16 +1603,17 @@ class T29(unittest.TestCase):
    eid=st.query("SELECT MAX(id) id FROM events")[0]["id"]
    out=app.alert_disposition(st,cfg,"resolve",event_id=eid,actor="rasel")
    self.assertEqual(out["status"],"resolved")
-   kinds=[w["kind"] for w in app.plain_summary(st,cfg)["warnings"]]
-   self.assertNotIn("auth",kinds)  # warning gone immediately
+   ws=app.plain_summary(st,cfg)["warnings"]
+   auth=[w for w in ws if w["kind"]=="auth"]
+   self.assertTrue(auth and auth[0]["level"]=="green" and auth[0]["handled"])  # green handled, not RED
    # reopen brings it back
    app.alert_disposition(st,cfg,"reopen",case_id=out["case_id"],actor="rasel")
    kinds=[w["kind"] for w in app.plain_summary(st,cfg)["warnings"]]
    self.assertIn("auth",kinds)
    # false alarm also removes; ignore too (suppression)
    app.alert_disposition(st,cfg,"false_alarm",case_id=out["case_id"],scope="device_category",actor="rasel")
-   kinds=[w["kind"] for w in app.plain_summary(st,cfg)["warnings"]]
-   self.assertNotIn("auth",kinds)
+   ws=app.plain_summary(st,cfg)["warnings"]
+   self.assertFalse([w for w in ws if w["kind"]=="auth" and not w.get("handled")])
    # pending reboot: handled case leaves Action Needed, reopen returns
    with st.lock:
     cur=st.db.execute("INSERT INTO cases(created,title,status,device,category) VALUES(datetime('now'),'Patch demo','open','demo-pc','vulnerability')")
@@ -1654,3 +1655,51 @@ class T30(unittest.TestCase):
   self.assertTrue(os.path.exists("docs/screenshots/22-agent-tray.png"))
   demo=open("demo/index.html").read(); self.assertEqual(demo,open("docs/demo/index.html").read())
   self.assertIn("agent tray icon",demo)
+
+
+class T31(unittest.TestCase):
+ def test_closed_failed_logins_case_turns_green_exact_rasel(self):
+  # Rasel 28 Dec screenshot: RED Many failed logins 492, case closed
+  # (category/device/closed_at empty, title only), warning stayed RED.
+  import copy
+  from datetime import datetime,timezone,timedelta
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db")); cfg=copy.deepcopy(app.DEFAULT_CONFIG)
+   now=datetime.now(timezone.utc)
+   with st.lock:
+    for i in range(492):
+     st.db.execute("INSERT INTO events(ts,device,src_ip,category,severity,action,source,vendor,message) VALUES(?,?,?,?,?,?,?,?,?)",
+       ((now-timedelta(minutes=492-i)).isoformat(timespec="seconds"),"","",
+        "authentication",6,"blocked","Wazuh","wazuh","failed login"))
+    cur=st.db.execute("INSERT INTO cases(created,updated,title,status,device,category,source,closed_at) VALUES(?,?,?,?,?,?,?,?)",
+      (now.isoformat(timespec="seconds"),now.isoformat(timespec="seconds"),
+       "Many failed logins — device","closed","","","wazuh",""))
+    cid=cur.lastrowid; st.db.commit()
+   # new failed logins keep arriving after close
+   with st.lock:
+    for i in range(20):
+     st.db.execute("INSERT INTO events(ts,device,src_ip,category,severity,action,source,vendor,message) VALUES(?,?,?,?,?,?,?,?,?)",
+       (datetime.now(timezone.utc).isoformat(timespec="seconds"),"ashi-VM-mint","192.0.2.9",
+        "authentication",6,"blocked","Endpoint security manager","wazuh","failed login"))
+    st.db.commit()
+   sm=app.plain_summary(st,cfg)
+   auth=[w for w in sm["warnings"] if w["kind"]=="auth"]
+   self.assertTrue(auth); self.assertEqual(auth[0]["level"],"green")
+   self.assertTrue(auth[0]["handled"]); self.assertIn("handled",auth[0]["title"])
+   self.assertEqual(auth[0]["disposition"]["case_id"],cid)
+   self.assertGreaterEqual(auth[0]["disposition"]["new_since"],20)
+   self.assertNotEqual(sm["status"],"red"); self.assertFalse(sm["action_needed"])
+   self.assertEqual(sm["action_needed_count"],0)
+   # events not deleted
+   self.assertEqual(st.query("SELECT COUNT(*) c FROM events WHERE category='authentication'")[0]["c"],512)
+   # reopen -> RED back
+   app.alert_disposition(st,cfg,"reopen",case_id=cid,actor="rasel")
+   auth=[w for w in app.plain_summary(st,cfg)["warnings"] if w["kind"]=="auth"]
+   self.assertEqual(auth[0]["level"],"red"); self.assertFalse(auth[0]["handled"])
+   # close again, then decision older than 24h -> reminder RED if still happening
+   app.alert_disposition(st,cfg,"close",case_id=cid,actor="rasel")
+   old=(datetime.now(timezone.utc)-timedelta(hours=25)).isoformat(timespec="seconds")
+   with st.lock:
+    st.db.execute("UPDATE cases SET closed_at=?,updated=? WHERE id=?",(old,old,cid)); st.db.commit()
+   auth=[w for w in app.plain_summary(st,cfg)["warnings"] if w["kind"]=="auth"]
+   self.assertEqual(auth[0]["level"],"red")
