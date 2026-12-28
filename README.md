@@ -157,6 +157,10 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   events after a resolution also return the warning). Click the
   KirraWatch logo/title at the top from anywhere for Overview + top.
   API: `POST /api/alerts/disposition`, `GET /api/alerts/suppressions`.
+- **Windows agent tray icon (0.5.0):** KirraWatch logo near clock —
+  Status, Open portal, Pause/Resume logs, Apps inventory now, Update
+  check, Restart agent, Logs, Uninstall; autostart at logon, upgrade
+  keeps config/token. Linux/macOS tray plan: `docs/TRAY-PLAN.md`.
 - **Log Forwarder — receive once, fan-out to many SIEM/SOC:** many
   gateways/firewalls allow only **one** SIEM/syslog destination. Point
   that one destination at KirraWatch (syslog 5514, flow 2055);

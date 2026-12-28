@@ -1,8 +1,8 @@
 ; KirraWatch Agent - Inno Setup script (EXE installer)
 ; Build: ISCC.exe KirraWatchAgent.iss   (after PyInstaller, dist\*.exe)
-; Silent: KirraWatchAgent-Setup-0.2.0.exe /VERYSILENT /SERVER=http://192.168.11.9:8767 /TOKEN=xxxx
+; Silent: KirraWatchAgent-Setup-0.5.0.exe /VERYSILENT /SERVER=http://192.168.11.9:8767 /TOKEN=xxxx
 #define MyAppName "KirraWatch Agent"
-#define MyAppVersion "0.2.0"
+#define MyAppVersion "0.5.0"
 #define MyAppPublisher "KirraSync AU"
 
 [Setup]
@@ -34,17 +34,25 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Source: "dist\KirraWatchAgent.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\KirraWatchAgentSetup.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "assets\kirrawatch.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "KirraWatchAgentTray.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\KirraWatch Agent Setup"; Filename: "{app}\KirraWatchAgentSetup.exe"
 Name: "{group}\KirraWatch Agent Status"; Filename: "{app}\KirraWatchAgent.exe"; Parameters: "--status"
+Name: "{group}\KirraWatch Agent Tray"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchAgentTray.ps1"""; IconFilename: "{app}\kirrawatch.ico"
 Name: "{group}\Uninstall KirraWatch Agent"; Filename: "{uninstallexe}"
+
+[Registry]
+; Tray auto-start at logon (per-user); removed on uninstall
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "KirraWatchAgentTray"; ValueData: "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchAgentTray.ps1"""; Flags: uninsdeletevalue
 
 [Run]
 ; Configure from wizard page / silent params, register + start task
 Filename: "{app}\KirraWatchAgentSetup.exe"; Parameters: "--server ""{code:GetServer}"" --token ""{code:GetToken}"""; Flags: runhidden waituntilterminated; Check: HasServerToken
 ; No params given: open GUI setup after install
 Filename: "{app}\KirraWatchAgentSetup.exe"; Description: "Configure KirraWatch Agent (server + token)"; Flags: postinstall nowait skipifsilent; Check: NoServerToken
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchAgentTray.ps1"""; Description: "Start KirraWatch Agent tray icon"; Flags: postinstall nowait skipifsilent unchecked
+
 
 [UninstallRun]
 Filename: "schtasks.exe"; Parameters: "/End /TN ""KirraWatch Agent"""; Flags: runhidden; RunOnceId: "StopTask"

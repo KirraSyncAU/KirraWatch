@@ -353,6 +353,14 @@ removes the entry and warning flag straight away; **Reopen** brings it
 back. Click the **KirraWatch logo/title** at the top from any page to
 go to Overview at the top.
 
+## 18b. Windows agent tray icon
+
+Near the clock: KirraWatch logo. Right-click: **Status**, **Open
+portal**, **Pause/Resume logs** (paused = nothing sends until resume),
+**Apps inventory now**, **Update check**, **Restart agent**, **Logs**,
+**Uninstall**. Double-click opens portal. Exit tray does not stop the
+agent. Screenshot 22.
+
 ## 19. Log Forwarder — one gateway destination, many SIEMs
 
 If your gateway/firewall allows only one SIEM/syslog destination, point

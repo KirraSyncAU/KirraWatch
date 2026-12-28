@@ -1017,12 +1017,12 @@ class T22(unittest.TestCase):
   # version + build kit + installer preserve/optional-delete + workflow verify
   base=os.path.dirname(os.path.abspath(app.__file__))
   def read(rel): return open(os.path.join(base,rel),errors="ignore").read()
-  self.assertIn('"agent_version": "0.4.0"',read("agent/kirrawatch_agent.py"))
+  self.assertIn('"agent_version": "0.5.0"',read("agent/kirrawatch_agent.py"))
   cmd=read("agent/windows-installer/Build-KirraWatchAgent.cmd")
   self.assertIn("build-windows.ps1",cmd); self.assertIn("ExecutionPolicy Bypass",cmd)
   self.assertNotIn("TOKEN=",cmd.replace("No token",""))
   build=read("agent/windows-installer/build-windows.ps1")
-  for frag in ['"0.2.0"',"WiX 5.0.2","SHA256","BUILD INCOMPLETE","SmartScreen","keeps your existing server"]:
+  for frag in ['"0.5.0"',"WiX 5.0.2","SHA256","BUILD INCOMPLETE","SmartScreen","keeps your existing server"]:
    self.assertIn(frag,build)
   self.assertIn("ConfigExists",read("agent/windows-installer/KirraWatchAgent.iss"))
   self.assertIn("DeleteData",read("agent/windows-installer/KirraWatchAgent.iss"))
@@ -1358,7 +1358,7 @@ class T25(unittest.TestCase):
   self.assertIn("OS Logs + ticketing SOP",open(os.path.join(base,"docs/TECH-SOP.md")).read())
   agent=open(os.path.join(base,"agent/kirrawatch_agent.py")).read()
   for frag in ["WINDOWS_OS_CHANNELS","journal_cursor","Unified Log","OS_LOGS_PLAN",
-               "offline","0.4.0"]:
+               "offline","0.5.0"]:
    self.assertIn(frag,agent)
 
 
@@ -1585,7 +1585,7 @@ class T28(unittest.TestCase):
   for needle in ["Comparison trial","existing provider"]:
    self.assertIn(needle,demo)
   agent=open("agent/kirrawatch_agent.py").read()
-  for needle in ["collect_installed_apps","--apps-once","--apps-plan","NEVER auto-uninstalls","0.4.0"]:
+  for needle in ["collect_installed_apps","--apps-once","--apps-plan","NEVER auto-uninstalls","0.5.0"]:
    self.assertIn(needle,agent)
 
 class T29(unittest.TestCase):
@@ -1632,3 +1632,25 @@ class T29(unittest.TestCase):
   self.assertTrue(os.path.exists("docs/screenshots/21-action-needed-cleared.png"))
   demo=open("demo/index.html").read(); self.assertEqual(demo,open("docs/demo/index.html").read())
   self.assertIn("Action Needed clears",demo)
+
+class T30(unittest.TestCase):
+ def test_agent_tray_and_pause(self):
+  tray=open("agent/windows-installer/KirraWatchAgentTray.ps1").read()
+  for needle in ["NotifyIcon","kirrawatch.ico","Open KirraWatch portal","Pause logs","Resume logs",
+                 "Apps inventory now","Update check","Restart agent","Logs","Uninstall",
+                 "Exit tray (agent keeps running)","kirrawatch-agent-paused.json"]:
+   self.assertIn(needle,tray)
+  iss=open("agent/windows-installer/KirraWatchAgent.iss").read()
+  wxs=open("agent/windows-installer/KirraWatchAgent.wxs").read()
+  for txt in (iss,wxs):
+   self.assertIn("KirraWatchAgentTray.ps1",txt); self.assertIn("KirraWatchAgentTray",txt)
+   self.assertIn("0.5.0",txt)
+  self.assertIn("uninsdeletevalue",iss)
+  agent=open("agent/kirrawatch_agent.py").read()
+  self.assertIn("logs_paused",agent); self.assertIn("0.5.0",agent)
+  plan=open("docs/TRAY-PLAN.md").read()
+  for needle in ["Linux tray","macOS tray","autostart","Pause"]:
+   self.assertIn(needle,plan)
+  self.assertTrue(os.path.exists("docs/screenshots/22-agent-tray.png"))
+  demo=open("demo/index.html").read(); self.assertEqual(demo,open("docs/demo/index.html").read())
+  self.assertIn("agent tray icon",demo)

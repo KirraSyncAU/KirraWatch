@@ -46,7 +46,7 @@ def inventory():
             "arch": platform.machine(), "python": platform.python_version(),
             "user": getpass.getuser(), "ip": local_ip(),
             "disk_total_gb": round(total/1e9, 1), "disk_free_gb": round(free/1e9, 1),
-            "memory": mem, "agent_version": "0.4.0"}
+            "memory": mem, "agent_version": "0.5.0"}
 
 def patch_status():
     """Best-effort pending-update count. Honest: 'unknown' when the OS tool
@@ -438,8 +438,9 @@ def send(cfg, payload):
         return json.loads(r.read() or b"{}")
 
 def tray(cfg):
-    """Simple status GUI (tkinter). Tray icon needs pystray — roadmap; this
-    window shows status and Send-now, and minimises to taskbar/dock."""
+    """Status GUI (tkinter). Windows tray icon: KirraWatchAgentTray.ps1
+    (logo, status/portal/pause/apps/update/restart/logs/uninstall,
+    autostart at logon). Linux/macOS tray: see docs/TRAY-PLAN.md."""
     import tkinter as tk
     root = tk.Tk(); root.title("KirraWatch Agent"); root.geometry("460x300")
     label = tk.Label(root, text="KirraWatch Agent\nDirect heartbeat to KirraWatch", justify="left")
@@ -467,6 +468,14 @@ INSTALL_PLAN = """KirraWatch Agent — sample installer plan (not a signed relea
 5. Verify: Overview shows KirraWatch Agent source card, device = hostname.
 OS Logs: Windows/Linux/macOS live capture; Android/iOS import+health only (sandbox).\nRoadmap: signed MSI/PKG/DEB, auto-update, pystray tray icon, per-agent tokens."""
 
+def logs_paused(config_path=""):
+    """Tray Pause logs: pause file next to config/install dir stops
+    heartbeat/OS-log/apps sending until Resume. Status still works."""
+    for base in [os.path.dirname(os.path.abspath(config_path)) if config_path else "", BASE]:
+        if base and os.path.exists(os.path.join(base,"kirrawatch-agent-paused.json")):
+            return True
+    return False
+
 def main():
     ap = argparse.ArgumentParser(description="KirraWatch Agent")
     ap.add_argument("--config", default=os.path.join(BASE, "kirrawatch-agent.json"))
@@ -483,7 +492,7 @@ def main():
                     help="print SAMPLE Windows Update/winget dry-run plan (mock, patches nothing)")
     a = ap.parse_args()
     if a.version:
-        print("KirraWatch Agent 0.4.0"); return
+        print("KirraWatch Agent 0.5.0"); return
     if a.windows_patch_plan:
         total, used, free = shutil.disk_usage(os.path.abspath(os.sep))
         print(json.dumps({"sample": True, "device": socket.gethostname(),
@@ -507,6 +516,8 @@ def main():
     cfg.setdefault("interval_minutes", 5)
     if a.status:
         print(json.dumps(collect(cfg), indent=2)); return
+    if logs_paused(a.config) and (a.os_logs_once or a.apps_once or a.once or a.loop):
+        print(json.dumps({"paused":True,"plain":"Logs paused from tray icon — Resume logs to send again."})); return
     if a.os_logs_once:
         print(json.dumps(send_os_logs(cfg), indent=2)); return
     if a.apps_once:
@@ -514,6 +525,10 @@ def main():
     if a.tray:
         tray(cfg); return
     while True:
+        if logs_paused(a.config):
+            print(json.dumps({"paused":True}))
+            if not a.loop: break
+            time.sleep(60); continue
         payload = collect(cfg)
         print(send(cfg, payload))
         print(send_os_logs(cfg))

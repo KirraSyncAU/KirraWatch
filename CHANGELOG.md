@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-28 — Windows agent tray icon (0.5.0)
+- Tray logo/menu status/portal/pause-resume logs/apps/update/restart/
+  logs/uninstall, autostart logon, EXE+MSI wiring, upgrade keeps config.
+- Linux/macOS tray plan docs/TRAY-PLAN.md. Screenshot 22.
+
 ## 2026-12-28 — Action Needed clears + logo home
 - Resolved/closed/false-alarm/ignored cases leave Action Needed count/
   list and warnings immediately; Reopen returns them; new matching
