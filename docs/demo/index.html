@@ -158,6 +158,17 @@ html{scroll-behavior:smooth}
   <button onclick="toast('Sample only — demo captures no OS logs and sends no ticket')">Send ticketing test (sample)</button>
 </section>
 
+<section class="card searchable" id="iso" data-k="iso install usb first boot shell banner kirranas amd64">
+  <h2>💿 ISO install — sample scaffold (no ISO published yet)</h2>
+  <p class="sub">Same Debian base as KirraNAS. KirraWatch default main app; Wazuh/KirraNAS/Backup/Gate/NVR optional user choice. This demo installs nothing.</p>
+  <pre class="mono">KirraWatch 0.3.0 — Syncing Technology for You
+Hostname: kirrawatch-demo
+Web portal: http://192.0.2.29:8767/ (HTTPS kirrawatch.local:9443)
+Syslog/flow: 5514 / 2055 / 6343 / 1162
+First open: create admin, enable TOTP/passkey, enrol agents</pre>
+  <p class="sub">amd64 first, SHA256 + VM test before release. Until then: one-command installer on Debian/Ubuntu.</p>
+</section>
+
 <section class="card searchable" id="install" data-k="install github download windows exe msi linux">
   <h2>Like the feel? Install the real thing</h2>
   <p>LAN-only, open source (MIT), no subscription. Linux portal + Windows/Linux agents (EXE/MSI build kit included).</p>
@@ -173,7 +184,7 @@ html{scroll-behavior:smooth}
   <a href="#overview" id="menuAction">⚠ Action Needed (<span id="menuCount">2</span>)</a>
   <a href="#overview" aria-current="page">Overview</a><a href="#events">Events / Hunt</a>
   <a href="#cases">Cases</a><a href="#agent-actions">Agent Actions</a>
-  <a href="#report">Weekly Report</a><a href="#universal-logs">Universal Logs</a><a href="#os-logs">OS Logs</a><a href="#notifications">Notifications</a><a href="#install">Install</a>
+  <a href="#report">Weekly Report</a><a href="#universal-logs">Universal Logs</a><a href="#os-logs">OS Logs</a><a href="#iso">ISO</a><a href="#notifications">Notifications</a><a href="#install">Install</a>
   <a href="#" onclick="toggleMenu();return false">✕ Close</a>
 </nav>
 <div class="dock">

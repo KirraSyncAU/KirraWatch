@@ -357,3 +357,16 @@ connectors yet; syslog TLS is planned, use LAN + allowlist meanwhile.
   recipient/template/SMTP change.
 - Deploy state honesty: built/pushed ≠ live. State live version only after
   deploy + HTTPS login + OS Logs row + ticketing test verified.
+
+## 15. ISO + shell branding SOP
+
+![Sample screenshot: ISO first-boot shell banner](../docs/screenshots/18-iso-first-boot.png)
+
+- Build only on Debian live-build host, amd64 first; record SHA256;
+  `iso/vm-test.sh` checklist must pass before any release claim.
+  Built/pushed scaffold ≠ ISO exists ≠ live.
+- Shell branding standard (KirraNAS style): banner script shows logo,
+  name, version, hostname, portal IP, ports, first-open steps; installed
+  as MOTD + issue + profile.d + first-boot tty. No secrets in banner.
+- Optional apps default off in `iso/apps.conf`; enabling one is a user
+  choice recorded in the change note. i386 = KirraWatch-only lite.

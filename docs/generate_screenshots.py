@@ -382,4 +382,27 @@ s.callout(1, 40, 116)
 s.text(40, 688, "1  Filter OS/device, search user or Event ID, Investigate or Create Case from any row.", 15, True, GOLD, 112)
 s.save("17-os-logs.png", "OS Logs timeline + ticketing, sample data")
 
+# 18 ISO first-boot shell branding
+s = Shot("ISO first boot", "Shell branding — logo, version, hostname, portal IP")
+y = s.card(40, 116, 1160, 520, "KirraWatch ISO (sample scaffold — no ISO published yet)")
+lines = [
+ "        .-========-.",
+ "       /  KirraWatch \\        KirraWatch 0.3.0",
+ "      |   (o)  eye   |       Monitor any firewall, router or",
+ "       \\  \\__/  / /        server log in plain English",
+ "  ============================================================",
+ "   Hostname   : kirrawatch-demo",
+ "   Web portal : http://192.0.2.29:8767/  (HTTPS kirrawatch.local:9443)",
+ "   Syslog/flow: 5514 / NetFlow 2055 / sFlow 6343 / SNMP 1162",
+ "   First open : create admin (no default password), TOTP/passkey",
+ "   Agent enrol: Integrations > KirraWatch Agent > token",
+ "   Optional   : Wazuh / KirraNAS / Backup / Gate / NVR (user choice)",
+]
+for ln in lines:
+    y = s.text(64, y, ln, 17, False, INK, 110, 30)
+y = s.text(64, y + 4, "Same Debian live-build base as KirraNAS. amd64 first; i386 KirraWatch-only lite. SHA256 + VM test before any release claim.", 16, True, GOLD, 96)
+s.callout(1, 40, 116)
+s.text(40, 688, "1  Boot ISO, read banner IP, open portal, setup wizard. Sample only — ISO not built yet.", 15, True, GOLD, 112)
+s.save("18-iso-first-boot.png", "ISO first-boot shell banner, sample data")
+
 print("done", len(os.listdir(OUT)))

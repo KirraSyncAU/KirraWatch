@@ -302,3 +302,14 @@ if you like, choose PDF/CSV attachment, set the weekly day/time, Save, then
 **Send ticketing test** and confirm your ticketing system received it.
 Email reuses the Notifications SMTP/App Password. Every send or failure is
 in Agent Actions; failures retry automatically.
+
+## 15. ISO install (sample scaffold — no ISO published yet)
+
+![Sample screenshot: ISO first-boot shell banner](../docs/screenshots/18-iso-first-boot.png)
+
+When the ISO is released: write it to USB, boot, read the KirraWatch shell
+banner (logo, version, hostname, portal IP), open the portal IP, create
+your admin in the setup wizard, enable TOTP/passkey, point syslog/flow
+senders at the banner IP, enrol agents. KirraWatch is the default main
+app; Wazuh/KirraNAS/Backup/Gate/NVR are optional user-choice installs.
+Until then use the one-command installer — no ISO download exists yet.

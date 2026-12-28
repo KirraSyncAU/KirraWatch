@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-28 — ISO sample scaffold + shell branding (no ISO yet)
+- Debian live-build scaffold same base as KirraNAS: KirraWatch default
+  main, optional Wazuh/KirraNAS/Backup/Gate/NVR user choice, first-boot
+  portal IP/admin/TOTP/passkey/syslog/flow/agent enrol, amd64 first,
+  i386 feasibility, SHA256 + VM test script. Blocker: no live-build/QEMU
+  on build host and current KirraNAS base with Arizrah — no ISO claimed.
+- Shell branding KirraNAS style: logo/banner/name/version/hostname/
+  portal IP in MOTD, issue, profile.d and first-boot tty. Screenshot 18.
+
 ## 2026-12-28 — OS Logs + ticketing (built/pushed, not live yet)
 - OS Logs menu (nav + floating dock): Windows/Linux/macOS live agent
   capture with bookmark dedupe/offline queue/privacy scrub; Android/iOS

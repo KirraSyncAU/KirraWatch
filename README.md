@@ -26,6 +26,8 @@ Most portals hide agent work in raw logs. KirraWatch shows it: a visible **Agent
 
 ![Sample screenshot: OS Logs timeline — Windows/Linux/macOS live, Android/iOS import, plain English, ticketing](docs/screenshots/17-os-logs.png)
 
+![Sample screenshot: ISO first-boot shell banner — logo, version, hostname, portal IP](docs/screenshots/18-iso-first-boot.png)
+
 ## Screenshots
 
 ![KirraWatch plain-English summary (demo data)](docs/screenshot-summary-sample.png)
@@ -125,6 +127,15 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   {severity}`), PDF/CSV attachment option, weekly schedule you manage,
   test button, queue + retry/backoff + dedupe, every send/failure in
   Agent Actions.
+- **ISO sample scaffold (planned, no ISO published yet):** same Debian
+  live-build base as KirraNAS — KirraWatch default main app, optional
+  user-choice Wazuh/KirraNAS/KirraBackup/KirraGate/KirraNVR
+  (`iso/apps.conf`), first-boot portal IP banner with KirraWatch shell
+  branding (logo, name, version, hostname, portal IP — KirraNAS style),
+  setup-wizard admin + TOTP/passkey, syslog/flow ports, agent enrol.
+  amd64 first; i386 KirraWatch-only lite feasibility in
+  [docs/ISO.md](docs/ISO.md). Build: `./build-iso.sh --dry-run`, then on a
+  Debian live-build host `sudo ./build-iso.sh`, SHA256 + `iso/vm-test.sh`.
 - **Floating dock navigation**: minimised Menu/Action/↑Top dock bottom-right on every portal page; Action Needed first in menu with live count badge (greyed at 0), dock Action button jumps to pending list, current section highlighted, Esc/outside closes, hidden in print/PDF.
 - **Notifications (Kirra standard)**: Settings → Notifications — email SMTP wizard (Gmail/Microsoft/custom presets, App Password, test email), Telegram bot (test, weekly PDF document), generic webhook for Discord/Slack/Teams/n8n (optional HMAC signing), WhatsApp planned via official Business API only. Event tickboxes (critical, Action Needed, case created/closed, patch done/failed, weekly report), weekly schedule with PDF attached to email/Telegram and summary+link to webhook, queue + retry/backoff + dedupe/rate-limit, secrets encrypted/masked with step-up to change, every send/failure in Agent Actions plain + tech detail.
 - **Guides with sample screenshots**: [End-User Guide](docs/END-USER-GUIDE.md) (warnings, Patch now, consent, Confirm it's you, dry-run, Cases, Agent Actions, reboot popup, Action Needed, weekly report, FAQ, what never to approve) and [Tech SOP](docs/TECH-SOP.md) (normalised flow/checklists, RACI, consent policy, reboot escalation, failure/rollback, weekly audit review, Essential Eight evidence, onboarding/de-enrol, troubleshooting). Also in portal Help ? topics; screenshots in `docs/screenshots/` (mock data, labelled SAMPLE).

@@ -1360,3 +1360,39 @@ class T25(unittest.TestCase):
   for frag in ["WINDOWS_OS_CHANNELS","journal_cursor","Unified Log","OS_LOGS_PLAN",
                "offline","0.3.0"]:
    self.assertIn(frag,agent)
+
+
+class T26(unittest.TestCase):
+ def test_iso_scaffold_and_shell_branding(self):
+  import subprocess
+  base=os.path.dirname(os.path.abspath(app.__file__))
+  def read(rel): return open(os.path.join(base,rel)).read()
+  for rel in ["build-iso.sh","iso/apps.conf","iso/first-boot.sh","iso/vm-test.sh",
+              "iso/kirrawatch-banner.sh","docs/ISO.md","VERSION",
+              "assets/help-18-iso-first-boot.png","docs/screenshots/18-iso-first-boot.png"]:
+   self.assertTrue(os.path.getsize(os.path.join(base,rel))>3,rel)
+  dry=subprocess.run(["bash","build-iso.sh","--dry-run"],cwd=base,capture_output=True,text=True)
+  self.assertEqual(dry.returncode,0,dry.stderr)
+  for frag in ["KirraWatch default main","Wazuh/KirraNAS/KirraBackup/KirraGate/KirraNVR",
+               "amd64 first","i386","No ISO is created"]:
+   self.assertIn(frag,dry.stdout)
+  banner=subprocess.run(["sh","iso/kirrawatch-banner.sh"],cwd=base,capture_output=True,text=True)
+  self.assertEqual(banner.returncode,0,banner.stderr)
+  for frag in ["KirraWatch 0.3.0","Hostname","Web portal","5514","Syncing Technology for You"]:
+   self.assertIn(frag,banner.stdout)
+  build=read("build-iso.sh")
+  for frag in ["99-kirrawatch","profile.d","/etc/issue","kirrawatch-first-boot",
+               "BLOCKER: live-build","sha256sum","No default credentials"]:
+   self.assertIn(frag,build)
+  self.assertIn("KIRRAWATCH=yes",read("iso/apps.conf"))
+  self.assertIn("WAZUH=no",read("iso/apps.conf"))
+  iso=read("docs/ISO.md")
+  for frag in ["no ISO exists yet","amd64 first","i386 feasibility","Shell branding","vm-test"]:
+   self.assertIn(frag,iso)
+  self.assertIn("help-18-iso-first-boot.png",app.help_html())
+  demo=read("demo/index.html")
+  self.assertIn('id="iso"',demo); self.assertIn("no ISO published yet",demo)
+  self.assertEqual(demo,read("docs/demo/index.html"))
+  self.assertIn("ISO sample scaffold",read("README.md"))
+  self.assertIn("Shell/terminal branding",read("docs/UPDATE-SOP.md"))
+  self.assertIn("ISO sample scaffold",read("CHANGELOG.md"))

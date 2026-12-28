@@ -5,3 +5,6 @@ __pycache__/
 wazuh/
 agent/kirrawatch-agent-state.json
 agent/kirrawatch-agent.json
+iso-build/
+*.iso
+*.iso.sha256

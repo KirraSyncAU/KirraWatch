@@ -35,6 +35,9 @@ item is honestly marked N/A / planned with a reason.
       deployed + verified (login, feature row, test send where relevant).
 - [ ] **Deploy state stated** — built / pushed / deployed / verified,
       with blocker named (e.g. desktop ACL) and exact owner next step.
+- [ ] **Shell/terminal branding** — logo/banner, name, version, hostname,
+      portal IP (KirraNAS style) in MOTD/issue/profile/first-boot where
+      the product has a shell; no secrets in banner.
 - [ ] **Credit/disclaimer** — Concept, idea and project management —
       Rasel Mahmud; MIT © Rasel Mahmud; LAN-only/no-port-forward warnings.
 
