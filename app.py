@@ -3230,6 +3230,120 @@ def apps_list(store, device="", os_kind="", status="", q="", min_score=0, limit=
                       f"about {reclaim:,.0f} MB could be freed if you confirm removal. "
                       "KirraWatch never auto-uninstalls — you decide each app.")}
     return {"ok":True,"apps":rows,"summary":summary}
+
+# --- grouped searchable filter dropdowns (Rasel 28 Dec 2026) ---
+# Options are built automatically from live data (events, apps, agent
+# actions, cases, patch jobs) — no manual list to maintain. The portal
+# renders searchable comboboxes (datalist + grouped panel) with counts,
+# an All option, recent/favourite (browser-local) and free-text fallback.
+_OS_LABEL={"windows":"Windows","linux":"Linux","macos":"macOS","android":"Android","ios":"iOS","other":"Other / unknown"}
+def _filter_ts_age_days(ts):
+    try:
+        dt=datetime.fromisoformat(str(ts).replace("Z","+00:00"))
+        if dt.tzinfo is None: dt=dt.replace(tzinfo=timezone.utc)
+        return max(0.0,(datetime.now(timezone.utc)-dt).total_seconds()/86400)
+    except Exception: return None
+def _grouped(rows):
+    groups={}
+    for r in rows: groups.setdefault(r.pop("group","Other"),[]).append(r)
+    return [{"group":g,"options":groups[g]} for g in sorted(groups)]
+def filter_options(store):
+    devices={}
+    def dev(name,os_kind="",ip="",count=0,last="",source=""):
+        name=str(name or "").strip()
+        if not name: return
+        d=devices.setdefault(name.casefold(),{"value":name,"os":"","ip":"","count":0,"last":"","sources":{}})
+        if os_kind and _os_norm(os_kind)!="other": d["os"]=_os_norm(os_kind)
+        elif os_kind and not d["os"]: d["os"]=_os_norm(os_kind)
+        if ip and not d["ip"]: d["ip"]=str(ip)
+        d["count"]+=int(count or 0)
+        if str(last or "")>d["last"]: d["last"]=str(last)
+        if source: d["sources"][source]=d["sources"].get(source,0)+int(count or 0)
+    for r in store.query("SELECT device,os,src_ip,COUNT(*) c,MAX(ts) last FROM events WHERE device!='' GROUP BY device,os,src_ip"):
+        dev(r["device"],r.get("os"),r.get("src_ip"),r["c"],r["last"],"events")
+    for r in store.query("SELECT device,os,COUNT(*) c,MAX(last_seen) last FROM installed_apps GROUP BY device,os"):
+        dev(r["device"],r.get("os"),"",r["c"],r["last"],"apps")
+    for r in store.query("SELECT device,device_ip,COUNT(*) c,MAX(ts) last FROM agent_actions WHERE device!='' GROUP BY device,device_ip"):
+        dev(r["device"],"",r.get("device_ip"),r["c"],r["last"],"agent_actions")
+    for r in store.query("SELECT device,device_ip,COUNT(*) c,MAX(created) last FROM cases WHERE device!='' GROUP BY device,device_ip"):
+        dev(r["device"],"",r.get("device_ip"),r["c"],r["last"],"cases")
+    dev_rows=[]
+    for d in devices.values():
+        age=_filter_ts_age_days(d["last"])
+        status="reporting" if age is not None and age<=1 else "recent" if age is not None and age<=7 else "stale" if age is not None else "seen"
+        os_label=_OS_LABEL.get(d["os"] or "other","Other / unknown")
+        dev_rows.append({"group":f"{os_label} · {status}","value":d["value"],
+          "label":d["value"]+(f" ({d['ip']})" if d["ip"] else ""),"count":d["count"],
+          "os":d["os"] or "other","ip":d["ip"],"status":status,"last_seen":d["last"],"sources":d["sources"]})
+    dev_rows.sort(key=lambda x:(x["group"],-x["count"],x["value"].casefold()))
+    cat_group=lambda c: ("Security" if c in ("authentication","malware","intrusion","vulnerability","file-integrity","policy","threat","recon") else
+        "Network" if c in ("network","firewall","dns","dhcp","vpn","flow","device") else
+        "Apps & patching" if c in ("patch","application","apps","inventory","endpoint") else "System")
+    categories=[{"group":cat_group(r["category"]),"value":r["category"],"label":r["category"],"count":r["c"]}
+        for r in store.query("SELECT category,COUNT(*) c FROM events WHERE vendor='os-log' AND category!='' GROUP BY category ORDER BY c DESC")]
+    if not categories:
+        categories=[{"group":cat_group(c),"value":c,"label":c,"count":0} for c in
+                    ("authentication","system","service","patch","malware","network")]
+    users=[{"group":"Users seen in OS Logs","value":r["user_name"],"label":r["user_name"],"count":r["c"]}
+        for r in store.query("SELECT user_name,COUNT(*) c FROM events WHERE vendor='os-log' AND user_name!='' GROUP BY user_name ORDER BY c DESC LIMIT 100")]
+    event_codes=[{"group":f"{_OS_LABEL.get(r['os'] or 'other','Other')} · {r['os_channel'] or 'channel'}",
+                  "value":str(r["event_code"]),"label":f"Event {r['event_code']} · {r['os_channel'] or ''}","count":r["c"]}
+        for r in store.query("SELECT os,os_channel,event_code,COUNT(*) c FROM events WHERE vendor='os-log' AND event_code!='' GROUP BY os,os_channel,event_code ORDER BY c DESC LIMIT 100")]
+    channels=[{"group":_OS_LABEL.get(r["os"] or "other","Other"),"value":r["os_channel"],"label":r["os_channel"],"count":r["c"]}
+        for r in store.query("SELECT os,os_channel,COUNT(*) c FROM events WHERE vendor='os-log' AND os_channel!='' GROUP BY os,os_channel ORDER BY c DESC LIMIT 100")]
+    os_counts={r["os"] or "other":r["c"] for r in store.query(
+        "SELECT os,COUNT(*) c FROM events WHERE vendor='os-log' GROUP BY os")}
+    os_opts=[{"group":"Live capture" if k in ("windows","linux","macos") else "Import / other",
+              "value":k,"label":_OS_LABEL[k],"count":os_counts.get(k,0)}
+             for k in ("windows","linux","macos","android","ios","other")]
+    status_counts={r["status"]:r["c"] for r in store.query("SELECT status,COUNT(*) c FROM installed_apps GROUP BY status")}
+    app_statuses=[{"group":"Needs decision" if k=="review" else "Decided","value":k,
+                   "label":k.replace("_"," ").title(),"count":status_counts.get(k,0)}
+                  for k in ("review","keep","ignore","review_later","remove_confirmed")]
+    score_bands=[]
+    for lo,lab in ((0,"All scores"),(25,"Check if still needed (25+)"),(50,"Likely unused/rubbish (50+)"),(75,"Strong suggestion (75+)")):
+        c=store.query("SELECT COUNT(*) c FROM installed_apps WHERE suggestion_score>=?",(lo,))[0]["c"]
+        score_bands.append({"group":"Suggestion score","value":str(lo),"label":lab,"count":c})
+    app_names=[{"group":"Apps seen","value":r["name"],"label":r["name"],"count":r["c"]}
+        for r in store.query("SELECT name,COUNT(*) c FROM installed_apps GROUP BY name ORDER BY c DESC,name LIMIT 200")]
+    publishers=[{"group":"Publishers seen","value":r["publisher"],"label":r["publisher"],"count":r["c"]}
+        for r in store.query("SELECT publisher,COUNT(*) c FROM installed_apps WHERE publisher!='' GROUP BY publisher ORDER BY c DESC LIMIT 100")]
+    act_group=lambda a: ("Patching" if a.startswith("patch") else "Consent" if a.startswith("consent") else
+        "Reboot" if a.startswith("reboot") else "Cases & alerts" if a.startswith(("case","alert")) else
+        "Apps" if a.startswith("apps") else "Notifications & ticketing" if a.startswith(("notification","ticketing","weekly")) else
+        "Log forwarding" if a.startswith("forward") else "Other agent work")
+    aa_actions=[{"group":act_group(r["action"]),"value":r["action"],"label":r["action"].replace("_"," "),"count":r["c"]}
+        for r in store.query("SELECT action,COUNT(*) c FROM agent_actions GROUP BY action ORDER BY c DESC")]
+    for a in ("patch","consent_granted","consent_revoked","reboot","reboot_snoozed","case_closed","key_revoked"):
+        if a not in {x["value"] for x in aa_actions}:
+            aa_actions.append({"group":act_group(a),"value":a,"label":a.replace("_"," "),"count":0})
+    st_group=lambda x: ("Done" if x.startswith("completed") else "Waiting" if x in ("pending","snoozed") else "Problem")
+    aa_statuses=[{"group":st_group(r["status"]),"value":r["status"],"label":r["status"].replace("_"," "),"count":r["c"]}
+        for r in store.query("SELECT status,COUNT(*) c FROM agent_actions GROUP BY status ORDER BY c DESC")]
+    for x in ("completed","completed_reboot_pending","completed_unverified","pending","blocked","failed"):
+        if x not in {y["value"] for y in aa_statuses}:
+            aa_statuses.append({"group":st_group(x),"value":x,"label":x.replace("_"," "),"count":0})
+    plat_counts={}
+    for d in dev_rows:
+        k=d["os"] if d["os"] in ("windows","linux") else "linux"
+        plat_counts[k]=plat_counts.get(k,0)+1
+    platforms=[{"group":"Patch platform","value":"linux","label":"Linux (apt)","count":plat_counts.get("linux",0)},
+               {"group":"Patch platform","value":"windows","label":"Windows (Update + winget)","count":plat_counts.get("windows",0)}]
+    scope_counts={r["scope"]:r["c"] for r in store.query("SELECT scope,COUNT(*) c FROM patch_jobs GROUP BY scope")}
+    scopes=[{"group":"Operating system" if k in ("security","all") else "Applications","value":k,
+             "label":{"security":"Security updates","all":"All updates","apps":"App updates (winget, Windows)"}[k],
+             "count":scope_counts.get(k,0)} for k in ("security","all","apps")]
+    total_devices=len(dev_rows)
+    return {"ok":True,"generated":"live data — no manual list to maintain",
+      "plain":"Type to search, pick from grouped suggestions with counts, choose All to clear, star a favourite, or type free text if it is not listed yet.",
+      "devices":_grouped(dev_rows),"device_total":total_devices,
+      "os":_grouped(os_opts),"os_categories":_grouped(categories),
+      "os_users":_grouped(users),"os_event_codes":_grouped(event_codes),"os_channels":_grouped(channels),
+      "apps_statuses":_grouped(app_statuses),"apps_scores":_grouped(score_bands),
+      "apps_names":_grouped(app_names),"apps_publishers":_grouped(publishers),
+      "agent_actions":_grouped(aa_actions),"agent_statuses":_grouped(aa_statuses),
+      "patch_platforms":_grouped(platforms),"patch_scopes":_grouped(scopes)}
+
 def app_status_action(store, app_id, status, actor="", note=""):
     if status not in APP_STATUSES:
         return {"ok":False,"error":"status must be one of: "+", ".join(APP_STATUSES)}
@@ -4722,6 +4836,8 @@ HELP_TOPICS=[
   "steps":["Gateway/firewall: set its single SIEM/syslog destination to KirraWatch IP port 5514 (UDP/TCP), NetFlow/IPFIX to 2055. Confirm events arrive in Overview/Events first.","Settings > Log Forwarder: turn on, Add destination per SIEM/SOC (name, format syslog/CEF/JSON/webhook, protocol UDP/TCP/TLS/HTTPS, host/port or webhook URL).","Filter each destination: min severity, categories, vendors, actions (blank = all), rate per minute. Save, then Send test and confirm arrival in that SIEM.","Queue + retry: failed sends retry 1/2/4/8 minutes, max 5, deferred (not dropped) at rate limit; every test/failure and queue status shows in Agent Actions/settings.","API note: gateway APIs usually provide device/client inventory, names and health — not the full event log. Events are push syslog/flow, so receive-once relay is the reliable way to feed a second SIEM; API polling can enrich names only.","Keep destinations LAN/VPN or TLS/webhook HTTPS; webhook secret encrypted, changing it needs Confirm it's you. Never port-forward KirraWatch itself."]},
  {"id":"comparison-trial","title":"Comparison / trial mode — beside your existing provider","plain":"Keep your existing SIEM/SOC in production and run KirraWatch in parallel on the same events: relay in the middle, provider collector tee, SPAN/flow duplicate, or API poll (inventory/health only). Compare side by side — coverage, plain English, time to investigate, Cases, false alarms, weekly report — with no production disruption and a one-setting rollback.",
   "steps":["Pick a feed: A relay in the middle (gateway one destination to KirraWatch, Log Forwarder copy to your provider — test provider parsing first, rollback is pointing the gateway back), B provider collector tee (production untouched), C SPAN/flow duplicate (passive metadata, sFlow sampled), D API poll (device/client names and health enrichment only, not the full event log).","Trial read-only for 2-4 weeks: no firewall/blocking/auto-patch changes from KirraWatch, LAN-only receivers, allowlist senders, retention agreed.","Compare the same events and window: counts by category/device/severity, ingestion lag, duplicates/gaps explained.","Stopwatch the same alert both sides: which device/user, blocked or allowed why, evidence, Create Case with checklist, mark expected login False alarm with scope/expiry.","Weekly: manager reads both weekly reports; record false-alarm count, Agent Actions, Essential Eight standing, admin effort and cost.","Decide with the scorecard in docs/COMPARISON-TRIAL.md: provider only, both together, or migrate later — exit removes the tee/relay and trial data."]},
+ {"id":"dropdowns","title":"Grouped searchable dropdowns — type or pick","plain":"Device, category, user/Event ID, Apps status/score, Agent Actions and Patching fields are searchable dropdowns grouped to stay short (devices by OS + reporting/recent/stale), with live counts, an All option, recent/favourite in this browser, and free text if a value is not listed yet. Options build automatically from live data — no list to maintain.",
+  "steps":["Click a Device/Category field and type part of the name — matching grouped suggestions with counts appear.","Pick a suggestion, or choose All devices/All categories to clear the filter.","Star (☆) a value you use often to favourite it; recent picks show first next time (saved in this browser only).","Not listed yet? Type it anyway — free text still searches. New devices/categories appear automatically once KirraWatch sees them.","Patching: picking a device also sets its platform (Windows/Linux) and IP for the dry-run."]},
  {"id":"settings","title":"Settings","plain":"Retention, webhook, thresholds and integrations. Change one thing, test, record in a Case/change note.",
   "steps":["Settings tab.","Change, save, send test event.","Confirm Overview still receiving."]},
 ]
@@ -4773,6 +4889,7 @@ def help_html():
       "alert-decisions":[("help-20-apps-alerts-forwarder.png","Sample screenshot: alert decision Confirm False alarm Ignore suppress scope expiry")],
       "log-forwarder":[("help-20-apps-alerts-forwarder.png","Sample screenshot: Log Forwarder receive once fan-out syslog CEF JSON webhook destinations queue test")],
       "comparison-trial":[("help-20-apps-alerts-forwarder.png","Sample screenshot: Log Forwarder relay and alert decisions used in parallel comparison trial")],
+      "dropdowns":[("help-24-dropdowns.png","Sample screenshot: grouped searchable device dropdown by OS and reporting status, counts, All devices, favourites, free-text fallback")],
       "iso":[("help-18-iso-first-boot.png","Sample screenshot: ISO first-boot shell banner logo version hostname portal IP")],
     }
     def shots(t):
@@ -5146,6 +5263,127 @@ FEATURE_HTML_JS = """
 </script>
 """
 
+FILTER_JS = """
+<script>
+(function(){
+ // Grouped searchable dropdowns (Rasel 28 Dec 2026): options come from
+ // /api/filter-options, built automatically from live data — nobody
+ // maintains a list. Searchable combobox = datalist + grouped panel with
+ // counts, All option, recent/favourite (this browser only), free text
+ // always allowed if a value is not listed yet.
+ var FO=null, panels={};
+ var css=document.createElement('style');
+ css.textContent='.kwcombo{position:relative;display:inline-block}.kwpanel{position:absolute;z-index:60;left:0;top:100%;min-width:300px;max-width:min(92vw,460px);max-height:340px;overflow:auto;background:#1d1438;border:1px solid #7b5cff;border-radius:10px;padding:8px;box-shadow:0 10px 30px rgba(0,0,0,.5)}.kwpanel h5{margin:8px 4px 4px;color:#f2c14e;font-size:12px;text-transform:uppercase;letter-spacing:.04em}.kwopt{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;background:transparent;color:#f4f1ff;border:0;border-radius:7px;padding:7px 8px;cursor:pointer}.kwopt:hover,.kwopt:focus{background:#3b2566}.kwopt small{color:#b9aede}.kwfav{padding:7px 9px}';
+ document.head.appendChild(css);
+ function flat(groups){var out=[];(groups||[]).forEach(function(g){(g.options||[]).forEach(function(o){out.push(Object.assign({group:g.group},o))})});return out}
+ function storeGet(k){try{return JSON.parse(localStorage.getItem(k)||'[]')}catch(e){return[]}}
+ function storeSet(k,v){try{localStorage.setItem(k,JSON.stringify(v.slice(0,8)))}catch(e){}}
+ function remember(id,val){if(!val)return;var r=storeGet('kw-recent-'+id).filter(function(x){return x!==val});r.unshift(val);storeSet('kw-recent-'+id,r)}
+ function optLabel(o){return o.label+(o.count!=null?' ('+o.count+')':'')}
+ function fillDatalist(id,groups,allLabel){
+  var dl=document.getElementById(id+'-list');
+  if(!dl){dl=document.createElement('datalist');dl.id=id+'-list';document.body.appendChild(dl)}
+  dl.innerHTML='';
+  if(allLabel){var a=document.createElement('option');a.value='';a.label=allLabel;dl.appendChild(a)}
+  flat(groups).forEach(function(o){var el=document.createElement('option');el.value=o.value;el.label=optLabel(o)+' · '+o.group;dl.appendChild(el)});
+ }
+ function panelFor(input,groups,allLabel,onPick){
+  var wrap=document.createElement('span');wrap.className='kwcombo';
+  input.parentNode.insertBefore(wrap,input);wrap.appendChild(input);
+  var fav=document.createElement('button');fav.type='button';fav.className='btn kwfav';fav.textContent='☆';
+  fav.title='Favourite this value (saved in this browser)';fav.setAttribute('aria-label','Favourite '+input.id);
+  fav.onclick=function(){var v=input.value.trim();if(!v)return;var f=storeGet('kw-fav-'+input.id);
+   f=f.indexOf(v)>=0?f.filter(function(x){return x!==v}):[v].concat(f);storeSet('kw-fav-'+input.id,f);
+   fav.textContent=f.indexOf(v)>=0?'★':'☆';renderPanel();};
+  wrap.appendChild(fav);
+  var panel=document.createElement('div');panel.className='kwpanel';panel.hidden=true;
+  panel.setAttribute('role','listbox');wrap.appendChild(panel);panels[input.id]=panel;
+  function pick(v,o){input.value=v;remember(input.id,v);panel.hidden=true;
+   input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));
+   if(onPick)onPick(v,o||{});}
+  function row(v,label,meta,o){var b=document.createElement('button');b.type='button';b.className='kwopt';
+   b.setAttribute('role','option');b.innerHTML='<span>'+esc(label)+'</span><small>'+esc(meta||'')+'</small>';
+   b.onmousedown=function(e){e.preventDefault();pick(v,o)};return b}
+  function renderPanel(){
+   var q=input.value.trim().toLowerCase();panel.innerHTML='';
+   var favs=storeGet('kw-fav-'+input.id),recent=storeGet('kw-recent-'+input.id);
+   function special(title,vals){var shown=vals.filter(function(v){return !q||v.toLowerCase().indexOf(q)>=0});
+    if(!shown.length)return;var h=document.createElement('h5');h.textContent=title;panel.appendChild(h);
+    shown.forEach(function(v){panel.appendChild(row(v,v,title))});}
+   if(allLabel&&(!q||'all'.indexOf(q)>=0)){panel.appendChild(row('',allLabel,'clear filter'))}
+   special('★ Favourites',favs);special('Recent',recent.filter(function(v){return favs.indexOf(v)<0}));
+   (groups()||[]).forEach(function(g){
+    var opts=(g.options||[]).filter(function(o){return !q||(o.value+' '+o.label+' '+g.group).toLowerCase().indexOf(q)>=0});
+    if(!opts.length)return;var h=document.createElement('h5');h.textContent=g.group;panel.appendChild(h);
+    opts.slice(0,60).forEach(function(o){panel.appendChild(row(o.value,optLabel(o),o.status||o.os||'',o))});});
+   var note=document.createElement('p');note.className='muted';
+   note.textContent='Type to search · counts from live data · free text allowed if not listed yet.';
+   panel.appendChild(note);
+  }
+  input.setAttribute('role','combobox');input.setAttribute('aria-expanded','false');
+  input.setAttribute('list',input.id+'-list');input.autocomplete='off';
+  input.addEventListener('focus',function(){renderPanel();panel.hidden=false;input.setAttribute('aria-expanded','true')});
+  input.addEventListener('input',function(){renderPanel();panel.hidden=false;
+   fav.textContent=storeGet('kw-fav-'+input.id).indexOf(input.value.trim())>=0?'★':'☆'});
+  input.addEventListener('change',function(){remember(input.id,input.value.trim())});
+  input.addEventListener('blur',function(){setTimeout(function(){panel.hidden=true;input.setAttribute('aria-expanded','false')},180)});
+  input.addEventListener('keydown',function(e){if(e.key==='Escape')panel.hidden=true});
+  return renderPanel;
+ }
+ function fillSelect(sel,groups,allLabel){
+  if(!sel)return;var cur=sel.value;sel.innerHTML='';
+  if(allLabel!=null){var a=document.createElement('option');a.value='';a.textContent=allLabel;sel.appendChild(a)}
+  (groups||[]).forEach(function(g){var og=document.createElement('optgroup');og.label=g.group;
+   (g.options||[]).forEach(function(o){var el=document.createElement('option');el.value=o.value;
+    el.textContent=optLabel(o);og.appendChild(el)});sel.appendChild(og)});
+  if([].some.call(sel.options,function(o){return o.value===cur}))sel.value=cur;
+ }
+ function combo(id,groupsFn,allLabel,placeholder,onPick){
+  var input=document.getElementById(id);if(!input||input.dataset.kwcombo)return;
+  input.dataset.kwcombo='1';if(placeholder)input.placeholder=placeholder;
+  fillDatalist(id,groupsFn(),allLabel);
+  panelFor(input,groupsFn,allLabel,onPick);
+ }
+ function refreshCombos(){
+  [['osDevice',function(){return FO.devices},'All devices ('+(FO.device_total||0)+')'],
+   ['osCat',function(){return FO.os_categories},'All categories'],
+   ['appsDevice',function(){return FO.devices},'All devices ('+(FO.device_total||0)+')'],
+   ['aaDevice',function(){return FO.devices},'All devices ('+(FO.device_total||0)+')'],
+   ['patchDevice',function(){return FO.devices},null]
+  ].forEach(function(c){fillDatalist(c[0],c[1](),c[2])});
+ }
+ async function loadFilterOptions(){
+  try{FO=await (await fetch('/api/filter-options')).json();}catch(e){return}
+  combo('osDevice',function(){return FO.devices},'All devices ('+(FO.device_total||0)+')','device — type or pick');
+  combo('osCat',function(){return FO.os_categories},'All categories','category — type or pick');
+  combo('osQ',function(){return (FO.os_users||[]).concat(FO.os_event_codes||[],FO.os_channels||[])},null,'user / Event ID / channel — type or pick');
+  combo('appsDevice',function(){return FO.devices},'All devices ('+(FO.device_total||0)+')','device — type or pick');
+  combo('appsQ',function(){return (FO.apps_names||[]).concat(FO.apps_publishers||[])},null,'app / publisher — type or pick');
+  combo('aaDevice',function(){return FO.devices},'All devices ('+(FO.device_total||0)+')','device — type or pick');
+  combo('patchDevice',function(){return FO.devices},null,'device — type or pick',function(v,o){
+   var pd=document.getElementById('patchDevice');if(pd)pd.dataset.ip=o.ip||'';
+   var pp=document.getElementById('patchPlatform');
+   if(pp&&(o.os==='windows'||o.os==='linux'))pp.value=o.os;
+   if(typeof patchAgentLabel==='function')patchAgentLabel();});
+  fillSelect(document.getElementById('osFilter'),FO.os,'All OS');
+  fillSelect(document.getElementById('appsStatus'),FO.apps_statuses,'All statuses');
+  fillSelect(document.getElementById('aaAction'),FO.agent_actions,'All actions');
+  fillSelect(document.getElementById('aaStatus'),FO.agent_statuses,'All statuses');
+  fillSelect(document.getElementById('patchPlatform'),FO.patch_platforms,null);
+  fillSelect(document.getElementById('patchScope'),FO.patch_scopes,null);
+  var score=document.getElementById('appsScore');
+  if(score&&score.tagName!=='SELECT'){
+   var sel=document.createElement('select');sel.id='appsScore';sel.setAttribute('aria-label','Minimum suggestion score');
+   score.parentNode.replaceChild(sel,score);fillSelect(sel,FO.apps_scores,null);sel.value='0';
+  }else if(score){fillSelect(score,FO.apps_scores,null)}
+  refreshCombos();
+ }
+ window.loadFilterOptions=loadFilterOptions;
+ loadFilterOptions();setInterval(loadFilterOptions,60000);
+})();
+</script>
+"""
+
 def render_page(store,cfg=None):
     """Server-render initial stats into the page: summary/cards show on first
     paint even before (or if) the /api/stats fetch completes."""
@@ -5155,7 +5393,7 @@ def render_page(store,cfg=None):
         init="{}"
     page = PAGE.replace("__INITIAL_STATS__",init).replace("__HELP_CARDS__",help_html())
     page = page.replace("<div class=card><h3>Security — HTTPS", NOTIFY_HTML + "<div class=card><h3>Security — HTTPS", 1)
-    return page.replace("</body></html>", NOTIFY_JS + OS_HTML_JS + FEATURE_HTML_JS + "</body></html>", 1)
+    return page.replace("</body></html>", NOTIFY_JS + OS_HTML_JS + FEATURE_HTML_JS + FILTER_JS + "</body></html>", 1)
 
 def hash_password(pw,salt=None):
     salt=salt or secrets.token_hex(16)
@@ -5721,6 +5959,8 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                 return self._send(200, os_weekly_summary(store))
             if u.path == "/api/ticketing":
                 return self._send(200, public_ticketing(cfg), headers={"Cache-Control":"no-store"})
+            if u.path == "/api/filter-options":
+                return self._send(200, filter_options(store), headers={"Cache-Control":"no-store"})
             if u.path == "/api/apps":
                 q=parse_qs(u.query)
                 return self._send(200, apps_list(store,q.get("device",[""])[0],q.get("os",[""])[0],

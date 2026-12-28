@@ -424,4 +424,26 @@ s.callout(1, 40, 116)
 s.text(40, 688, "1  Work the list before imaging: confirm each app, uninstall in the OS, re-run inventory.", 15, True, GOLD, 112)
 s.save("20-apps-alerts-forwarder.png", "apps suggestions, alert decisions, log forwarder")
 
+# 24 grouped searchable dropdowns
+s = Shot("Dropdowns", "Grouped searchable fields - type or pick")
+y = s.card(40, 116, 1160, 520, "OS Logs - Device: type or pick (counts from live data)")
+y = s.text(64, y, "Device [ demo-office-pc                    ] [star]   Category [ authentication ]   Search user/Event ID [ 4625 ]", 16, True, GOLD, 100)
+rows = [
+    ("All devices (3)", "clear filter - show every device"),
+    ("STAR Favourites / Recent", "demo-office-pc - saved in this browser only"),
+    ("Windows - reporting", "demo-office-pc (1,248 events) - demo-laptop (312)"),
+    ("Linux - reporting", "demo-server (986) - demo-nas (540)"),
+    ("Other / unknown - stale", "old-printer (12) - last seen over 7 days ago"),
+    ("Category: Security", "authentication (492) - malware (18) - vulnerability (44)"),
+]
+y += 8
+for title, detail in rows:
+    x = s.badge(64, y, title, PURPLE)
+    y = s.text(64, y + 38, detail, 15, False, INK, 100); y += 6
+y = s.text(64, y + 2, "Same grouped combobox in Apps status/score, Agent Actions device/action/status, Patching device/platform/scope. Free text allowed; options auto-build from live data - no manual list.", 16, True, GOLD, 96)
+s.callout(1, 40, 116)
+s.text(40, 688, "1  Type to search, pick a grouped suggestion or All, star favourites. New devices appear on their own.", 15, True, GOLD, 112)
+s.save("24-dropdowns.png", "grouped searchable dropdowns, sample data")
+
+
 print("done", len(os.listdir(OUT)))

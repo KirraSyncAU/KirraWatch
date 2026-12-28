@@ -1719,3 +1719,36 @@ class T32(unittest.TestCase):
   self.assertIn("overflow-x:auto",page)  # mobile nav scrolls, nothing hidden
   self.assertNotIn("navBtn.dataset.t='oslogs'",page)
   self.assertTrue(os.path.exists("docs/screenshots/23-full-menu.png"))
+
+class T33(unittest.TestCase):
+ def test_grouped_searchable_dropdowns_live_data(self):
+  import tempfile as _tf
+  with _tf.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   app.ingest_apps(st,[{"name":"Old Toolbar","publisher":"Example","size_mb":10}],"demo-office-pc","windows")
+   app.ingest_os_logs(st,[{"device":"demo-server","os":"linux","category":"authentication",
+     "user_name":"rasel","event_code":"4625","channel":"Security","message":"failed logon"}],
+     device="demo-server",os_kind="linux")
+   fo=app.filter_options(st)
+   dev_groups=[g["group"] for g in fo["devices"]]
+   self.assertTrue(any(g.startswith("Windows") for g in dev_groups),dev_groups)
+   self.assertTrue(any(g.startswith("Linux") for g in dev_groups),dev_groups)
+   self.assertEqual(fo["device_total"],2)
+   cats={o["value"]:o for g in fo["os_categories"] for o in g["options"]}
+   self.assertEqual(cats["authentication"]["count"],1)
+   self.assertTrue(any(g["group"]=="Security" for g in fo["os_categories"]))
+   self.assertEqual(fo["os_users"][0]["options"][0]["value"],"rasel")
+   self.assertTrue(any(o["value"]=="4625" for g in fo["os_event_codes"] for o in g["options"]))
+   self.assertTrue(any(o["value"]=="review" and o["count"]==1
+                       for g in fo["apps_statuses"] for o in g["options"]))
+   self.assertTrue(any(o["value"]=="50" for g in fo["apps_scores"] for o in g["options"]))
+   self.assertTrue(any(o["value"]=="apps_inventory"
+                       for g in fo["agent_actions"] for o in g["options"]))
+   self.assertTrue(any(g["group"]=="Done" for g in fo["agent_statuses"]))
+   self.assertTrue(any(o["value"]=="windows" and o["count"]==1
+                       for g in fo["patch_platforms"] for o in g["options"]))
+   page=app.render_page(st)
+   for frag in ["/api/filter-options","kwcombo","All devices","Favourites",
+                "free text allowed","osDevice","appsScore","patchDevice","dropdowns"]:
+    self.assertIn(frag,page)
+  self.assertTrue(os.path.exists("docs/screenshots/24-dropdowns.png"))
