@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-28 — Windows Hyper-V / WSL install guide
+- New docs/WINDOWS-HYPERV-WSL.md (Rasel request): native installer vs
+  Hyper-V VM (External switch, own LAN IP, recommended for KirraNAS and
+  real LAN log receiving) vs WSL2 trial-only (NAT, UDP limits, sleep),
+  honest limits, checkpoints are not backups, never WSL for NAS pools.
+  README linked. KirraNAS repo update pending Rasel go-ahead after a
+  repo safety-check stop on a fresh clone.
+
 ## 2026-12-28 — Live demo rebuilt as exact portal
 - Demo no longer a separate simplified page: generated from the real
   portal (`tools/build_demo.py`) — same layout, top menu, submenus on

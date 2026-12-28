@@ -351,6 +351,15 @@ cp config.example.json config.json
 docker compose up -d --build
 ```
 
+## Windows — Hyper-V / WSL
+
+Native Windows installer is the default. For a full Linux VM on Windows
+(real LAN log receiving, External virtual switch, own LAN IP) use
+**Hyper-V**; **WSL2** is a trial/learning route on one PC (NAT by
+default, UDP syslog/flow limits, stops when Windows sleeps). Step-by-step
+guide with honest limits: [docs/WINDOWS-HYPERV-WSL.md](docs/WINDOWS-HYPERV-WSL.md).
+KirraNAS on Windows: Hyper-V VM — never WSL for storage pools.
+
 ## Proxmox LXC
 
 On the Proxmox host: `lxc/create-proxmox-lxc.sh` (CT 122 by default),
