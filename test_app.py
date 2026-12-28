@@ -1917,5 +1917,22 @@ class T37(unittest.TestCase):
                 "window.openHelp=function","window.filterHelp=function",
                 "kirrawatch-sub-","setnav"]:
     self.assertIn(frag,page)
-   self.assertEqual(len(app.HELP_TOPICS),28)
+   self.assertEqual(len(app.HELP_TOPICS),29)
    self.assertIn("submenus",[t["id"] for t in app.HELP_TOPICS])
+
+class T38(unittest.TestCase):
+ def test_full_width_and_custom_dashboard(self):
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   page=app.render_page(st)
+   for frag in ["main{width:100%;max-width:none}",
+                ".kwsubpanel>.card,#t-settings .setpanel>.card{max-width:none;width:100%}",
+                "t-dashboard","kwDash","kwwidget","kirrawatch-dashboard-layout",
+                "📊 Dashboard","✏ Edit layout","💾 Save layout","＋ Add widget",
+                "dragstart","dragover","data-act=wider","data-act=remove",
+                "Overall status","Action Needed","Essential Eight",
+                "Dashboard — your widgets"]:
+    self.assertIn(frag,page)
+   self.assertIn("dashboard",[t["id"] for t in app.HELP_TOPICS])
+   # dashboard JS injected after submenu JS so show() wrapping chains
+   self.assertLess(page.index("kirraSubShow"),page.index("kirraDashboard"))

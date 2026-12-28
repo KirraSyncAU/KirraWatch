@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-28 — Custom Dashboard widgets + full-width portal
+- 📊 Dashboard tab next to Overview (top nav + floating dock): user
+  widgets — status, Action Needed, events/blocked/critical/failed
+  logins/open cases, warnings, timeline, categories, devices,
+  countries, ports, sources, Essential Eight, weekly summary.
+  Edit layout: drag to move, −/+ resize width, ↕ height, × remove,
+  add widget, save layout in browser, reset. Live /api/stats data.
+- Full width every tab: removed 1180px/980px panel card caps and
+  2560px main cap — panels/tables use whole screen, no black space.
+  Help topic 29 (Dashboard), demo/docs/screenshot 28 updated.
+
 ## 2026-12-28 — Submenus on every tab (incl. Overview + Help)
 - Same neat left submenu structure (Settings style) on all menu tabs:
   Overview Summary/Warnings/Activity/Network, Events Search/Export,

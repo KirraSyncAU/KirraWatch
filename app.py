@@ -5176,6 +5176,8 @@ HELP_TOPICS=[
  {"id":"action-window","title":"Floating action window — progress, result, next steps","plain":"Any Apps or Patch command that makes you wait opens a floating window in the portal with a progress bar, current step, plain log, the result, and next-step options. Minimise keeps a small header to reopen and check status; Close dismisses it and the result stays in Agent Actions.","steps":["Apps > Action > Check update (or Update/Uninstall/Investigate/Create Case): the floating window opens immediately — watch progress %, step and log.","When done, read the result in the window and pick a next step, for example Update... if an update is available, or Agent Actions / Cases.","Minimise (-) to keep working elsewhere; click the minimised header to reopen and check status. Close (x) when finished.","Patching dry-run, Patch now and Revoke consent report in the same window. Sample actions are labelled sample and change nothing real."]},
  {"id":"submenus","title":"Submenus — one panel at a time, every tab","plain":"Every menu tab uses the same neat left submenu (Settings style): Overview Summary/Warnings/Activity/Network, Events Search/Export, OS Logs Timeline/Weekly/Import, Apps List/Action/Investigate, Cases, Agent Actions Log/Weekly, Patching Dry-run/Consent, Report, Threat Intel, Integrations, Help topics and Settings. One panel at a time; last choice remembered; mobile scrolls sideways.",
   "steps":["Open any tab, pick a section in the left submenu.","Only that panel shows — nothing everywhere.","Help search filters the Help submenu and opens the first match; ? buttons jump straight to the topic.","On mobile the submenu scrolls sideways at the top."]},
+ {"id":"dashboard","title":"Dashboard — your widgets, your layout","plain":"Dashboard tab (next to Overview) is your own page: pick widgets (status, Action Needed, events, blocked, warnings, timeline, categories, devices, countries, Essential Eight, weekly summary), drag them into your order, resize wider/taller, remove or add widgets, and save the layout. Full-width portal: panels use the whole screen, no black space.",
+  "steps":["Open 📊 Dashboard.","Click ✏ Edit layout.","Drag a widget to move it; −/+ makes it narrower/wider; ↕ taller/shorter; × removes it.","Add widget from the dropdown, then 💾 Save layout (saved in this browser).","↺ Reset returns to the default layout."]},
  {"id":"settings","title":"Settings — submenu","plain":"Left submenu: General, Notifications, Ticketing, Log Forwarder, Security, Log Receiver — one panel at a time. Change one thing, test, record in a Case/change note.",
   "steps":["Settings tab, pick a section in the left submenu.","Change, save, send test event.","Confirm Overview still receiving."]},
 ]
@@ -6235,6 +6237,229 @@ SUBMENU_JS = """
 </script>
 """
 
+DASH_JS = """
+<style>
+/* Full width everywhere: no black space on wide screens */
+main{width:100%;max-width:none}
+.kwsubpanel>.card,#t-settings .setpanel>.card{max-width:none;width:100%}
+.kwsubwrap,#t-settings .setwrap{width:100%}
+.kwsubpanel .grid,.kwsubpanel .cards,.kwsubpanel .chartgrid,.kwsubpanel .dashgrid{width:100%}
+table th{white-space:nowrap}
+#t-events td:first-child{white-space:nowrap}
+/* Custom Dashboard widgets */
+#t-dashboard .dashbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+#t-dashboard .dashbar .sp{flex:1}
+.kwdash{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;width:100%;align-items:stretch}
+.kwwidget{background:#241a45;border:1px solid #3a2d66;border-radius:14px;padding:14px;min-width:0;overflow:hidden;overflow-wrap:anywhere}
+.kwwidget h3{margin:0 0 8px;color:#f2c14e;font-size:16px}
+.kwwidget .big{font-size:38px;color:#f2c14e;font-weight:700;line-height:1.1}
+.kwwidget .wtools{display:none;gap:4px;float:right}
+.kwdash.editing .kwwidget{outline:2px dashed #57439a;cursor:grab}
+.kwdash.editing .wtools{display:inline-flex}
+.kwwidget.dragging{opacity:.45}
+.kwwidget.dragover{outline:2px solid #f2c14e}
+.wtools button{background:#2d1f57;color:#fff;border:1px solid #57439a;border-radius:7px;padding:2px 8px;cursor:pointer}
+.kwwidget ul{margin:6px 0;padding-left:18px}
+@media(max-width:900px){.kwwidget{grid-column:span 12 !important}}
+</style>
+<script>
+(function(){
+ var esc2=function(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
+ var CATALOG={
+  status:{label:'🚦 Overall status',w:6,h:1},
+  action:{label:'⚠ Action Needed',w:3,h:1},
+  events:{label:'📥 Events (24h)',w:3,h:1},
+  blocked:{label:'🛡 Blocked (24h)',w:3,h:1},
+  critical:{label:'🔴 Critical + threats (24h)',w:3,h:1},
+  auth:{label:'🔑 Failed logins (24h)',w:3,h:1},
+  cases:{label:'🗂 Open cases',w:3,h:1},
+  warnings:{label:'⚠ Warnings',w:6,h:2},
+  timeline:{label:'📈 Events timeline',w:6,h:2},
+  categories:{label:'🏷 Top categories',w:4,h:2},
+  devices:{label:'💻 Top devices / sources',w:4,h:2},
+  countries:{label:'🌍 Top countries',w:4,h:2},
+  ports:{label:'🔌 Top destination ports',w:4,h:2},
+  sources:{label:'📡 Where data came from',w:6,h:2},
+  e8:{label:'🇦🇺 Essential Eight',w:6,h:2},
+  weekly:{label:'📅 Weekly summary (plain English)',w:12,h:1}
+ };
+ var DEFAULT=['status','action','events','blocked','warnings','timeline','categories','devices','countries','e8'];
+ var KEY='kirrawatch-dashboard-layout';
+ var layout=null;
+ function loadLayout(){
+  try{layout=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){layout=null}
+  if(!Array.isArray(layout)||!layout.length)
+   layout=DEFAULT.map(function(id){return {id:id,w:CATALOG[id].w,h:CATALOG[id].h}});
+  layout=layout.filter(function(x){return CATALOG[x.id]});
+ }
+ function saveLayout(msg){
+  try{localStorage.setItem(KEY,JSON.stringify(layout))}catch(e){}
+  var m=document.getElementById('dashSaved');
+  if(m)m.textContent=msg||'Layout saved ✓ (this browser)';
+ }
+ loadLayout();
+ // Nav + dock entries, right after Overview
+ var nav=document.getElementById('nav');
+ if(nav&&!nav.querySelector('[data-t="dashboard"]')){
+  var b=document.createElement('button');b.dataset.t='dashboard';b.textContent='📊 Dashboard';
+  b.onclick=function(){show('dashboard')};
+  var ev=nav.querySelector('[data-t="events"]');
+  if(ev)nav.insertBefore(b,ev);else nav.appendChild(b);
+ }
+ var dockMenu=document.getElementById('dockMenu');
+ if(dockMenu&&!dockMenu.querySelector('[data-dock="dashboard"]')){
+  var db=document.createElement('button');db.type='button';db.setAttribute('role','menuitem');
+  db.dataset.dock='dashboard';db.textContent='📊 Dashboard';
+  db.onclick=function(){if(typeof dockGo==='function')dockGo('dashboard');else show('dashboard')};
+  var dev=dockMenu.querySelector('[data-dock="events"]');
+  if(dev)dockMenu.insertBefore(db,dev);else dockMenu.appendChild(db);
+ }
+ // Section
+ var main=document.querySelector('main');
+ var sec=document.createElement('section');sec.className='tab';sec.id='t-dashboard';
+ sec.innerHTML='<div class=dashbar><h2 style="margin:0;color:#f2c14e">📊 My Dashboard</h2>'+
+  '<span class=muted>Your widgets, your layout. Edit → drag to move, −/+ resize, × remove.</span><span class=sp></span>'+
+  '<select id=dashAdd aria-label="Add widget"></select><button class=btn id=dashAddBtn type=button>＋ Add widget</button>'+
+  '<button class=btn id=dashEdit type=button>✏ Edit layout</button>'+
+  '<button class=btn id=dashSave type=button>💾 Save layout</button>'+
+  '<button class=btn id=dashReset type=button>↺ Reset</button>'+
+  '<span class=muted id=dashSaved></span></div>'+
+  '<div class=kwdash id=kwDash></div>'+
+  '<p class=muted>Layout is saved in this browser and restored next visit. Data refreshes from live KirraWatch stats.</p>';
+ var ov=document.getElementById('t-overview');
+ if(ov&&ov.nextSibling)main.insertBefore(sec,ov.nextSibling);else main.appendChild(sec);
+ var grid=sec.querySelector('#kwDash');
+ var addSel=sec.querySelector('#dashAdd');
+ function refreshAdd(){
+  addSel.innerHTML=Object.keys(CATALOG).filter(function(id){
+   return !layout.some(function(x){return x.id===id});
+  }).map(function(id){return '<option value="'+id+'">'+esc2(CATALOG[id].label)+'</option>'}).join('')
+   ||'<option value="">All widgets added</option>';
+ }
+ var DATA=null,ACTIONN=null;
+ function bars(items){
+  if(!items||!items.length)return '<p class=muted>No data yet.</p>';
+  var mx=Math.max.apply(null,items.map(function(x){return x.c||0}).concat([1]));
+  return items.slice(0,8).map(function(x){
+   return '<p style="margin:4px 0">'+esc2(x.k)+' <span class=badge>'+esc2(x.c)+'</span></p>'+
+    '<div class=hbar><i style="width:'+Math.round((x.c||0)/mx*100)+'%"></i></div>';
+  }).join('');
+ }
+ function body(id){
+  if(!DATA)return '<p class=muted>Loading live data…</p>';
+  var s=DATA,sm=s.summary||{};
+  switch(id){
+   case 'status':return '<p><span class="light '+esc2(sm.status||'amber')+'"></span><b>'+esc2(sm.headline||'')+'</b></p><p>'+esc2(sm.action_text||'')+'</p>';
+   case 'action':return '<div class=big>'+esc2(ACTIONN==null?'…':ACTIONN)+'</div><p class=muted>waiting for you</p><button class=btn onclick="dockGoAction()">Open Action Needed</button>';
+   case 'events':return '<div class=big>'+esc2(s.events_24h||0)+'</div><p class=muted>'+esc2(s.unique_src||0)+' unique sources</p>';
+   case 'blocked':return '<div class=big>'+esc2(s.blocked_24h||0)+'</div><p class=muted>allowed '+esc2(s.allowed_24h||0)+'</p>';
+   case 'critical':return '<div class=big>'+esc2(s.critical_24h||0)+'</div><p class=muted>threats '+esc2(s.threats_24h||0)+' · intel hits '+esc2(s.intel_24h||0)+'</p>';
+   case 'auth':return '<div class=big>'+esc2(s.auth_fail_24h||0)+'</div><p class=muted>failed login events</p>';
+   case 'cases':return '<div class=big>'+esc2(s.open_cases||0)+'</div><p><button class=btn onclick="show(\\'cases\\')">Open Cases</button></p>';
+   case 'warnings':return (sm.warnings||[]).length?'<ul>'+sm.warnings.map(function(w){
+     return '<li><span class="badge '+esc2(w.level)+'">'+esc2(String(w.level||'').toUpperCase())+'</span> '+esc2(w.title)+'</li>'}).join('')+'</ul>'
+     :'<p class=muted>No warnings. Green means nothing needs your action.</p>';
+   case 'timeline':{
+     var tl=s.timeline||[];if(!tl.length)return '<p class=muted>No timeline data yet.</p>';
+     var mx=Math.max.apply(null,tl.map(function(x){return x.c||0}).concat([1]));
+     return '<div class=bar>'+tl.map(function(x){
+       return '<div title="'+esc2(x.h||x.k||'')+': '+esc2(x.c)+'" style="height:'+Math.max(3,Math.round((x.c||0)/mx*100))+'%"></div>'}).join('')+'</div>';
+    }
+   case 'categories':return bars(s.categories);
+   case 'devices':return bars(s.top_src);
+   case 'countries':return bars(s.top_countries);
+   case 'ports':return bars(s.top_dst_ports);
+   case 'sources':return (sm.sources||[]).length?'<ul>'+sm.sources.map(function(x){
+     return '<li>'+esc2(x.label)+' — <b>'+esc2(x.c)+'</b> events, '+esc2(x.blocked||0)+' blocked</li>'}).join('')+'</ul>'
+     :'<p class=muted>No sources yet.</p>';
+   case 'e8':{var e=sm.essential_eight||{};var partly=(e.controls||[]).filter(function(c){return c.status==='partly'}).length;
+     return '<div class=big>'+partly+'/8</div><p>'+esc2(e.overall||'controls with some evidence')+'</p>';}
+   case 'weekly':return '<p>'+esc2(((sm.soc||{}).weekly||{}).plain||'Weekly summary will appear once logs arrive.')+'</p>';
+  }
+  return '';
+ }
+ function renderDash(){
+  grid.innerHTML='';
+  layout.forEach(function(item,idx){
+   var w=document.createElement('div');w.className='kwwidget';w.dataset.id=item.id;w.dataset.idx=idx;
+   w.style.gridColumn='span '+item.w;w.style.gridRow='span '+item.h;
+   w.style.minHeight=(item.h*150)+'px';
+   w.innerHTML='<span class=wtools>'+
+    '<button type=button data-act=narrow title="Narrower">−</button>'+
+    '<button type=button data-act=wider title="Wider">＋</button>'+
+    '<button type=button data-act=taller title="Taller / shorter">↕</button>'+
+    '<button type=button data-act=remove title="Remove widget">×</button></span>'+
+    '<h3>'+esc2(CATALOG[item.id].label)+'</h3><div class=wbody>'+body(item.id)+'</div>';
+   w.querySelectorAll('.wtools button').forEach(function(btn){
+    btn.onclick=function(){
+     var widths=[3,4,6,8,12],i=widths.indexOf(item.w);
+     if(btn.dataset.act==='wider')item.w=widths[Math.min(widths.length-1,i+1)];
+     if(btn.dataset.act==='narrow')item.w=widths[Math.max(0,i-1)];
+     if(btn.dataset.act==='taller')item.h=item.h>=3?1:item.h+1;
+     if(btn.dataset.act==='remove')layout=layout.filter(function(x){return x!==item});
+     saveLayout();refreshAdd();renderDash();
+    };
+   });
+   w.draggable=grid.classList.contains('editing');
+   w.addEventListener('dragstart',function(e){
+    w.classList.add('dragging');e.dataTransfer.setData('text/plain',String(idx));
+    e.dataTransfer.effectAllowed='move';
+   });
+   w.addEventListener('dragend',function(){w.classList.remove('dragging')});
+   w.addEventListener('dragover',function(e){
+    if(!grid.classList.contains('editing'))return;
+    e.preventDefault();w.classList.add('dragover');
+   });
+   w.addEventListener('dragleave',function(){w.classList.remove('dragover')});
+   w.addEventListener('drop',function(e){
+    e.preventDefault();w.classList.remove('dragover');
+    var from=parseInt(e.dataTransfer.getData('text/plain'),10);
+    if(isNaN(from)||from===idx)return;
+    var moved=layout.splice(from,1)[0];layout.splice(idx,0,moved);
+    saveLayout();renderDash();
+   });
+   grid.appendChild(w);
+  });
+ }
+ function loadDash(){
+  fetch('/api/stats').then(function(r){return r.json()}).then(function(d){
+   DATA=d;renderDash();
+  }).catch(function(){});
+  fetch('/api/action-needed').then(function(r){return r.json()}).then(function(d){
+   ACTIONN=d.count||0;renderDash();
+  }).catch(function(){});
+ }
+ sec.querySelector('#dashEdit').onclick=function(){
+  var on=grid.classList.toggle('editing');
+  this.textContent=on?'✓ Done editing':'✏ Edit layout';
+  renderDash();
+ };
+ sec.querySelector('#dashSave').onclick=function(){saveLayout('Layout saved ✓ (this browser)')};
+ sec.querySelector('#dashReset').onclick=function(){
+  layout=DEFAULT.map(function(id){return {id:id,w:CATALOG[id].w,h:CATALOG[id].h}});
+  saveLayout('Layout reset ✓');refreshAdd();renderDash();
+ };
+ sec.querySelector('#dashAddBtn').onclick=function(){
+  var id=addSel.value;if(!id||!CATALOG[id])return;
+  layout.push({id:id,w:CATALOG[id].w,h:CATALOG[id].h});
+  saveLayout();refreshAdd();renderDash();
+ };
+ refreshAdd();renderDash();
+ var origShow=window.show;
+ if(typeof origShow==='function'){
+  window.show=function(id){
+   var r=origShow(id);
+   if(id==='dashboard')loadDash();
+   return r;
+  };
+ }
+ setInterval(function(){if(sec.classList.contains('on'))loadDash()},30000);
+ window.kirraDashboard={load:loadDash,render:renderDash,catalog:CATALOG};
+})();
+</script>
+"""
+
+
 def render_page(store,cfg=None):
     """Server-render initial stats into the page: summary/cards show on first
     paint even before (or if) the /api/stats fetch completes."""
@@ -6244,7 +6469,7 @@ def render_page(store,cfg=None):
         init="{}"
     page = PAGE.replace("__INITIAL_STATS__",init).replace("__HELP_CARDS__",help_html())
     page = page.replace("<div class=card><h3>Security — HTTPS", NOTIFY_HTML + "<div class=card><h3>Security — HTTPS", 1)
-    return page.replace("</body></html>", NOTIFY_JS + OS_HTML_JS + ACTION_WIN_JS + FEATURE_HTML_JS + FILTER_JS + SETTINGS_JS + SUBMENU_JS + "</body></html>", 1)
+    return page.replace("</body></html>", NOTIFY_JS + OS_HTML_JS + ACTION_WIN_JS + FEATURE_HTML_JS + FILTER_JS + SETTINGS_JS + SUBMENU_JS + DASH_JS + "</body></html>", 1)
 
 def hash_password(pw,salt=None):
     salt=salt or secrets.token_hex(16)
