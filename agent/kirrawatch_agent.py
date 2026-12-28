@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""KirraWatch Agent — lightweight direct-to-KirraWatch endpoint agent.
+r"""KirraWatch Agent — lightweight direct-to-KirraWatch endpoint agent.
 
 Windows / Linux / macOS, Python 3 standard library only.
 Sends heartbeat + inventory, patch-pending, antivirus, firewall, recent
@@ -8,7 +8,9 @@ POST /api/agent/heartbeat with a shared token (X-KirraWatch-Token).
 Use an https:// KirraWatch URL (KirraNAS/TLS reverse proxy) off-LAN;
 http is accepted for trusted LAN only and warned about.
 
-Config: kirrawatch-agent.json next to this file or --config:
+Config: %ProgramData%\KirraWatchAgent\kirrawatch-agent.json on Windows
+(old Program Files config still read/migrated), next to this file
+elsewhere, or --config:
 {"server":"http://192.168.11.9:8767","token":"...","interval_minutes":5,
  "watch_files":["/etc/passwd"],"verify_tls":true}
 Commands: --once --status --loop --tray (status GUI) --install-plan
@@ -17,8 +19,21 @@ import argparse, getpass, hashlib, json, os, platform, re, shutil, socket, ssl
 import subprocess, sys, time, urllib.request
 from datetime import datetime, timezone
 
-BASE = os.path.dirname(os.path.abspath(__file__))
-STATE = os.path.join(BASE, "kirrawatch-agent-state.json")
+BASE = os.path.dirname(os.path.abspath(
+    sys.executable if getattr(sys, "frozen", False) else __file__))
+# Windows: config/state/pause live in ProgramData, NOT Program Files
+# (standard users cannot write Program Files -> setup GUI Permission
+# denied, tray Pause failed). Installer creates the folder users-modify.
+DATA_DIR = (os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"),
+                         "KirraWatchAgent")
+            if platform.system() == "Windows" else BASE)
+STATE = os.path.join(DATA_DIR, "kirrawatch-agent-state.json")
+def default_config():
+    new = os.path.join(DATA_DIR, "kirrawatch-agent.json")
+    old = os.path.join(BASE, "kirrawatch-agent.json")
+    # Prefer ProgramData; fall back to legacy Program Files config until
+    # setup/installer migrates it (never lose server/token on upgrade).
+    return new if os.path.exists(new) or not os.path.exists(old) else old
 
 def run(cmd, timeout=20):
     try:
@@ -471,14 +486,15 @@ OS Logs: Windows/Linux/macOS live capture; Android/iOS import+health only (sandb
 def logs_paused(config_path=""):
     """Tray Pause logs: pause file next to config/install dir stops
     heartbeat/OS-log/apps sending until Resume. Status still works."""
-    for base in [os.path.dirname(os.path.abspath(config_path)) if config_path else "", BASE]:
+    for base in [os.path.dirname(os.path.abspath(config_path)) if config_path else "",
+                 DATA_DIR, BASE]:
         if base and os.path.exists(os.path.join(base,"kirrawatch-agent-paused.json")):
             return True
     return False
 
 def main():
     ap = argparse.ArgumentParser(description="KirraWatch Agent")
-    ap.add_argument("--config", default=os.path.join(BASE, "kirrawatch-agent.json"))
+    ap.add_argument("--config", default=default_config())
     ap.add_argument("--server"); ap.add_argument("--token")
     ap.add_argument("--once", action="store_true"); ap.add_argument("--loop", action="store_true")
     ap.add_argument("--status", action="store_true"); ap.add_argument("--tray", action="store_true")

@@ -1,16 +1,32 @@
 # KirraWatch Agent tray icon — native Windows, KirraWatch logo, no extra deps.
 # Menu: Status / Open portal / Pause-Resume logs / Apps inventory now /
 #       Update check / Restart agent task / Logs / Uninstall / Exit tray.
-# Auto-start at logon (HKCU Run, per-user, set by installer). Agent itself
+# Auto-start at logon (HKLM Run + common Startup shortcut, set by
+# installer; checked by default after install). Agent itself
 # runs as scheduled task "KirraWatch Agent" — exiting tray does not stop it.
 param(
   [string]$InstallDir = "$env:ProgramFiles\KirraWatchAgent",
+  [string]$DataDir = "$env:ProgramData\KirraWatchAgent",
   [string]$Config = ""
 )
+# Config/state/pause in ProgramData (writable); Program Files is read-only
+# for standard users. Legacy Program Files config read as fallback.
+New-Item -ItemType Directory -Force $DataDir | Out-Null
+$logFile = Join-Path $DataDir "kirrawatch-agent-tray.log"
+trap { "$(Get-Date -Format o) $_" | Add-Content $logFile; continue }
+# Single instance: a second launch just exits (icon already visible).
+$script:mutex = New-Object System.Threading.Mutex($false, "KirraWatchAgentTray")
+if (-not $script:mutex.WaitOne(0)) { exit 0 }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-if (-not $Config) { $Config = Join-Path $InstallDir "kirrawatch-agent.json" }
+if (-not $Config) {
+  $Config = Join-Path $DataDir "kirrawatch-agent.json"
+  if (-not (Test-Path $Config)) {
+    $legacy = Join-Path $InstallDir "kirrawatch-agent.json"
+    if (Test-Path $legacy) { $Config = $legacy }
+  }
+}
 $exe = Join-Path $InstallDir "KirraWatchAgent.exe"
-$pauseFile = Join-Path $InstallDir "kirrawatch-agent-paused.json"
+$pauseFile = Join-Path $DataDir "kirrawatch-agent-paused.json"
 $iconPath = Join-Path $InstallDir "kirrawatch.ico"
 function Get-Portal {
   try { $c = Get-Content $Config -Raw | ConvertFrom-Json; if ($c.server) { return $c.server } } catch {}
@@ -49,7 +65,7 @@ $pauseItem = & $add "Pause logs" {
 }
 if (Test-Paused) { $pauseItem.Text = "Resume logs" }
 & $add "Apps inventory now" {
-  Start-Process $exe -ArgumentList "--apps-once" -WindowStyle Hidden
+  Start-Process $exe -ArgumentList "--config `"$Config`" --apps-once" -WindowStyle Hidden
   Show-Msg "KirraWatch Agent" "Installed-apps inventory sending to portal (suggestions only, never uninstalls)."
 } | Out-Null
 & $add "Update check" {
@@ -62,8 +78,8 @@ if (Test-Paused) { $pauseItem.Text = "Resume logs" }
   Show-Msg "KirraWatch Agent" "Restart requested (admin prompt)."
 } | Out-Null
 & $add "Logs" {
-  $log = Join-Path $InstallDir "kirrawatch-agent.log"
-  if (Test-Path $log) { Start-Process notepad $log } else { Start-Process eventvwr.msc }
+  if (Test-Path $logFile) { Start-Process notepad $logFile }
+  else { Start-Process explorer.exe $DataDir }
 } | Out-Null
 & $add "Uninstall KirraWatch Agent" {
   Start-Process "appwiz.cpl"

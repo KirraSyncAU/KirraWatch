@@ -1,30 +1,56 @@
 #!/usr/bin/env python3
-"""KirraWatch Agent — GUI setup (server + token), bundled as
-KirraWatchAgentSetup.exe by PyInstaller. Writes kirrawatch-agent.json next
-to the agent exe, tests the connection, registers the scheduled task.
+r"""KirraWatch Agent — GUI setup (server + token), bundled as
+KirraWatchAgentSetup.exe by PyInstaller. Writes kirrawatch-agent.json to
+%ProgramData%\KirraWatchAgent (NOT Program Files: standard users cannot
+write there), tests the connection, registers the scheduled task, starts
+the tray icon. Legacy Program Files config is read and migrated.
 Silent use: KirraWatchAgentSetup.exe --server URL --token TOKEN [--no-task]
 """
 import argparse, json, os, subprocess, sys, urllib.request
 
 BASE = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
-CONFIG = os.path.join(BASE, "kirrawatch-agent.json")
+DATA_DIR = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"),
+                        "KirraWatchAgent")
+CONFIG = os.path.join(DATA_DIR, "kirrawatch-agent.json")
+OLD_CONFIG = os.path.join(BASE, "kirrawatch-agent.json")  # legacy, migrated
 TASK = "KirraWatch Agent"
 
 def write_config(server, token, interval=5):
     # Upgrade-safe: preserve existing server/token/settings when blank.
     old = {}
-    try:
-        with open(CONFIG) as f: old = json.load(f)
-    except Exception: pass
+    for path in (CONFIG, OLD_CONFIG):  # ProgramData first, legacy fallback
+        try:
+            with open(path) as f: old = json.load(f)
+            if old: break
+        except Exception: pass
     cfg = dict(old)
     cfg.update({"server": (server or old.get("server", "")).rstrip("/"),
                 "token": token or old.get("token", ""),
                 "interval_minutes": old.get("interval_minutes", interval),
                 "watch_files": old.get("watch_files", [r"C:\Windows\System32\drivers\etc\hosts"]),
                 "verify_tls": old.get("verify_tls", True)})
-    with open(CONFIG, "w") as f:
+    os.makedirs(DATA_DIR, exist_ok=True)
+    tmp = CONFIG + ".tmp"
+    with open(tmp, "w") as f:
         json.dump(cfg, f, indent=2)
+    os.replace(tmp, CONFIG)
     return cfg
+
+def existing_server():
+    for path in (CONFIG, OLD_CONFIG):
+        try:
+            with open(path) as f:
+                s = json.load(f).get("server", "")
+            if s: return s
+        except Exception: pass
+    return "http://192.168.11.29:8767"
+
+def start_tray():
+    tray = os.path.join(BASE, "KirraWatchAgentTray.ps1")
+    if os.path.exists(tray):
+        subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy",
+                          "Bypass", "-WindowStyle", "Hidden", "-File", tray],
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 def test_connection(server, token):
     req = urllib.request.Request(server.rstrip("/") + "/api/agent/heartbeat",
@@ -56,7 +82,7 @@ def gui():
              fg="#f5c542", bg="#2b1055").pack(pady=(16, 2))
     tk.Label(root, text="Enterprise-grade SIEM / SOC, simplified · KirraSync AU",
              fg="#ffffff", bg="#2b1055").pack(pady=(0, 14))
-    server = tk.StringVar(value="http://192.168.11.9:8767"); token = tk.StringVar()
+    server = tk.StringVar(value=existing_server()); token = tk.StringVar()
     for label, var, show in [("KirraWatch server address", server, ""),
                              ("Agent token (from portal → Integrations)", token, "*")]:
         tk.Label(root, text=label, fg="#ffffff", bg="#2b1055").pack(anchor="w", padx=40)
@@ -71,8 +97,9 @@ def gui():
             if test_only:
                 status.config(text=f"Connection OK (HTTP {code})."); return
             write_config(server.get().strip(), token.get().strip())
-            register_task()
-            status.config(text="Saved. Agent task registered and started — check the KirraWatch portal.")
+            register_task(); start_tray()
+            status.config(text=f"Saved to {CONFIG}. Agent started, tray icon "
+                               "starting (check ^ overflow) — check the portal.")
         except Exception as e:
             status.config(text=f"Failed: {e}")
     tk.Button(root, text="Test connection", command=lambda: save(True)).pack(side="left", padx=(120, 8), pady=10)

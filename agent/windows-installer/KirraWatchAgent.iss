@@ -36,22 +36,30 @@ Source: "dist\KirraWatchAgentSetup.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "assets\kirrawatch.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "KirraWatchAgentTray.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
+[Dirs]
+; Config/state/pause in ProgramData, writable by standard users
+; (Program Files gave setup GUI "Permission denied" 28 Dec).
+Name: "{commonappdata}\KirraWatchAgent"; Permissions: users-modify
+
 [Icons]
 Name: "{group}\KirraWatch Agent Setup"; Filename: "{app}\KirraWatchAgentSetup.exe"
 Name: "{group}\KirraWatch Agent Status"; Filename: "{app}\KirraWatchAgent.exe"; Parameters: "--status"
 Name: "{group}\KirraWatch Agent Tray"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchAgentTray.ps1"""; IconFilename: "{app}\kirrawatch.ico"
 Name: "{group}\Uninstall KirraWatch Agent"; Filename: "{uninstallexe}"
+; Visible autostart for every user at logon (plus HKLM Run below)
+Name: "{commonstartup}\KirraWatch Agent Tray"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchAgentTray.ps1"""; IconFilename: "{app}\kirrawatch.ico"
 
 [Registry]
-; Tray auto-start at logon (per-user); removed on uninstall
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "KirraWatchAgentTray"; ValueData: "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchAgentTray.ps1"""; Flags: uninsdeletevalue
+; Tray auto-start at logon (all users, per-machine install); removed on uninstall.
+; HKCU was wrong here: admin installer wrote the admin's hive, tray never showed.
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "KirraWatchAgentTray"; ValueData: "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchAgentTray.ps1"""; Flags: uninsdeletevalue
 
 [Run]
 ; Configure from wizard page / silent params, register + start task
 Filename: "{app}\KirraWatchAgentSetup.exe"; Parameters: "--server ""{code:GetServer}"" --token ""{code:GetToken}"""; Flags: runhidden waituntilterminated; Check: HasServerToken
 ; No params given: open GUI setup after install
 Filename: "{app}\KirraWatchAgentSetup.exe"; Description: "Configure KirraWatch Agent (server + token)"; Flags: postinstall nowait skipifsilent; Check: NoServerToken
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchAgentTray.ps1"""; Description: "Start KirraWatch Agent tray icon"; Flags: postinstall nowait skipifsilent unchecked
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchAgentTray.ps1"""; Description: "Start KirraWatch Agent tray icon"; Flags: postinstall nowait skipifsilent
 
 
 [UninstallRun]
@@ -62,6 +70,9 @@ Filename: "schtasks.exe"; Parameters: "/Delete /TN ""KirraWatch Patch Executor""
 ; Config/token/state are NOT deleted automatically: uninstall asks
 ; (optional data delete). Silent uninstall keeps data unless /DELETEDATA.
 [UninstallDelete]
+Type: files; Name: "{commonappdata}\KirraWatchAgent\kirrawatch-agent-state.json"; Check: DeleteData
+Type: files; Name: "{commonappdata}\KirraWatchAgent\kirrawatch-agent.json"; Check: DeleteData
+Type: files; Name: "{commonappdata}\KirraWatchAgent\kirrawatch-agent-paused.json"; Check: DeleteData
 Type: files; Name: "{app}\kirrawatch-agent-state.json"; Check: DeleteData
 Type: files; Name: "{app}\kirrawatch-agent.json"; Check: DeleteData
 
@@ -91,7 +102,20 @@ end;
 function GetServer(Param: String): String; begin Result := ServerPage.Values[0]; end;
 function GetToken(Param: String): String; begin Result := ServerPage.Values[1]; end;
 function HasServerToken: Boolean; begin Result := (GetServer('') <> '') and (GetToken('') <> ''); end;
-function ConfigExists: Boolean; begin Result := FileExists(ExpandConstant('{app}\kirrawatch-agent.json')); end;
+function ConfigExists: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{commonappdata}\KirraWatchAgent\kirrawatch-agent.json'))
+         or FileExists(ExpandConstant('{app}\kirrawatch-agent.json'));
+end;
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  { Migrate legacy Program Files config to ProgramData, keep token. }
+  if CurStep = ssPostInstall then
+    if (not FileExists(ExpandConstant('{commonappdata}\KirraWatchAgent\kirrawatch-agent.json')))
+       and FileExists(ExpandConstant('{app}\kirrawatch-agent.json')) then
+      FileCopy(ExpandConstant('{app}\kirrawatch-agent.json'),
+               ExpandConstant('{commonappdata}\KirraWatchAgent\kirrawatch-agent.json'), False);
+end;
 { Upgrade with existing config/token: do not re-open setup, keep settings. }
 function NoServerToken: Boolean; begin Result := (not HasServerToken) and (not ConfigExists); end;
 var DeleteDataAsked: Boolean; DeleteDataAnswer: Boolean;

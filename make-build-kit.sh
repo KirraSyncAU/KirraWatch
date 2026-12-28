@@ -38,6 +38,11 @@ for iss in "$ROOT/agent/windows-installer/KirraWatchAgent.iss" "$ROOT/windows-se
   grep -q 'if not IsUninstaller' "$iss" || { echo "UNGUARDED UninstallSilent: $iss" >&2; exit 1; }
   grep -q 'PrepareToInstall' "$iss" || { echo "NO PrepareToInstall: $iss" >&2; exit 1; }
 done
+# ProgramData config + visible tray guard (28 Dec Permission denied / no tray)
+grep -q 'ProgramData' "$ROOT/agent/windows-installer/kirrawatch_setup.py" || { echo "setup config not ProgramData" >&2; exit 1; }
+grep -q 'commonstartup' "$ROOT/agent/windows-installer/KirraWatchAgent.iss" || { echo "no tray startup shortcut" >&2; exit 1; }
+grep -q 'Root: HKLM' "$ROOT/agent/windows-installer/KirraWatchAgent.iss" || { echo "tray Run not HKLM" >&2; exit 1; }
+if grep -q 'skipifsilent unchecked' "$ROOT/agent/windows-installer/KirraWatchAgent.iss"; then echo "tray postinstall unchecked" >&2; exit 1; fi
 rm -f "$OUT"
 (cd "$STAGE" && zip -qr "$OUT" "KirraWatch-BuildKit-$VER")
 unzip -l "$OUT" | tail -3

@@ -1647,6 +1647,20 @@ class T30(unittest.TestCase):
    self.assertIn("KirraWatchAgentTray.ps1",txt); self.assertIn("KirraWatchAgentTray",txt)
    self.assertIn("0.5.0",txt)
   self.assertIn("uninsdeletevalue",iss)
+  # 28 Dec Rasel: setup GUI Permission denied writing Program Files config;
+  # tray icon not visible. Config/state/pause -> ProgramData users-modify,
+  # legacy config migrated, tray HKLM Run + common Startup, checked default.
+  setup=open("agent/windows-installer/kirrawatch_setup.py").read()
+  for needle in ["ProgramData","OLD_CONFIG","start_tray","existing_server"]:
+   self.assertIn(needle,setup)
+  agent_src=open("agent/kirrawatch_agent.py").read()
+  self.assertIn("DATA_DIR",agent_src); self.assertIn("default_config",agent_src)
+  self.assertIn("ProgramData",tray); self.assertIn("Mutex",tray)
+  self.assertIn("{commonappdata}\\KirraWatchAgent",iss)
+  self.assertIn("users-modify",iss); self.assertIn("{commonstartup}",iss)
+  self.assertIn("Root: HKLM",iss); self.assertNotIn("skipifsilent unchecked",iss)
+  self.assertIn('Root="HKLM"',wxs); self.assertIn("CreateDataDir",wxs)
+  self.assertIn("%ProgramData%",wxs)
   # WiX v5: .wxs well-formed XML, no <Condition> child (WIX0005, 28 Dec)
   import xml.etree.ElementTree as ET
   for f in ("agent/windows-installer/KirraWatchAgent.wxs",

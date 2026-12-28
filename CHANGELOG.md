@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-28 — Agent config ProgramData + tray visible
+- Agent setup GUI failed "Permission denied" writing config in Program
+  Files; tray icon did not show. Config/state/pause now in
+  `%ProgramData%\KirraWatchAgent` (installer creates it users-modify),
+  legacy Program Files config read/migrated, task + tray use ProgramData.
+- Tray autostart: HKLM Run (was HKCU = admin hive) + common Startup
+  shortcut, post-install start checked by default, single-instance,
+  errors logged to ProgramData tray log. Setup GUI prefills saved server
+  and starts tray after Save.
+
 ## 2026-12-28 — Inno upgrade fix
 
 - Agent+Server EXE: `UninstallSilent` guarded by `IsUninstaller` (was: Internal error during Setup upgrade); PrepareToInstall stops running agent/service, config/token/data preserved, no manual uninstall needed.

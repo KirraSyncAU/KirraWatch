@@ -39,13 +39,19 @@
           <File Source="KirraWatchAgentTray.ps1" KeyPath="yes" />
           <Shortcut Id="TrayShortcut" Directory="ProgramMenuFolder" Name="KirraWatch Agent Tray"
                     Target="powershell.exe" Arguments="-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]KirraWatchAgentTray.ps1&quot;" Icon="KirraWatch.ico" />
-          <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run"
+          <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run"
                          Name="KirraWatchAgentTray" Type="string"
                          Value="powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]KirraWatchAgentTray.ps1&quot;" />
         </Component>
       </Directory>
     </StandardDirectory>
 
+    <!-- Config/state/pause folder in ProgramData, users-modify so the
+         setup GUI + tray Pause work without admin (Program Files gave
+         "Permission denied" 28 Dec). Legacy config migrated by setup. -->
+    <CustomAction Id="CreateDataDir" Directory="INSTALLFOLDER" Execute="deferred"
+                  Impersonate="no" Return="ignore"
+                  ExeCommand="cmd.exe /c mkdir &quot;%ProgramData%\KirraWatchAgent&quot; 2&gt;nul &amp; icacls &quot;%ProgramData%\KirraWatchAgent&quot; /grant *S-1-5-32-545:(OI)(CI)M /T" />
     <!-- Configure + register scheduled task (SYSTEM, at startup) when SERVER+TOKEN given;
          otherwise user runs KirraWatch Agent Setup GUI from Start menu. -->
     <CustomAction Id="ConfigureAgent" Directory="INSTALLFOLDER" Execute="deferred"
@@ -62,8 +68,10 @@
          component would also never install, so use a conditioned action.) -->
     <CustomAction Id="DeleteDataFiles" Directory="INSTALLFOLDER" Execute="deferred"
                   Impersonate="no" Return="ignore"
-                  ExeCommand="cmd.exe /c del /q &quot;[INSTALLFOLDER]kirrawatch-agent.json&quot; &quot;[INSTALLFOLDER]kirrawatch-agent-state.json&quot;" />
+                  ExeCommand="cmd.exe /c del /q &quot;%ProgramData%\KirraWatchAgent\kirrawatch-agent.json&quot; &quot;%ProgramData%\KirraWatchAgent\kirrawatch-agent-state.json&quot; &quot;%ProgramData%\KirraWatchAgent\kirrawatch-agent-paused.json&quot; &quot;[INSTALLFOLDER]kirrawatch-agent.json&quot; &quot;[INSTALLFOLDER]kirrawatch-agent-state.json&quot;" />
     <InstallExecuteSequence>
+      <Custom Action="CreateDataDir" Before="ConfigureAgent"
+              Condition="NOT REMOVE" />
       <Custom Action="ConfigureAgent" After="InstallFiles"
               Condition="NOT Installed AND SERVER AND TOKEN" />
       <Custom Action="RemoveTask" Before="RemoveFiles"
