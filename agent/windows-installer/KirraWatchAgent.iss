@@ -1,8 +1,8 @@
 ; KirraWatch Agent - Inno Setup script (EXE installer)
 ; Build: ISCC.exe KirraWatchAgent.iss   (after PyInstaller, dist\*.exe)
-; Silent: KirraWatchAgent-Setup-0.5.0.exe /VERYSILENT /SERVER=http://192.168.11.9:8767 /TOKEN=xxxx
+; Silent: KirraWatchAgent-Setup-0.5.3.exe /VERYSILENT /SERVER=http://192.168.11.9:8767 /TOKEN=xxxx
 #define MyAppName "KirraWatch Agent"
-#define MyAppVersion "0.5.0"
+#define MyAppVersion "0.5.3"
 #define MyAppPublisher "KirraSync AU"
 
 [Setup]
@@ -59,7 +59,7 @@ Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\KirraWatchAgentSetup.exe"; Parameters: "--server ""{code:GetServer}"" --token ""{code:GetToken}"""; Flags: runhidden waituntilterminated; Check: HasServerToken
 ; No params given: open GUI setup after install
 Filename: "{app}\KirraWatchAgentSetup.exe"; Description: "Configure KirraWatch Agent (server + token)"; Flags: postinstall nowait skipifsilent; Check: NoServerToken
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchAgentTray.ps1"""; Description: "Start KirraWatch Agent tray icon"; Flags: postinstall nowait skipifsilent
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchAgentTray.ps1"""; Description: "Start KirraWatch Agent tray icon"; Flags: postinstall nowait skipifsilent runasoriginaluser
 
 
 [UninstallRun]
@@ -142,6 +142,7 @@ begin
   { Upgrade in place: stop running agent so files can be replaced.
     Config/token/data are untouched and preserved. }
   Exec('schtasks.exe', '/End /TN "KirraWatch Agent"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('powershell.exe', '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process -Filter \"Name=''powershell.exe''\" | Where-Object { $_.CommandLine -like ''*KirraWatchAgentTray.ps1*'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/IM KirraWatchAgent.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := '';
 end;

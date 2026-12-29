@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- KirraWatch Agent - WiX v4/v5 MSI definition
-     Build:  wix build KirraWatchAgent.wxs -o Output\KirraWatchAgent-0.5.0.msi
-     Silent: msiexec /i KirraWatchAgent-0.5.0.msi /qn SERVER=http://192.168.11.9:8767 TOKEN=xxxx
-     Uninstall: msiexec /x KirraWatchAgent-0.5.0.msi /qn   (removes tasks; add KIRRA_DELETE_DATA=1 to also delete config/token)
+     Build:  wix build KirraWatchAgent.wxs -o Output\KirraWatchAgent-0.5.3.msi
+     Silent: msiexec /i KirraWatchAgent-0.5.3.msi /qn SERVER=http://192.168.11.9:8767 TOKEN=xxxx
+     Uninstall: msiexec /x KirraWatchAgent-0.5.3.msi /qn   (removes tasks; add KIRRA_DELETE_DATA=1 to also delete config/token)
      Group Policy / Intune / SCCM friendly. Unsigned unless signed after build. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="KirraWatch Agent" Manufacturer="KirraSync AU" Version="0.5.0"
+  <Package Name="KirraWatch Agent" Manufacturer="KirraSync AU" Version="0.5.3"
            UpgradeCode="8f3a2c41-6b7d-4e9a-a1c2-4b5d6e7f8091" Scope="perMachine">
     <MajorUpgrade DowngradeErrorMessage="A newer KirraWatch Agent is already installed." />
     <MediaTemplate EmbedCab="yes" />
@@ -22,6 +22,15 @@
     <ui:WixUI Id="WixUI_InstallDir" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui" />
     <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
 
+    <StandardDirectory Id="StartupFolder">
+      <Component Id="TrayStartup" Guid="a1b2c3d4-1111-4000-8000-000000000006">
+        <Shortcut Name="KirraWatch Agent Tray" Target="powershell.exe"
+                  Arguments="-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]KirraWatchAgentTray.ps1&quot;"
+                  Icon="KirraWatch.ico" />
+        <RegistryValue Root="HKLM" Key="Software\KirraSyncAU\KirraWatchAgent"
+                       Name="tray-startup" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="KirraWatchAgent">
         <Component Id="AgentExe" Guid="a1b2c3d4-1111-4000-8000-000000000001">
@@ -69,7 +78,15 @@
     <CustomAction Id="DeleteDataFiles" Directory="INSTALLFOLDER" Execute="deferred"
                   Impersonate="no" Return="ignore"
                   ExeCommand="cmd.exe /c del /q &quot;%ProgramData%\KirraWatchAgent\kirrawatch-agent.json&quot; &quot;%ProgramData%\KirraWatchAgent\kirrawatch-agent-state.json&quot; &quot;%ProgramData%\KirraWatchAgent\kirrawatch-agent-paused.json&quot; &quot;[INSTALLFOLDER]kirrawatch-agent.json&quot; &quot;[INSTALLFOLDER]kirrawatch-agent-state.json&quot;" />
+    <CustomAction Id="LaunchTray" Directory="INSTALLFOLDER" Execute="immediate"
+                  Impersonate="yes" Return="ignore"
+                  ExeCommand="powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]KirraWatchAgentTray.ps1&quot;" />
+    <CustomAction Id="KillOldTray" Directory="INSTALLFOLDER" Execute="immediate"
+                  Impersonate="yes" Return="ignore"
+                  ExeCommand="powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command &quot;Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*KirraWatchAgentTray.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }&quot;" />
     <InstallExecuteSequence>
+      <Custom Action="KillOldTray" Before="InstallInitialize" />
+      <Custom Action="LaunchTray" After="InstallFinalize" Condition="NOT REMOVE AND UILevel &gt; 2" />
       <Custom Action="CreateDataDir" Before="ConfigureAgent"
               Condition="NOT REMOVE" />
       <Custom Action="ConfigureAgent" After="InstallFiles"
@@ -83,7 +100,7 @@
     </InstallExecuteSequence>
 
     <Feature Id="Main" Title="KirraWatch Agent" Level="1">
-      <ComponentRef Id="AgentExe" /><ComponentRef Id="SetupExe" /><ComponentRef Id="IconFile" /><ComponentRef Id="TrayPs1" />
+      <ComponentRef Id="AgentExe" /><ComponentRef Id="SetupExe" /><ComponentRef Id="IconFile" /><ComponentRef Id="TrayPs1" /><ComponentRef Id="TrayStartup" />
     </Feature>
   </Package>
 </Wix>

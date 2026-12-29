@@ -25,8 +25,8 @@ from this Linux VM, no Wine here). Two ways to get them:
 | Route | Output | Best for |
 |---|---|---|
 | PyInstaller | `KirraWatchAgent.exe` + `KirraWatchAgentSetup.exe` (no Python needed on target) | the agent itself |
-| Inno Setup | `KirraWatchAgent-Setup-0.5.0.exe` branded wizard, server/token page | home / small installs, double-click |
-| WiX | `KirraWatchAgent-0.5.0.msi` | business: Group Policy, Intune, SCCM, silent fleet rollout |
+| Inno Setup | `KirraWatchAgent-Setup-0.5.3.exe` branded wizard, server/token page | home / small installs, double-click |
+| WiX | `KirraWatchAgent-0.5.3.msi` | business: Group Policy, Intune, SCCM, silent fleet rollout |
 
 Both installers: install to `C:\Program Files\KirraWatchAgent`, KirraWatch/
 KirraSync AU branding + icon, GUI setup for server/token, register scheduled
@@ -42,9 +42,9 @@ clean uninstall (removes task + config/token + state).
   paste into wizard → **Hide**. Don't generate a new one if agents already
   use the existing token. Leave blank → configure later via
   Start menu → KirraWatch Agent Setup (GUI, test-connection button).
-- Silent EXE: `KirraWatchAgent-Setup-0.5.0.exe /VERYSILENT /SERVER=http://192.168.11.9:8767 /TOKEN=xxxx`
-- Silent MSI: `msiexec /i KirraWatchAgent-0.5.0.msi /qn SERVER=http://192.168.11.9:8767 TOKEN=xxxx`
-- Uninstall: Settings → Apps → KirraWatch Agent, or `msiexec /x KirraWatchAgent-0.5.0.msi /qn`
+- Silent EXE: `KirraWatchAgent-Setup-0.5.3.exe /VERYSILENT /SERVER=http://192.168.11.9:8767 /TOKEN=xxxx`
+- Silent MSI: `msiexec /i KirraWatchAgent-0.5.3.msi /qn SERVER=http://192.168.11.9:8767 TOKEN=xxxx`
+- Uninstall: Settings → Apps → KirraWatch Agent, or `msiexec /x KirraWatchAgent-0.5.3.msi /qn`
 
 ## Code signing — important
 Unsigned builds trigger **Windows SmartScreen "Unknown publisher"** warnings

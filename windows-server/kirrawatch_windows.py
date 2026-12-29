@@ -20,7 +20,7 @@ Credit: Concept, idea and project management — Rasel Mahmud. MIT.
 import argparse, hashlib, json, os, platform, secrets, shutil, socket
 import subprocess, sys, time, urllib.request, zipfile
 
-VERSION = "0.5.0"
+VERSION = "0.5.3"
 SERVICE = "KirraWatchServer"
 DISPLAY = "KirraWatch Server"
 DEFAULT_INSTALL = r"C:\Program Files\KirraWatch"

@@ -1,4 +1,4 @@
-# Build KirraWatch Agent EXE + MSI on your Windows desktop (0.5.0)
+# Build KirraWatch Agent EXE + MSI on your Windows desktop (0.5.3)
 
 One command. No token or password in any build script — never add one.
 
@@ -29,8 +29,8 @@ system policy).
 2. Builds `KirraWatchAgent.exe` + `KirraWatchAgentSetup.exe` (PyInstaller).
 3. Builds the installers and **verifies both exist**, printing full path,
    size in bytes and SHA256 for each:
-   - `Output\KirraWatchAgent-Setup-0.5.0.exe`
-   - `Output\KirraWatchAgent-0.5.0.msi`
+   - `Output\KirraWatchAgent-Setup-0.5.3.exe`
+   - `Output\KirraWatchAgent-0.5.3.msi`
 4. Prints install / upgrade / uninstall test steps. If either installer
    is missing it fails loudly and says which dependency to fix.
 
@@ -42,7 +42,7 @@ a UAC prompt to install itself.
 
 ![Sample screenshot: Windows patch dry-run KB list with disk precheck warning and restore point note](../../docs/screenshots/13-windows-patch.png)
 
-1. **Install/upgrade:** run `KirraWatchAgent-Setup-0.5.0.exe` (or the MSI).
+1. **Install/upgrade:** run `KirraWatchAgent-Setup-0.5.3.exe` (or the MSI).
    Upgrading **keeps your existing server + token** — no need to paste
    the token again. Fresh install asks for server + token (portal →
    Integrations → KirraWatch Agent → Show existing agent token).
@@ -57,8 +57,8 @@ a UAC prompt to install itself.
    It asks whether to delete settings/token: **Yes** = complete removal,
    **No** = keep for clean reinstall/upgrade.
    MSI silent complete removal:
-   `msiexec /x KirraWatchAgent-0.5.0.msi /qn KIRRA_DELETE_DATA=1`
-   Silent install: `msiexec /i KirraWatchAgent-0.5.0.msi /qn SERVER=http://192.168.11.29:8767 TOKEN=<paste-token>`
+   `msiexec /x KirraWatchAgent-0.5.3.msi /qn KIRRA_DELETE_DATA=1`
+   Silent install: `msiexec /i KirraWatchAgent-0.5.3.msi /qn SERVER=http://192.168.11.29:8767 TOKEN=<paste-token>`
 
 ## If the build fails
 
@@ -74,5 +74,5 @@ a UAC prompt to install itself.
 
 The same build runs in CI: **Actions → Build KirraWatch Windows Agent →
 Run workflow** (manual), or push a `v*` tag. It verifies both installers
-and uploads them as the `KirraWatchAgent-windows-0.5.0` artifact with
+and uploads them as the `KirraWatchAgent-windows-0.5.3` artifact with
 SHA256 in the run summary.

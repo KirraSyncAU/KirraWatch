@@ -61,7 +61,7 @@ def inventory():
             "arch": platform.machine(), "python": platform.python_version(),
             "user": getpass.getuser(), "ip": local_ip(),
             "disk_total_gb": round(total/1e9, 1), "disk_free_gb": round(free/1e9, 1),
-            "memory": mem, "agent_version": "0.5.0"}
+            "memory": mem, "agent_version": "0.5.3"}
 
 def patch_status():
     """Best-effort pending-update count. Honest: 'unknown' when the OS tool
@@ -474,7 +474,7 @@ def collect(cfg):
             apps=collect_installed_apps(cfg)
             state["apps_sent_at"]=time.time(); _save_state(state)
     return {"kirrawatch_agent": 1, "installed_apps": apps, "kind": "heartbeat",
-            "agent_version": "0.5.0",
+            "agent_version": "0.5.3",
             "interval_minutes": int(cfg.get("interval_minutes", 5)),
             "hostname": inv["hostname"], "ip": inv["ip"],
             "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -580,7 +580,7 @@ def main():
                     help="print SAMPLE Windows Update/winget dry-run plan (mock, patches nothing)")
     a = ap.parse_args()
     if a.version:
-        print("KirraWatch Agent 0.5.0"); return
+        print("KirraWatch Agent 0.5.3"); return
     if a.windows_patch_plan:
         total, used, free = shutil.disk_usage(os.path.abspath(os.sep))
         print(json.dumps({"sample": True, "device": socket.gethostname(),

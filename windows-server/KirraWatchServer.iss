@@ -1,10 +1,10 @@
 ; KirraWatch Server for Windows — Inno Setup EXE installer (native, no Docker/WSL)
 ; Build: ISCC.exe KirraWatchServer.iss  (after PyInstaller, dist\KirraWatchServer.exe)
-; Silent: KirraWatchServer-Setup-0.5.0.exe /VERYSILENT
+; Silent: KirraWatchServer-Setup-0.5.3.exe /VERYSILENT
 ; Upgrade keeps C:\ProgramData\KirraWatch (config/db/tls). Uninstall asks
 ; delete-data; silent keeps data unless /DELETEDATA=1.
 #define MyAppName "KirraWatch Server"
-#define MyAppVersion "0.5.0"
+#define MyAppVersion "0.5.3"
 #define MyAppPublisher "KirraSync AU"
 
 [Setup]
@@ -46,16 +46,19 @@ Source: "README-WINDOWS-SERVER.md"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{group}\KirraWatch Setup Wizard"; Filename: "{app}\KirraWatchServer.exe"; Parameters: "--wizard"
 Name: "{group}\Open KirraWatch Portal"; Filename: "http://127.0.0.1:8767/"
-Name: "{group}\KirraWatch Tray"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchTray.ps1"""
+Name: "{group}\KirraWatch Tray"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchTray.ps1"""; IconFilename: "{app}\kirrawatch.ico"
+Name: "{commonstartup}\KirraWatch Tray"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchTray.ps1"""; IconFilename: "{app}\kirrawatch.ico"
 Name: "{group}\Uninstall KirraWatch Server"; Filename: "{uninstallexe}"
 
 [Registry]
-; Tray auto-start at logon (current user)
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "KirraWatchTray"; ValueData: "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchTray.ps1"""; Flags: uninsdeletevalue
+; Tray auto-start at logon (ALL users). HKCU was wrong: admin installer
+; wrote admin hive, logged-in user never got tray (same bug as agent).
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "KirraWatchTray"; ValueData: "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchTray.ps1"""; Flags: uninsdeletevalue
 
 [Run]
 ; GUI wizard: checks, folders, admin, firewall LAN tickboxes, service, health.
 Filename: "{app}\KirraWatchServer.exe"; Parameters: "--wizard"; Description: "Run KirraWatch setup wizard (checks, admin, firewall, service)"; Flags: postinstall nowait skipifsilent
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\KirraWatchTray.ps1"""; Description: "Start KirraWatch tray icon"; Flags: postinstall nowait skipifsilent runasoriginaluser
 ; Silent install: apply default plan (all LAN ports, existing config kept).
 Filename: "{app}\KirraWatchServer.exe"; Parameters: "--install"; Flags: runhidden waituntilterminated; Check: WizardSilent
 
@@ -108,6 +111,9 @@ begin
   { Upgrade in place: stop running server so files can be replaced.
     Config/token/data are untouched and preserved. }
   Exec('sc.exe', 'stop KirraWatchServer', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  { Kill old tray too: it holds the single-instance mutex, otherwise the
+    new post-install tray exits and no icon shows after upgrade. }
+  Exec('powershell.exe', '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process -Filter \"Name=''powershell.exe''\" | Where-Object { $_.CommandLine -like ''*KirraWatchTray.ps1*'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/IM KirraWatchServer.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := '';
 end;

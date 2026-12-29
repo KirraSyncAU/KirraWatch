@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- KirraWatch Server for Windows - WiX v5 MSI (native, no Docker/WSL)
-     Build: wix build KirraWatchServer.wxs -ext WixToolset.UI.wixext -o Output\KirraWatchServer-0.5.0.msi
-     Silent install: msiexec /i KirraWatchServer-0.5.0.msi /qn  (runs install default plan)
-     Uninstall: msiexec /x KirraWatchServer-0.5.0.msi /qn (keeps ProgramData;
+     Build: wix build KirraWatchServer.wxs -ext WixToolset.UI.wixext -o Output\KirraWatchServer-0.5.3.msi
+     Silent install: msiexec /i KirraWatchServer-0.5.3.msi /qn  (runs install default plan)
+     Uninstall: msiexec /x KirraWatchServer-0.5.3.msi /qn (keeps ProgramData;
        add KIRRA_DELETE_DATA=1 for complete removal incl. data folder)
      Upgrade preserves C:\ProgramData\KirraWatch. Unsigned unless signed. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="KirraWatch Server" Manufacturer="KirraSync AU" Version="0.5.0"
+  <Package Name="KirraWatch Server" Manufacturer="KirraSync AU" Version="0.5.3"
            UpgradeCode="8f3a2c41-6b7d-4e9a-a1c2-4b5d6e7f8092" Scope="perMachine">
     <MajorUpgrade DowngradeErrorMessage="A newer KirraWatch Server is already installed." />
     <MediaTemplate EmbedCab="yes" />
@@ -19,6 +19,15 @@
     <ui:WixUI Id="WixUI_InstallDir" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui" />
     <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
 
+    <StandardDirectory Id="StartupFolder">
+      <Component Id="TrayStartup" Guid="a1b2c3d4-2222-4000-8000-000000000005">
+        <Shortcut Name="KirraWatch Tray" Target="powershell.exe"
+                  Arguments="-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]KirraWatchTray.ps1&quot;"
+                  Icon="KirraWatch.ico" />
+        <RegistryValue Root="HKLM" Key="Software\KirraSyncAU\KirraWatchServer"
+                       Name="tray-startup" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="KirraWatch">
         <Component Id="ServerExe" Guid="a1b2c3d4-2222-4000-8000-000000000001">
@@ -28,6 +37,11 @@
         </Component>
         <Component Id="TrayPs1" Guid="a1b2c3d4-2222-4000-8000-000000000002">
           <File Source="KirraWatchTray.ps1" KeyPath="yes" />
+          <Shortcut Id="TrayShortcut" Directory="ProgramMenuFolder" Name="KirraWatch Tray"
+                    Target="powershell.exe" Arguments="-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]KirraWatchTray.ps1&quot;" Icon="KirraWatch.ico" />
+          <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                         Name="KirraWatchTray" Type="string"
+                         Value="powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]KirraWatchTray.ps1&quot;" />
         </Component>
         <Component Id="IconFile" Guid="a1b2c3d4-2222-4000-8000-000000000003">
           <File Source="assets\kirrawatch.ico" KeyPath="yes" />
@@ -51,7 +65,15 @@
     <CustomAction Id="DeleteData" Directory="INSTALLFOLDER" Execute="deferred"
                   Impersonate="no" Return="ignore"
                   ExeCommand="cmd.exe /c rmdir /s /q &quot;%ProgramData%\KirraWatch&quot;" />
+    <CustomAction Id="LaunchTray" Directory="INSTALLFOLDER" Execute="immediate"
+                  Impersonate="yes" Return="ignore"
+                  ExeCommand="powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]KirraWatchTray.ps1&quot;" />
+    <CustomAction Id="KillOldTray" Directory="INSTALLFOLDER" Execute="immediate"
+                  Impersonate="yes" Return="ignore"
+                  ExeCommand="powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command &quot;Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*KirraWatchTray.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }&quot;" />
     <InstallExecuteSequence>
+      <Custom Action="KillOldTray" Before="InstallInitialize" />
+      <Custom Action="LaunchTray" After="InstallFinalize" Condition="NOT REMOVE AND UILevel &gt; 2" />
       <Custom Action="InstallPlan" After="InstallFiles" Condition="NOT REMOVE" />
       <Custom Action="StopService" Before="RemoveFiles"
               Condition="Installed AND NOT UPGRADINGPRODUCTCODE" />
@@ -62,7 +84,7 @@
     </InstallExecuteSequence>
 
     <Feature Id="Main" Title="KirraWatch Server" Level="1">
-      <ComponentRef Id="ServerExe" /><ComponentRef Id="TrayPs1" />
+      <ComponentRef Id="ServerExe" /><ComponentRef Id="TrayPs1" /><ComponentRef Id="TrayStartup" />
       <ComponentRef Id="IconFile" /><ComponentRef Id="ReadmeFile" />
     </Feature>
   </Package>
