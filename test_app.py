@@ -1017,12 +1017,12 @@ class T22(unittest.TestCase):
   # version + build kit + installer preserve/optional-delete + workflow verify
   base=os.path.dirname(os.path.abspath(app.__file__))
   def read(rel): return open(os.path.join(base,rel),errors="ignore").read()
-  self.assertIn('"agent_version": "0.5.0"',read("agent/kirrawatch_agent.py"))
+  self.assertIn('"agent_version": "0.5.3"',read("agent/kirrawatch_agent.py"))
   cmd=read("agent/windows-installer/Build-KirraWatchAgent.cmd")
   self.assertIn("build-windows.ps1",cmd); self.assertIn("ExecutionPolicy Bypass",cmd)
   self.assertNotIn("TOKEN=",cmd.replace("No token",""))
   build=read("agent/windows-installer/build-windows.ps1")
-  for frag in ['"0.5.0"',"WiX 5.0.2","SHA256","BUILD INCOMPLETE","SmartScreen","keeps your existing server"]:
+  for frag in ['"0.5.3"',"WiX 5.0.2","SHA256","BUILD INCOMPLETE","SmartScreen","keeps your existing server"]:
    self.assertIn(frag,build)
   self.assertIn("ConfigExists",read("agent/windows-installer/KirraWatchAgent.iss"))
   self.assertIn("DeleteData",read("agent/windows-installer/KirraWatchAgent.iss"))
@@ -1358,7 +1358,7 @@ class T25(unittest.TestCase):
   self.assertIn("OS Logs + ticketing SOP",open(os.path.join(base,"docs/TECH-SOP.md")).read())
   agent=open(os.path.join(base,"agent/kirrawatch_agent.py")).read()
   for frag in ["WINDOWS_OS_CHANNELS","journal_cursor","Unified Log","OS_LOGS_PLAN",
-               "offline","0.5.0"]:
+               "offline","0.5.3"]:
    self.assertIn(frag,agent)
 
 
@@ -1585,7 +1585,7 @@ class T28(unittest.TestCase):
   for needle in ["existing provider","Log Forwarder"]:
    self.assertIn(needle,demo)
   agent=open("agent/kirrawatch_agent.py").read()
-  for needle in ["collect_installed_apps","--apps-once","--apps-plan","NEVER auto-uninstalls","0.5.0"]:
+  for needle in ["collect_installed_apps","--apps-once","--apps-plan","NEVER auto-uninstalls","0.5.3"]:
    self.assertIn(needle,agent)
 
 class T29(unittest.TestCase):
@@ -1645,7 +1645,7 @@ class T30(unittest.TestCase):
   wxs=open("agent/windows-installer/KirraWatchAgent.wxs").read()
   for txt in (iss,wxs):
    self.assertIn("KirraWatchAgentTray.ps1",txt); self.assertIn("KirraWatchAgentTray",txt)
-   self.assertIn("0.5.0",txt)
+   self.assertIn("0.5.3",txt)
   self.assertIn("uninsdeletevalue",iss)
   # 28 Dec Rasel: setup GUI Permission denied writing Program Files config;
   # tray icon not visible. Config/state/pause -> ProgramData users-modify,
@@ -1668,7 +1668,7 @@ class T30(unittest.TestCase):
    root=ET.parse(f).getroot()
    self.assertEqual([e.tag for e in root.iter() if e.tag.endswith("}Condition")],[])
   agent=open("agent/kirrawatch_agent.py").read()
-  self.assertIn("logs_paused",agent); self.assertIn("0.5.0",agent)
+  self.assertIn("logs_paused",agent); self.assertIn("0.5.3",agent)
   plan=open("docs/TRAY-PLAN.md").read()
   for needle in ["Linux tray","macOS tray","autostart","Pause"]:
    self.assertIn(needle,plan)

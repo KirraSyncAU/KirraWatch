@@ -3,7 +3,7 @@
 # agent/ and windows-server/ so Build-All.cmd works after unzip anywhere.
 set -euo pipefail
 cd "$(dirname "$0")"
-VER="${1:-0.5.0}"
+VER="${1:-0.5.3}"
 OUT="${2:-$HOME/workspace/KirraWatch-BuildKit-$VER.zip}"
 STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 ROOT="$STAGE/KirraWatch-BuildKit-$VER"; mkdir -p "$ROOT"
@@ -19,7 +19,7 @@ for p in Build-All.cmd app.py assets agent/kirrawatch_agent.py \
   windows-server/kirrawatch_windows.py windows-server/assets/kirrawatch.ico; do
   test -e "$ROOT/$p" || { echo "MISSING in kit: $p" >&2; exit 1; }
 done
-grep -q '0.5.0' "$ROOT/windows-server/Build-KirraWatchServer.cmd"
+grep -q '0.5.3' "$ROOT/windows-server/Build-KirraWatchServer.cmd"
 grep -q 'winget' "$ROOT/windows-server/build-windows-server.ps1"
 grep -q 'winget' "$ROOT/agent/windows-installer/build-windows.ps1"
 # WiX v5 schema guard: .wxs must be well-formed XML with no <Condition>
