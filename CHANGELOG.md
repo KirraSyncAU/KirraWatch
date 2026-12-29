@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.5.3 — 2026-12-30 — Hostname inclusion + public /health
+- `kirrawatch.local` included end to end: default `tls.hostname`, always
+  in server-cert SANs (plus localhost/kirrawatch/current LAN IPs), server
+  cert regenerated under the same CA when hostname/IP SANs change (stale
+  certs no longer keep old names), login/passkey guidance to
+  https://kirrawatch.local:9443/ (passkeys need hostname+HTTPS, not IP),
+  installer writes the name into the server /etc/hosts, installs/enables
+  avahi-daemon (mDNS) when available, and prints DNS/hosts fallback.
+- Public `GET /health` JSON (no login, before HTTP→HTTPS redirect, no
+  secrets/log data): status/version/uptime_seconds/checks
+  (database/hostname/https_port), 200 ok / 503 not ok; `HEAD /health`
+  same status/headers, no body. Installer wait-loop probes /health.
+- Version pinned 0.5.3: VERSION, app APP_VERSION, kirranas-app.json
+  (version + health=/health + hostname; was /kirrawatch-ca.crt),
+  windows-server/version.txt. README/TECH-SOP/END-USER-GUIDE/
+  SECURITY-SSO/TRAY-PLAN updated; test T47.
+- Windows tray 0.5.2: confirmed by Ashi 30 Dec, kit on the share drive;
+  tray source/EXE not in this repo head, so not claimed as included here.
+  GitHub release draft held until live deploy (hub5/LXC128) verified.
+  Patching remains SAMPLE/mock only. Concept, idea and project
+  management — Rasel Mahmud; developers Ashi + Arizrah;
+  KirraSyncAU@gmail.com.
+
 ## 2026-12-28 — Windows Hyper-V / WSL install guide
 - New docs/WINDOWS-HYPERV-WSL.md (Rasel request): native installer vs
   Hyper-V VM (External switch, own LAN IP, recommended for KirraNAS and

@@ -1,8 +1,9 @@
 {
   "id": "kirrawatch",
   "name": "KirraWatch",
+  "version": "0.5.3",
   "category": "Kirra Built-in",
-  "description": "Monitor any firewall, router or server log in plain English \u2014 Investigate, Cases, Agent Actions, auto-patch, weekly report. Universal ingestion: syslog, flow, SNMP traps, API/file import, format auto-detect, unknown raw kept searchable. Enterprise SIEM/SOC, simplified, LAN-only.",
+  "description": "Monitor any firewall, router or server log in plain English — Investigate, Cases, Agent Actions, auto-patch, weekly report. Universal ingestion: syslog, flow, SNMP traps, API/file import, format auto-detect, unknown raw kept searchable. Enterprise SIEM/SOC, simplified, LAN-only.",
   "image": "python:3.12-alpine",
   "port": 8767,
   "container_port": 8767,
@@ -42,7 +43,7 @@
       "X-KirraNAS-Signature"
     ]
   },
-  "health": "/kirrawatch-ca.crt",
+  "health": "/health",
   "https_port": 9443,
   "ca_download": "/kirrawatch-ca.crt",
   "security": {
@@ -71,5 +72,6 @@
       "login-lockout",
       "no-default-password"
     ]
-  }
+  },
+  "hostname": "kirrawatch.local"
 }

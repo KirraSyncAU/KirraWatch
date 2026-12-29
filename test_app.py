@@ -2158,3 +2158,49 @@ class T46(unittest.TestCase):
   for bad in ["192.168.11.","ashi-VM-mint","netadmin"]:
    self.assertNotIn(bad,demo)
   self.assertTrue(os.path.exists("tools/build_demo.py"))
+
+class T47(unittest.TestCase):
+ def test_hostname_health_version_053(self):
+  # Rasel 30 Dec 2026: kirrawatch.local inclusion + public /health, v0.5.3.
+  import http.client, threading
+  from http.server import ThreadingHTTPServer
+  self.assertEqual(open("VERSION").read().strip(),"0.5.3")
+  self.assertEqual(app.APP_VERSION,"0.5.3")
+  man=json.load(open("kirranas-app.json"))
+  self.assertEqual((man["version"],man["health"],man["hostname"]),
+                   ("0.5.3","/health","kirrawatch.local"))
+  src=open("app.py").read()
+  for frag in ['"hostname": "kirrawatch.local"','"DNS:kirrawatch.local"',
+               "def health_payload","def do_HEAD","_cert_covers"]:
+   self.assertIn(frag,src)
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   cfg=json.loads(json.dumps(app.DEFAULT_CONFIG))
+   code,payload=app.health_payload(st,cfg)
+   self.assertEqual(code,200); self.assertEqual(payload["status"],"ok")
+   self.assertEqual(payload["version"],"0.5.3")
+   self.assertEqual(payload["checks"]["database"],"ok")
+   self.assertEqual(payload["checks"]["hostname"],"kirrawatch.local")
+   self.assertGreaterEqual(payload["uptime_seconds"],0)
+   # public: no login/admin set up, TLS on -> /health still answers on HTTP
+   cfg["admin"]={"username":"rasel","salt":"00","hash":"00"}
+   srv=ThreadingHTTPServer(("127.0.0.1",0),app.make_handler(st,cfg))
+   threading.Thread(target=srv.serve_forever,daemon=True).start()
+   try:
+    port=srv.server_address[1]
+    c=http.client.HTTPConnection("127.0.0.1",port,timeout=5)
+    c.request("GET","/health"); r=c.getresponse(); body=r.read()
+    self.assertEqual(r.status,200)
+    self.assertEqual(json.loads(body)["version"],"0.5.3"); c.close()
+    c=http.client.HTTPConnection("127.0.0.1",port,timeout=5)
+    c.request("HEAD","/health"); r=c.getresponse(); body=r.read()
+    self.assertEqual(r.status,200); self.assertEqual(body,b"")
+    self.assertGreater(int(r.getheader("Content-Length")),0); c.close()
+   finally:
+    srv.shutdown()
+  for doc in ["README.md","CHANGELOG.md","docs/TECH-SOP.md",
+              "docs/END-USER-GUIDE.md","docs/SECURITY-SSO.md"]:
+   text=open(doc).read()
+   self.assertIn("kirrawatch.local",text,doc); self.assertIn("/health",text,doc)
+  self.assertIn("0.5.2",open("docs/TRAY-PLAN.md").read())
+  self.assertIn("avahi-daemon",open("install.sh").read())

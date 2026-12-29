@@ -413,3 +413,16 @@ is one setting. Full guide: `docs/COMPARISON-TRIAL.md`.
 **Events table:** fixed compressed columns — table has a minimum width with horizontal scroll on narrow screens; Time, Action, Source/Dest IP and Port stay on one line (monospace IPs), Category/Message keep readable minimum widths, Create Case button never wraps. Same for Investigate evidence table.
 
 **Integrations — KirraWatch main settings first:** Integrations opens on ⭐ KirraWatch — main settings: live status, agent token (show/copy/hide, generate new), receiver ports table (portal 8767, HTTPS 9443, syslog 5514 UDP+TCP, NetFlow/IPFIX 2055, sFlow 6343, SNMP traps 1162, API/webhook/file import, KirraWatch Agent) with per-receiver status and agents reporting. Wazuh and other integrations follow in the submenu as optional add-ons.
+
+
+## Opening KirraWatch by name (0.5.3)
+
+Open **https://kirrawatch.local:9443/** — that name is KirraWatch's own
+hostname. First time on each device: download the KirraWatch CA
+certificate (`http://<server-ip>:8767/kirrawatch-ca.crt`), trust it, then
+open the hostname address and sign in. Use the name, not the IP address:
+passkeys only work on a hostname over HTTPS. If the name does not open,
+your network may need one DNS/hosts entry `kirrawatch.local` pointing to
+the KirraWatch server IP — ask whoever set up your router, or see the
+Tech SOP. `http://<server-ip>:8767/health` shows a simple status page
+(status + version) that support can ask you to check.

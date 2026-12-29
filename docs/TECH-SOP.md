@@ -498,3 +498,24 @@ Settings UI: left submenu (General/Notifications/Ticketing/Forwarder/Security/Re
 **Events table:** fixed compressed columns — table has a minimum width with horizontal scroll on narrow screens; Time, Action, Source/Dest IP and Port stay on one line (monospace IPs), Category/Message keep readable minimum widths, Create Case button never wraps. Same for Investigate evidence table.
 
 **Integrations — KirraWatch main settings first:** Integrations opens on ⭐ KirraWatch — main settings: live status, agent token (show/copy/hide, generate new), receiver ports table (portal 8767, HTTPS 9443, syslog 5514 UDP+TCP, NetFlow/IPFIX 2055, sFlow 6343, SNMP traps 1162, API/webhook/file import, KirraWatch Agent) with per-receiver status and agents reporting. Wazuh and other integrations follow in the submenu as optional add-ons.
+
+
+## Hostname + health check (0.5.3)
+
+- Portal name is `kirrawatch.local` (`tls.hostname`): SANs always include
+  it + `localhost` + `kirrawatch` + current LAN IPs; if the hostname/IP
+  set changes, the server cert regenerates under the same CA on next
+  start/`ensure_tls` (clients that trusted the CA stay trusted).
+- Resolve order: mDNS (avahi-daemon installed/enabled by `install.sh`
+  when available) → router/local DNS entry `kirrawatch.local` → server IP
+  → per-client hosts entry. The installer also writes the server's own
+  `/etc/hosts`. Verify from a client: name resolves, then
+  `https://kirrawatch.local:9443/` loads with no name-mismatch warning.
+- Login/passkey: use the hostname over HTTPS; browsers reject passkeys
+  on IP addresses. Trust the CA (`/kirrawatch-ca.crt`) once per device
+  and check the SHA-256 fingerprint in Settings → Security first.
+- Health probe (KirraNAS/monitoring): `GET http://<host>:8767/health`
+  (also HTTPS 9443) returns public JSON `status/version/uptime_seconds/
+  checks`, 200 ok / 503 not ok, no login/secrets/log data;
+  `HEAD /health` for status-only probes. Alert on non-200 or a version
+  that does not match the deployed `VERSION`.

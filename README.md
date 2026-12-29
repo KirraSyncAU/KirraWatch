@@ -88,7 +88,9 @@ Universal log ingestion, OS Logs, ticketing, Apps/alert decisions,
 Log Forwarder, Dashboard, Report visuals, Integrations main settings,
 responsive windows and Themes added 28 Dec 2026 — built, pushed and
 deployed live; v0.5.0 released 28 Dec 2026 (ISO follows as a separate
-release update).
+release update). v0.5.3 (30 Dec 2026): `kirrawatch.local` hostname
+inclusion + public `/health` (below); GitHub release held until the
+live deploy is verified.
 Update process: [docs/UPDATE-SOP.md](docs/UPDATE-SOP.md) · [CHANGELOG.md](CHANGELOG.md)
 
 Feature research/matrix: [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md)
@@ -290,7 +292,11 @@ One command, CasaOS-style — installs Python, downloads KirraWatch to
 curl -fsSL https://raw.githubusercontent.com/KirraSyncAU/KirraWatch/main/install.sh | sudo bash
 ```
 
-Then open `https://kirrawatch.local:9443/` (add hostname in DNS/hosts → host IP; download/trust CA from `http://<host>:8767/kirrawatch-ca.crt` first).
+Then open `https://kirrawatch.local:9443/` (installer adds the name to the
+server's own hosts file and installs avahi-daemon/mDNS when available;
+if a client still cannot resolve it, add one router/DNS/hosts entry
+`kirrawatch.local` → host IP; download/trust CA from
+`http://<host>:8767/kirrawatch-ca.crt` first).
 
 Add `--with-docker` for the one-click Docker installs in the dashboard:
 
@@ -373,6 +379,9 @@ webhook URL, alert thresholds.
 
 ## API
 
+- `GET /health` — public LAN health JSON (no login, no secrets/log data):
+  `status`/`version`/`uptime_seconds`/`checks`, 200 ok / 503 not ok;
+  `HEAD /health` same status/headers, no body (KirraNAS/probe standard)
 - `GET /api/stats` — 24h counts, top lists, timeline, current alerts
 - `GET /api/events?q=&action=&vendor=&limit=` — search events
 - `GET /api/wazuh`, `GET /api/wazuh/health` — Wazuh status/health
@@ -468,3 +477,19 @@ Security standard (all Kirra apps, Essential Eight): [docs/SECURITY-ESSENTIAL-EI
 **Events table:** fixed compressed columns — table has a minimum width with horizontal scroll on narrow screens; Time, Action, Source/Dest IP and Port stay on one line (monospace IPs), Category/Message keep readable minimum widths, Create Case button never wraps. Same for Investigate evidence table.
 
 **Integrations — KirraWatch main settings first:** Integrations opens on ⭐ KirraWatch — main settings: live status, agent token (show/copy/hide, generate new), receiver ports table (portal 8767, HTTPS 9443, syslog 5514 UDP+TCP, NetFlow/IPFIX 2055, sFlow 6343, SNMP traps 1162, API/webhook/file import, KirraWatch Agent) with per-receiver status and agents reporting. Wazuh and other integrations follow in the submenu as optional add-ons.
+
+
+**Hostname + health (0.5.3):** `kirrawatch.local` is the default portal
+hostname (`tls.hostname`): it is always in the server certificate SANs
+(with `localhost`, `kirrawatch` and current LAN IPs; the server cert is
+regenerated under the same CA if the hostname/IP set changes, so trusted
+devices stay trusted), the login page and passkey errors point you to
+`https://kirrawatch.local:9443/`, and passkeys require that hostname over
+HTTPS (browsers reject passkeys on IP addresses). Resolve it via mDNS
+(avahi-daemon, installed by `install.sh` when available), your router/DNS,
+or a hosts entry on each client. Version is pinned in `VERSION`,
+`kirranas-app.json` (`version`, `health: /health`, `hostname`) and
+`GET /health`. Windows tray 0.5.2 was confirmed by Ashi (30 Dec); its
+source/EXE is in the share build kit, not in this repo head — see
+`docs/TRAY-PLAN.md`. Credit: founder/concept/project management Rasel
+Mahmud; developers Ashi + Arizrah; contact KirraSyncAU@gmail.com.

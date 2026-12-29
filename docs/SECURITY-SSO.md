@@ -40,7 +40,11 @@ Trust the CA once per device:
 - **Linux:** copy to `/usr/local/share/ca-certificates/kirrawatch-ca.crt`,
   run `sudo update-ca-certificates`.
 
-Hostname: add `kirrawatch.local` (or your chosen name, e.g.
+Hostname (0.5.3): `kirrawatch.local` is included by default — always in
+the cert SANs (server cert regenerates under the same CA if hostname/IP
+SANs change), installer writes it to the server `/etc/hosts` and
+installs/enables avahi-daemon (mDNS) when available. If a client still
+cannot resolve it, add `kirrawatch.local` (or your chosen name, e.g.
 `kirrawatch.mahmud.au`) in your router/DNS / local DNS / hosts file pointing to the
 KirraWatch IP. **Passkeys require a hostname over HTTPS — browsers reject
 passkeys on IP addresses.** That is a browser/WebAuthn rule, not KirraWatch.
@@ -135,3 +139,10 @@ the correct pattern for same-host app-store/gatekeeper installs today.
   passkey → generate new recovery codes.
 - Rebuild/CA rotation: new CA must be re-trusted on every device and agents
   updated; announce fingerprint change in a Case/change note first.
+
+
+Public health (0.5.3): `GET /health` / `HEAD /health` need no login and
+return only status/version/uptime/checks (200 ok / 503 not ok) — no
+secrets, users or log data. It answers on HTTP 8767 before the HTTPS
+redirect so KirraNAS and LAN probes can check liveness; keep it LAN-only
+like every KirraWatch port, never port-forward it.

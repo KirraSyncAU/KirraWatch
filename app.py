@@ -20,6 +20,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 BASE = os.path.dirname(os.path.abspath(__file__))
+APP_VERSION = "0.5.3"  # keep in sync with VERSION + kirranas-app.json
+START_TIME = time.time()
 DEFAULT_CONFIG = {
     "web_port": 8767,
     "syslog_port": 5514,
@@ -7266,11 +7268,23 @@ def ensure_tls(cfg, cfg_path=None):
     def fresh(path):
         return os.path.exists(path) and subprocess.run(["openssl","x509","-in",path,"-noout","-checkend","86400"],capture_output=True).returncode==0
     host=str(tls.get("hostname") or "kirrawatch.local")
+    def _cert_covers():
+        # Hostname inclusion: an old cert must not keep a stale name/IP set.
+        # Regenerate (same CA, so trusted devices stay trusted) when the
+        # configured hostname, kirrawatch.local or a current LAN IP is absent.
+        if not (fresh(crt) and os.path.exists(key)): return False
+        try:
+            out=subprocess.run(["openssl","x509","-in",crt,"-noout","-ext","subjectAltName"],
+                               capture_output=True,text=True,timeout=10).stdout
+        except Exception:
+            return False
+        want=["DNS:"+host,"DNS:kirrawatch.local"]+["IP:"+ip for ip in _local_ips()]
+        return all(w in out for w in want)
     if not (fresh(ca) and os.path.exists(ca_key)):
         run("openssl","req","-x509","-newkey","rsa:3072","-sha256","-days","3650","-nodes",
             "-keyout",ca_key,"-out",ca,"-subj","/O=KirraSync AU/CN=KirraWatch CA",
             "-addext","basicConstraints=critical,CA:TRUE,pathlen:0","-addext","keyUsage=critical,keyCertSign,cRLSign")
-    if not (fresh(crt) and os.path.exists(key)):
+    if not _cert_covers():
         sans=["DNS:"+host,"DNS:localhost","DNS:kirrawatch","DNS:kirrawatch.local"]
         for x in tls.get("extra_sans") or []:
             x=str(x).strip(); sans.append(x if ":" in x else ("IP:"+x if re.fullmatch(r"[\d.]+",x) else "DNS:"+x))
@@ -7308,11 +7322,29 @@ def sso_session(cfg, headers, remote):
     return {"username":canonical_username(cfg,user),"groups":gl,"via":"kirranas-sso","sso_admin":admin,"exp":time.time()+3600}
 
 
+def health_payload(store, cfg):
+    """Public LAN health (Kirra standard): no secrets, no log data.
+    GET /health -> 200 {"status":"ok",...} / 503 when a check fails."""
+    checks={}
+    try:
+        with store.lock: store.db.execute("SELECT 1").fetchone()
+        checks["database"]="ok"
+    except Exception:
+        checks["database"]="error"
+    tls=cfg.get("tls") or {}
+    checks["hostname"]=str(tls.get("hostname") or "kirrawatch.local")
+    checks["https_port"]=int(tls.get("https_port") or 9443)
+    ok=checks["database"]=="ok"
+    return (200 if ok else 503), {"status":"ok" if ok else "error",
+        "app":"KirraWatch","version":APP_VERSION,
+        "uptime_seconds":max(0,int(time.time()-START_TIME)),"checks":checks}
+
+
 def make_handler(store, cfg, cfg_path=None, demo=False):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
-        def _send(self, code, body, ctype="application/json", headers=None):
+        def _send(self, code, body, ctype="application/json", headers=None, head_only=False):
             if isinstance(body, (dict, list)):
                 body = json.dumps(body).encode()
             elif isinstance(body, str):
@@ -7322,7 +7354,7 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
             for k,v in (headers or {}).items(): self.send_header(k,v)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            if not head_only: self.wfile.write(body)
         def _scheme(self):
             if isinstance(self.connection, ssl.SSLSocket): return "https"
             trusted=(cfg.get("kirranas_sso") or {}).get("trusted_proxies") or []
@@ -7351,8 +7383,17 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
             h={"Location":loc}
             if cookie: h["Set-Cookie"]=cookie
             return self._send(302,"","text/html",headers=h)
+        def do_HEAD(self):
+            # HEAD /health: same status/headers as GET, no body (probes).
+            if urlparse(self.path).path == "/health":
+                code,payload=health_payload(store,cfg)
+                return self._send(code,payload,headers={"Cache-Control":"no-store"},head_only=True)
+            return self._send(404,{"error":"not found"},head_only=True)
         def do_GET(self):
             u = urlparse(self.path)
+            if u.path == "/health":
+                code,payload=health_payload(store,cfg)
+                return self._send(code,payload,headers={"Cache-Control":"no-store"})
             if u.path in ("/kirrawatch-ca.crt","/ca.crt"):
                 try:
                     info=ensure_tls(cfg,cfg_path)

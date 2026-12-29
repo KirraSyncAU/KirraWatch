@@ -99,7 +99,7 @@ log "Installing packages (python3 $EXTRA_PKGS)"
 export DEBIAN_FRONTEND=noninteractive
 run apt-get update -qq
 # shellcheck disable=SC2086
-run apt-get install -y -qq python3 ca-certificates curl tar openssl $EXTRA_PKGS
+run apt-get install -y -qq python3 ca-certificates curl tar openssl avahi-daemon $EXTRA_PKGS || run apt-get install -y -qq python3 ca-certificates curl tar openssl $EXTRA_PKGS
 
 if [ "$WITH_DOCKER" = 1 ]; then
   if command -v docker >/dev/null 2>&1; then
@@ -201,7 +201,7 @@ if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   run systemctl restart "$APP"
   if [ "$DRY_RUN" = 0 ]; then
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-      if curl -fsS -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null; then break; fi
+      if curl -fsS -o /dev/null "http://127.0.0.1:$PORT/health" 2>/dev/null; then break; fi
       sleep 1
     done
   fi
@@ -211,10 +211,24 @@ fi
 
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 [ -n "$IP" ] || IP="<host>"
+# Hostname inclusion (0.5.3): kirrawatch.local resolves on this host itself, and
+# avahi-daemon (mDNS, installed above when available) helps LAN clients
+# resolve .local names. Clients that still cannot resolve it need one
+# router/DNS/hosts entry: kirrawatch.local -> $IP (passkeys need the
+# hostname over HTTPS, never an IP address).
+if [ "$DRY_RUN" = 0 ] && [ "$IP" != "<host>" ]; then
+  # Replace any stale kirrawatch.local line, then add the current IP.
+  sed -i -E '/[[:space:]]kirrawatch\.local([[:space:]]|$)/d' /etc/hosts 2>/dev/null || true
+  printf '%s\tkirrawatch.local kirrawatch\n' "$IP" >> /etc/hosts 2>/dev/null || true
+  if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    systemctl enable --now avahi-daemon >/dev/null 2>&1 || true
+  fi
+fi
 cat <<EOF
 
 $APP_NAME installed.
-  Dashboard : https://kirrawatch.local:9443/  (add hostname in DNS/hosts -> $IP)
+  Dashboard : https://kirrawatch.local:9443/  (mDNS/hosts on this host; if a client cannot resolve it, add DNS/hosts kirrawatch.local -> $IP)
+  Health    : http://$IP:$PORT/health  (public JSON status/version/uptime/checks; HEAD supported)
   CA cert   : http://$IP:$PORT/kirrawatch-ca.crt  (download + trust once per device)
   Service   : systemctl status $APP
   Logs      : journalctl -u $APP -f

@@ -1,5 +1,13 @@
 # KirraWatch tray icon — Windows built, Linux/macOS plan
 
+> 30 Dec 2026: Ashi confirmed tray **0.5.2**; the kit/EXE is on the share
+> drive and is **not in this repo head** (repo tray source below is the
+> 0.5.0 build). Do not claim 0.5.2 source is published here until the kit
+> is merged and a real Windows install/upgrade/tray/uninstall test passes.
+> KirraWatch itself is 0.5.3 (hostname + /health). Credit: founder/
+> concept/project management Rasel Mahmud; developers Ashi + Arizrah;
+> KirraSyncAU@gmail.com.
+
 ## Windows agent tray (built, agent 0.5.0)
 `agent/windows-installer/KirraWatchAgentTray.ps1` — native NotifyIcon with
 KirraWatch logo (`kirrawatch.ico`), no extra dependencies. Installed by
