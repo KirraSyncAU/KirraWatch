@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — Windows downloads EXE/MSI only, no BuildKit (Rasel, 30 Dec 2026)
+- ⬇ **Integrations → KirraWatch Agent** download panel now serves
+  **EXE and MSI only** for both the Windows agent and the Windows
+  server: `KirraWatchAgent-Setup-0.5.3.exe`,
+  `KirraWatchAgent-0.5.3.msi`, `KirraWatchServer-Setup-0.5.3.exe`,
+  `KirraWatchServer-0.5.3.msi` — version, size and SHA-256 in the
+  panel, `X-Checksum-Sha256` header on download, login required.
+  The BuildKit/kit-zip and checksums-file download options are
+  removed entirely. A file is downloadable only when the real built
+  EXE/MSI is placed in `agent-downloads/` beside `app.py` (or
+  `$KIRRAWATCH_AGENT_DOWNLOAD_DIR`); otherwise the panel says plainly
+  it is not hosted on this server yet and tells the admin which exact
+  filename to place there. Tests: tests/test_agent_downloads.py.
+
 ## Unreleased — Agent download standard (Rasel, 30 Dec 2026)
 - ⬇ **Integrations → KirraWatch Agent** now has a Windows agent
   download section beside the token panel: EXE / MSI / BuildKit
