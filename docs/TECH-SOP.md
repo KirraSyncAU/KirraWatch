@@ -519,3 +519,13 @@ Settings UI: left submenu (General/Notifications/Ticketing/Forwarder/Security/Re
   checks`, 200 ok / 503 not ok, no login/secrets/log data;
   `HEAD /health` for status-only probes. Alert on non-200 or a version
   that does not match the deployed `VERSION`.
+- Hostname column (0.5.3, `49bfe52`): Events/Hunt, investigation
+  devices/destinations/evidence/related, dashboard devices, Cases,
+  Agent Actions and weekly report HTML/PDF/TXT show separate Hostname
+  and IP address columns (dest hostname/IP too); CSV export adds
+  hostname/ip_address/src_host/dst_hostname/dst_ip_address. Resolution
+  order: manual alias → agent-reported name → LAN reverse DNS/mDNS
+  (LAN addresses only); plain Unknown fallback, never invented.
+  Search by hostname or IP; Events Hostname/IP headers sort. Verify
+  after deploy: a known agent shows its real hostname beside its IP,
+  and an unknown external destination shows Unknown.

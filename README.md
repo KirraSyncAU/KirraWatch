@@ -89,8 +89,10 @@ Log Forwarder, Dashboard, Report visuals, Integrations main settings,
 responsive windows and Themes added 28 Dec 2026 — built, pushed and
 deployed live; v0.5.0 released 28 Dec 2026 (ISO follows as a separate
 release update). v0.5.3 (30 Dec 2026): `kirrawatch.local` hostname
-inclusion + public `/health` (below); GitHub release held until the
-live deploy is verified.
+inclusion, hostname column alongside IP address, and public `/health`
+(below); live deploy verified 30 Dec 2026 (`/health` ok 0.5.3, login
+200, hostname resolves, real agent hostnames shown with IPs). GitHub
+release not yet published — release pack ready for the owner to publish.
 Update process: [docs/UPDATE-SOP.md](docs/UPDATE-SOP.md) · [CHANGELOG.md](CHANGELOG.md)
 
 Feature research/matrix: [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md)
@@ -489,7 +491,19 @@ HTTPS (browsers reject passkeys on IP addresses). Resolve it via mDNS
 (avahi-daemon, installed by `install.sh` when available), your router/DNS,
 or a hosts entry on each client. Version is pinned in `VERSION`,
 `kirranas-app.json` (`version`, `health: /health`, `hostname`) and
-`GET /health`. Windows tray 0.5.2 was confirmed by Ashi (30 Dec); its
-source/EXE is in the share build kit, not in this repo head — see
-`docs/TRAY-PLAN.md`. Credit: founder/concept/project management Rasel
-Mahmud; developers Ashi + Arizrah; contact KirraSyncAU@gmail.com.
+`GET /health`.
+
+**Hostname column alongside IP address (0.5.3):** Events/Hunt,
+investigation, dashboard devices, Cases, Agent Actions and the weekly
+report (HTML/PDF/TXT) show separate Hostname and IP address columns
+(destination hostname/IP too); CSV export includes hostname/ip_address
+fields. Hostname comes from a manual alias, then the agent-reported
+name, then LAN reverse DNS/mDNS; plain Unknown when not known, never
+invented. Search/sort by hostname or IP.
+
+Windows tray/installer source (from the 0.5.2 kit confirmed by Ashi,
+30 Dec) is merged in this repo at 0.5.3 — server + agent tray scripts
+and Inno/WiX installers; no EXE/MSI has been built from it or tested
+on a real Windows desktop yet — see `docs/TRAY-PLAN.md`. Credit:
+founder/concept/project management Rasel Mahmud; developers
+Ashi + Arizrah; contact KirraSyncAU@gmail.com.

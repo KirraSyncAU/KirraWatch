@@ -1,12 +1,18 @@
 # KirraWatch tray icon — Windows built, Linux/macOS plan
 
-> 30 Dec 2026: Ashi confirmed tray **0.5.2**; the kit/EXE is on the share
-> drive and is **not in this repo head** (repo tray source below is the
-> 0.5.0 build). Do not claim 0.5.2 source is published here until the kit
-> is merged and a real Windows install/upgrade/tray/uninstall test passes.
-> KirraWatch itself is 0.5.3 (hostname + /health). Credit: founder/
-> concept/project management Rasel Mahmud; developers Ashi + Arizrah;
-> KirraSyncAU@gmail.com.
+> 30 Dec 2026: Ashi confirmed tray **0.5.2** (kit on the share drive);
+> its server + agent tray/installer **source is now merged in this repo
+> at 0.5.3** (`14f39ad` + `0514b66`: ASCII-only PowerShell 5.1-safe tray
+> scripts, single-instance mutex, icon beside script, ProgramData log,
+> 15-second icon re-assert timer, hidden-icon guidance; Inno/WiX
+> installers pinned 0.5.3, HKLM Run + common Startup tray auto-start,
+> post-install tray start, old-tray kill on upgrade). Source only — no
+> EXE/MSI has been built from it or install/upgrade/tray/uninstall
+> tested on a real Windows desktop yet; do not claim binaries until
+> that test passes. KirraWatch itself is 0.5.3 (hostname column +
+> kirrawatch.local + /health, live deploy verified 30 Dec). Credit:
+> founder/concept/project management Rasel Mahmud; developers
+> Ashi + Arizrah; KirraSyncAU@gmail.com.
 
 ## Windows agent tray (built, agent 0.5.0)
 `agent/windows-installer/KirraWatchAgentTray.ps1` — native NotifyIcon with

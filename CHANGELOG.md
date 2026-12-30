@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.3 — 2026-12-30 — Tray source merged, live deploy verified, docs caught up
+- Windows tray/installer source merged into repo main at 0.5.3
+  (`14f39ad` tray/installer/build source from the verified BuildKit,
+  `0514b66` test/build-kit version coherence): server + agent tray
+  scripts (ASCII-only, single-instance mutex, icon beside script,
+  ProgramData log, 15-second icon re-assert, hidden-icon guidance),
+  Inno/WiX installers pinned 0.5.3 with tray auto-start for all users.
+  Source only — no EXE/MSI built or install/upgrade/tray/uninstall
+  tested on a real Windows desktop yet. This supersedes the
+  "tray source not in this repo head" note in the entry below.
+- Live deploy verified 30 Dec 2026: `GET /health` ok 0.5.3, login 200,
+  `kirrawatch.local` resolves, hostname-column build (`49bfe52`) live
+  with real agent hostnames shown alongside IPs. GitHub release not
+  yet published; release pack ready for the owner to publish.
+- Docs caught up with head: README hostname-column section,
+  End-User Guide + Tech SOP hostname-column notes, TRAY-PLAN status.
+  Credit: founder/concept/project management Rasel Mahmud; developers
+  Ashi + Arizrah; KirraSyncAU@gmail.com.
+
 ## 0.5.3 — 2026-12-30 — Live /health patch merged back
 - The public `GET`/`HEAD /health` patch applied live on LXC128
   (192.168.11.29, verified `{"status":"ok","version":"0.5.3",...}`)

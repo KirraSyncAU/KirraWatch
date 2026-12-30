@@ -426,3 +426,12 @@ your network may need one DNS/hosts entry `kirrawatch.local` pointing to
 the KirraWatch server IP — ask whoever set up your router, or see the
 Tech SOP. `http://<server-ip>:8767/health` shows a simple status page
 (status + version) that support can ask you to check.
+
+**Hostname and IP address side by side (0.5.3):** wherever KirraWatch
+lists a device — Events/Hunt, investigation, dashboard devices, Cases,
+Agent Actions and the weekly report — you now see a **Hostname** column
+next to the **IP address** column (destination hostname/IP too), so you
+can tell which machine it is without memorising addresses. The name
+comes from your own alias, the agent on that device, or your local
+network; if KirraWatch does not know it, it says Unknown — it never
+guesses. You can search and sort by hostname or by IP.
