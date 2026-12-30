@@ -422,7 +422,12 @@ auto-start at logon, upgrade keeps config/token.
 
 1. Open `https://kirrawatch.local:9443/` — first run opens `/setup`.
 2. Create your own admin login (recommended; username is
-   case-insensitive, password is case-sensitive), or continue without
+   case-insensitive, password is case-sensitive). A live password
+   strength meter (Weak/Fair/Strong/Excellent + score, Essential
+   Eight tips, confirm-match, show/hide) guides you; very weak
+   passwords (under 8, common/leet variants, same as username, all
+   same character) are blocked with a plain reason, Fair is warned
+   but allowed — checking is local only. Or continue without
    login only on a fully trusted LAN — anyone who can reach port 8767
    could then see your logs.
 3. Trust the KirraWatch CA once per device (`/kirrawatch-ca.crt`;

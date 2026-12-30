@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased — Help → About standard (Rasel, 30 Dec 2026)
+## Unreleased — Password health + Help → About standard (Rasel, 30 Dec 2026)
+- Password health standard (same as KirraNAS/KirraBackup & Sync/KirraNVR):
+  setup wizard create-admin gets a live local strength meter
+  (Weak/Fair/Strong/Excellent + score, plain issues), Essential Eight
+  password tips, confirm-match and show/hide. Very weak passwords are
+  blocked in the browser and on the server with a plain reason (<8,
+  common incl. leet/trailing variants e.g. KirraWatch2026!, same as
+  username, all same character, Weak overall); Fair is warned but
+  allowed. Checking is local only — never sent anywhere for checking,
+  never logged, stored as hash only. Login, current-password/step-up
+  and token/secret fields get no meter. KirraWatch has no user
+  create/edit/reset or change-password UI yet; any future one must
+  reuse this block. Tests: tests/test_password_health.py.
 - About card under Help (no separate About tab): version/build, GitHub
   repo + KirraSyncAU org, releases/updates, changelog, credit Rasel
   Mahmud founder/concept/project management + Ashi/Arizrah developers,
