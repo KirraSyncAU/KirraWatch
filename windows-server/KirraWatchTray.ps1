@@ -1,5 +1,6 @@
 # KirraWatch tray app - native Windows, no Docker/WSL.
-# Menu: Open KirraWatch / Status / Restart service / Logs / Update / Backup / Exit.
+# Menu: Open KirraWatch / Status / Restart service / Logs / Update / Backup /
+#       About / Copy system info / Exit. (Help->About standard, Rasel 30 Dec 2026)
 # Installed to Program Files\KirraWatch, auto-start at logon (Run key, per-user).
 param(
   [string]$InstallDir = "",
@@ -42,6 +43,19 @@ function Health {
         return "KirraWatch portal is answering ($Portal, HTTP $($r.StatusCode))." }
   catch { return "KirraWatch portal is not answering yet: $($_.Exception.Message). Check service KirraWatchServer, then Logs." }
 }
+function Show-About {
+  $v = try { & $exe --version } catch { "0.5.3" }
+  if (-not $v) { $v = "0.5.3" }
+  $text = "KirraWatch $v`nBuild: $v`n`nConcept, idea and project management - Rasel Mahmud (founder).`nDevelopers: Ashi and Arizrah.`nMIT (c) Rasel Mahmud. Copyright contact: KirraSyncAU@gmail.com`n`nGitHub: https://github.com/KirraSyncAU/KirraWatch`nKirraSyncAU: https://github.com/KirraSyncAU`nReleases / updates: https://github.com/KirraSyncAU/KirraWatch/releases`nChangelog: https://github.com/KirraSyncAU/KirraWatch/blob/main/CHANGELOG.md`nReport an issue: https://github.com/KirraSyncAU/KirraWatch/issues"
+  [System.Windows.Forms.MessageBox]::Show($text, "About KirraWatch") | Out-Null
+}
+function Copy-SysInfo {
+  $v = try { & $exe --version } catch { "0.5.3" }
+  if (-not $v) { $v = "0.5.3" }
+  $info = "KirraWatch $v`nBuild: $v`nComputer: $env:COMPUTERNAME`nWindows: $([System.Environment]::OSVersion.VersionString)`n(no passwords, tokens or secrets included)"
+  [System.Windows.Forms.Clipboard]::SetText($info)
+  Show-Msg "KirraWatch" "System info copied (no passwords, tokens or secrets)."
+}
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $add = { param($label, $action) $i = $menu.Items.Add($label); $i.Add_Click($action) }
 & $add "Open KirraWatch" { Start-Process $Portal }
@@ -58,6 +72,8 @@ $add = { param($label, $action) $i = $menu.Items.Add($label); $i.Add_Click($acti
 & $add "Backup now" {
   & $exe --backup --data $DataDir | Out-Null
   Show-Msg "KirraWatch backup" "Backup zip written to $DataDir\backups." }
+& $add "About KirraWatch" { Show-About }
+& $add "Copy system info" { Copy-SysInfo }
 & $add "Exit tray (service keeps running)" {
   $notify.Visible = $false; $notify.Dispose()
   try { $script:mutex.ReleaseMutex() } catch {}

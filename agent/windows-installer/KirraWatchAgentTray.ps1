@@ -63,6 +63,19 @@ function Get-Status {
         return "Agent $paused. Portal $portal answering (HTTP $($r.StatusCode))." }
   catch { return "Agent $paused. Portal $portal not answering: $($_.Exception.Message)" }
 }
+function Show-About {
+  $v = try { & $exe --version } catch { "0.5.3" }
+  if (-not $v) { $v = "0.5.3" }
+  $text = "KirraWatch Agent $v`nBuild: $v`n`nConcept, idea and project management - Rasel Mahmud (founder).`nDevelopers: Ashi and Arizrah.`nMIT (c) Rasel Mahmud. Copyright contact: KirraSyncAU@gmail.com`n`nGitHub: https://github.com/KirraSyncAU/KirraWatch`nKirraSyncAU: https://github.com/KirraSyncAU`nReleases / updates: https://github.com/KirraSyncAU/KirraWatch/releases`nChangelog: https://github.com/KirraSyncAU/KirraWatch/blob/main/CHANGELOG.md`nReport an issue: https://github.com/KirraSyncAU/KirraWatch/issues"
+  [System.Windows.Forms.MessageBox]::Show($text, "About KirraWatch Agent") | Out-Null
+}
+function Copy-SysInfo {
+  $v = try { & $exe --version } catch { "0.5.3" }
+  if (-not $v) { $v = "0.5.3" }
+  $info = "KirraWatch Agent $v`nBuild: $v`nComputer: $env:COMPUTERNAME`nWindows: $([System.Environment]::OSVersion.VersionString)`n(no passwords, tokens or secrets included)"
+  [System.Windows.Forms.Clipboard]::SetText($info)
+  Show-Msg "KirraWatch Agent" "System info copied (no passwords, tokens or secrets)."
+}
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $add = { param($label, $action) $i = $menu.Items.Add($label); $i.Add_Click($action); return $i }
 & $add "Status" { Show-Msg "KirraWatch Agent status" (Get-Status) } | Out-Null
@@ -99,6 +112,8 @@ if (Test-Paused) { $pauseItem.Text = "Resume logs" }
   Start-Process "appwiz.cpl"
   Show-Msg "KirraWatch Agent" "Choose KirraWatch Agent in Programs and Features to uninstall. Config is kept unless you choose delete-data."
 } | Out-Null
+& $add "About KirraWatch Agent" { Show-About } | Out-Null
+& $add "Copy system info" { Copy-SysInfo } | Out-Null
 & $add "Exit tray (agent keeps running)" {
   $notify.Visible = $false; $notify.Dispose()
   try { $script:mutex.ReleaseMutex() } catch {}
