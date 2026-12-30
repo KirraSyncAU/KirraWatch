@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.3 — 2026-12-30 — Live /health patch merged back
+- The public `GET`/`HEAD /health` patch applied live on LXC128
+  (192.168.11.29, verified `{"status":"ok","version":"0.5.3",...}`)
+  is merged into repo main so it is not lost on redeploy: same
+  payload (status/app/version/uptime_seconds/checks
+  database+hostname+https_port, 200/503, Cache-Control no-store),
+  with the live patch's runtime `VERSION`-file version fallback.
+  Note: the 0.5.3 kit zip on the share still lacks this patch —
+  rebuild/replace the kit from repo main before redistributing it.
+
 ## 0.5.3 — 2026-12-30 — Hostname inclusion + public /health
 - `kirrawatch.local` included end to end: default `tls.hostname`, always
   in server-cert SANs (plus localhost/kirrawatch/current LAN IPs), server

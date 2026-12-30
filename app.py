@@ -7322,6 +7322,16 @@ def sso_session(cfg, headers, remote):
     return {"username":canonical_username(cfg,user),"groups":gl,"via":"kirranas-sso","sso_admin":admin,"exp":time.time()+3600}
 
 
+def _app_version():
+    # Live LXC128 patch (30 Dec 2026) read VERSION at runtime; keep that
+    # fallback so a kit/repo copy without a bumped APP_VERSION still
+    # reports the deployed version truthfully on /health.
+    try:
+        return open(os.path.join(BASE, "VERSION")).read().strip() or APP_VERSION
+    except Exception:
+        return APP_VERSION
+
+
 def health_payload(store, cfg):
     """Public LAN health (Kirra standard): no secrets, no log data.
     GET /health -> 200 {"status":"ok",...} / 503 when a check fails."""
@@ -7336,7 +7346,7 @@ def health_payload(store, cfg):
     checks["https_port"]=int(tls.get("https_port") or 9443)
     ok=checks["database"]=="ok"
     return (200 if ok else 503), {"status":"ok" if ok else "error",
-        "app":"KirraWatch","version":APP_VERSION,
+        "app":"KirraWatch","version":_app_version(),
         "uptime_seconds":max(0,int(time.time()-START_TIME)),"checks":checks}
 
 
