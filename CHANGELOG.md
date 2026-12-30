@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased — Password health + Help → About standard (Rasel, 30 Dec 2026)
+## Unreleased — User source labelling + Password health + Help → About (Rasel, 30 Dec 2026)
+- 👥 **User source labelling:** new Settings → 👥 Users & roles card lists
+  every sign-in account with a **Source** badge — **KirraNAS SSO**
+  (recorded on SSO sign-in; managed in KirraNAS, password/role/access
+  not editable here), **App-only** (KirraWatch-only admin, editable
+  here incl. change password with the password-health meter/rules) or
+  **Host-PAM** (no PAM sign-in in KirraWatch, so none appear) — with
+  per-source counts and a Show-source filter; same username may appear
+  once per source. Denied local edits of SSO users and app-only
+  password changes are audit-logged. `GET/POST /api/users` (admin only).
+  Tests: tests/test_user_source.py.
 - Password health standard (same as KirraNAS/KirraBackup & Sync/KirraNVR):
   setup wizard create-admin gets a live local strength meter
   (Weak/Fair/Strong/Excellent + score, plain issues), Essential Eight
@@ -10,9 +20,9 @@
   username, all same character, Weak overall); Fair is warned but
   allowed. Checking is local only — never sent anywhere for checking,
   never logged, stored as hash only. Login, current-password/step-up
-  and token/secret fields get no meter. KirraWatch has no user
-  create/edit/reset or change-password UI yet; any future one must
-  reuse this block. Tests: tests/test_password_health.py.
+  and token/secret fields get no meter. KirraWatch's only password-set
+  points are setup create-admin and Settings → Users change app-only
+  admin password; both reuse this block. Tests: tests/test_password_health.py.
 - About card under Help (no separate About tab): version/build, GitHub
   repo + KirraSyncAU org, releases/updates, changelog, credit Rasel
   Mahmud founder/concept/project management + Ashi/Arizrah developers,

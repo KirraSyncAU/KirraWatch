@@ -267,6 +267,7 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   standard; password stays fully case-sensitive), admin password (PBKDF2, lockout, expiring Secure
   session) + **TOTP 2FA** with recovery codes + **passkey/WebAuthn ES256**
   (hostname + HTTPS required, browsers reject passkeys on IPs)
+- **Users & roles (Settings)**: every sign-in account labelled by Source — **KirraNAS SSO** (managed in KirraNAS, not editable here), **App-only** (KirraWatch-only admin, editable here) or **Host-PAM** (none — no PAM sign-in) — with counts and a filter.
 - **KirraNAS SSO**: landing-page login (KirraNAS 2FA/passkey) → gatekeeper
   signed headers → KirraWatch signed in; local login remains app fallback
 - KirraNAS app-store manifest: `kirranas-app.json` (native + Docker)

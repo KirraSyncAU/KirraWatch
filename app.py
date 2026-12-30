@@ -7166,8 +7166,8 @@ def render_page(store,cfg=None):
         '<meta name=viewport content="width=device-width,initial-scale=1">'
         "<script>try{var _t=localStorage.getItem('kirrawatch-theme');"
         "if(_t&&_t!='purple')document.documentElement.dataset.theme=_t}catch(e){}</script>", 1)
-    page = page.replace("<div class=card><h3>Security — HTTPS", NOTIFY_HTML + "<div class=card><h3>Security — HTTPS", 1)
-    return page.replace("</body></html>", CONFIRM_JS + NOTIFY_JS + OS_HTML_JS + ACTION_WIN_JS + FEATURE_HTML_JS + FILTER_JS + SETTINGS_JS + SUBMENU_JS + DASH_JS + RESCAN_JS + RESPONSIVE_JS + THEME_JS + "</body></html>", 1)
+    page = page.replace("<div class=card><h3>Security — HTTPS", USERS_HTML + NOTIFY_HTML + "<div class=card><h3>Security — HTTPS", 1)
+    return page.replace("</body></html>", USERS_JS + "<script>" + PASSWORD_HEALTH_JS + "</script>" + CONFIRM_JS + NOTIFY_JS + OS_HTML_JS + ACTION_WIN_JS + FEATURE_HTML_JS + FILTER_JS + SETTINGS_JS + SUBMENU_JS + DASH_JS + RESCAN_JS + RESPONSIVE_JS + THEME_JS + "</body></html>", 1)
 
 def hash_password(pw,salt=None):
     salt=salt or secrets.token_hex(16)
@@ -7205,6 +7205,184 @@ def setup_state(cfg):
     has_admin=bool((cfg.get("admin") or {}).get("hash"))
     return {"needs_setup": not has_admin and not cfg.get("setup_done"),
             "has_admin": has_admin}
+# --- User source labelling standard (Rasel 30 Dec 2026, all Kirra apps) ---
+# Every user row says where the account lives: "kirranas-sso"
+# (KirraNAS SSO — identity/password/role/ACL managed in KirraNAS, never
+# editable here), "app-only" (KirraWatch's own admin login — editable
+# here) or "host-pam" (host Linux/PAM account — KirraWatch has no
+# PAM sign-in today, so no such rows; the label/filter exist so the
+# standard is identical across apps if that ever changes). The same
+# username may appear once per source: SSO vs app-only is never
+# ambiguous. SSO users are recorded on first SSO sign-in (last_seen
+# refreshed) so admins can see who actually uses SSO here.
+USER_SOURCES={
+ "kirranas-sso":{"label":"KirraNAS SSO","managed_by":"KirraNAS",
+   "editable":False,"note":"Managed in KirraNAS \u2014 password, role and "
+   "per-app access are changed in KirraNAS, not here."},
+ "app-only":{"label":"App-only","managed_by":"KirraWatch","editable":True,
+   "note":"KirraWatch-only admin login \u2014 password, 2FA and passkeys "
+   "are managed here."},
+ "host-pam":{"label":"Host-PAM","managed_by":"Host (Linux/PAM)",
+   "editable":False,"note":"Host Linux account \u2014 KirraWatch has no "
+   "host-PAM sign-in, so no Host-PAM users appear here."}}
+def _sourced(row, source):
+    info=USER_SOURCES[source]
+    return {**row,"source":source,"source_label":info["label"],
+            "managed_by":info["managed_by"],"editable":info["editable"],
+            "source_note":info["note"]}
+def record_sso_user(cfg, username, groups=None, sso_admin=False):
+    """Record/refresh an SSO user in cfg. Returns True if cfg changed
+    (caller persists). last_seen is minute-granular to avoid a config
+    write on every request."""
+    key=username_key(username)
+    if not key: return False
+    rec={"username":str(username).strip(),
+         "role":"admin" if sso_admin else "viewer",
+         "groups":sorted({str(g) for g in (groups or [])}),
+         "source":"kirranas-sso",
+         "last_seen":time.strftime("%Y-%m-%d %H:%M")}
+    old=(cfg.get("sso_users") or {}).get(key)
+    if old==rec: return False
+    cfg.setdefault("sso_users",{})[key]=rec
+    return True
+def public_users(cfg, source_filter=None):
+    users=[]
+    rec=cfg.get("admin") or {}
+    if rec.get("username") and rec.get("hash"):
+        users.append(_sourced({"username":rec["username"],"role":"admin",
+                               "disabled":False},"app-only"))
+    for _k,v in sorted((cfg.get("sso_users") or {}).items()):
+        users.append(_sourced({"username":v.get("username",_k),
+            "role":v.get("role","viewer"),"disabled":False,
+            "groups":v.get("groups",[]),
+            "last_seen":v.get("last_seen","")},"kirranas-sso"))
+    if source_filter in USER_SOURCES:
+        users=[u for u in users if u["source"]==source_filter]
+    return users
+def user_source_counts(cfg):
+    counts={k:0 for k in USER_SOURCES}
+    for u in public_users(cfg): counts[u["source"]]+=1
+    return counts
+def users_payload(cfg, source_filter=None):
+    return {"ok":True,"users":public_users(cfg,source_filter),
+            "source_counts":user_source_counts(cfg),
+            "sources":{k:{"label":v["label"],"managed_by":v["managed_by"],
+                          "editable":v["editable"],"note":v["note"]}
+                       for k,v in USER_SOURCES.items()}}
+def user_action(cfg, data, session, store=None, cfg_path=None):
+    """Users card actions. App-only admin password is editable here;
+    SSO/Host-PAM users are never editable locally (denied + audited)."""
+    sess=session or {}; act=(data.get("action") or "").strip()
+    actor=str(sess.get("username") or "")
+    if act=="list":
+        return users_payload(cfg,(data.get("source") or "").strip() or None)
+    username=str(data.get("username") or "").strip()
+    rec=cfg.get("admin") or {}
+    is_app_only=usernames_match(username,rec.get("username")) and bool(rec.get("hash"))
+    sso_rec=(cfg.get("sso_users") or {}).get(username_key(username))
+    if act=="change_password":
+        if not is_app_only:
+            src="kirranas-sso" if sso_rec else "host-pam"
+            if store: audit(store,actor,"users.edit_denied_source",
+                            f"username={username} source={src} action=change_password")
+            return {"ok":False,"error":f"{username} is a "
+                    f"{USER_SOURCES[src]['label']} user \u2014 "
+                    f"{USER_SOURCES[src]['note']}"}
+        if sess.get("via")=="kirranas-sso" or sess.get("sso_admin"):
+            if store: audit(store,actor,"users.edit_denied_source",
+                            f"username={username} source=app-only action=change_password via=sso-session")
+            return {"ok":False,"error":"You are signed in with KirraNAS SSO "
+                    "\u2014 sign in with the KirraWatch app-only admin login "
+                    "to change its password here."}
+        if not _check_pw(data.get("current_password") or "",rec):
+            return {"ok":False,"error":"Current password is wrong."}
+        pw=data.get("password") or ""
+        if data.get("confirm") is not None and data.get("confirm")!=pw:
+            return {"ok":False,"error":"Passwords do not match \u2014 type the same password twice."}
+        err=_password_error(pw,required=True,username=rec.get("username"))
+        if err: return {"ok":False,"error":err}
+        rec.update(_hash_pw(pw)); cfg["admin"]=rec
+        if cfg_path: save_config(cfg,cfg_path)
+        if store: audit(store,actor,"users.password_changed",
+                        f"username={rec.get('username')} source=app-only")
+        fair=(" (Fair password \u2014 a longer passphrase is much safer.)"
+              if password_health(pw,rec.get("username"))["label"]=="Fair" else "")
+        return {"ok":True,"message":f"App-only admin password changed.{fair}",
+                **users_payload(cfg)}
+    if act in ("update","delete","reset_password"):
+        if is_app_only:
+            return {"ok":False,"error":"KirraWatch has one app-only admin "
+                    "\u2014 change its password above; role/delete do not apply."}
+        src="kirranas-sso" if sso_rec else "host-pam"
+        if store: audit(store,actor,"users.edit_denied_source",
+                        f"username={username} source={src} action={act}")
+        return {"ok":False,"error":f"{username} is a "
+                f"{USER_SOURCES[src]['label']} user \u2014 "
+                f"{USER_SOURCES[src]['note']}"}
+    return {"ok":False,"error":"Unknown user action."}
+USERS_HTML = """
+<div class=card id=usersCard><h3>\U0001f465 Users &amp; roles</h3>
+<p class=muted>Every account that can sign in here, labelled by <b>Source</b> so SSO and
+app-only users are never confused:
+<span class="badge" style="background:#1e3a5f">KirraNAS SSO</span> managed in KirraNAS
+(password/role/access changed there, not here),
+<span class="badge" style="background:#1e7a46">App-only</span> KirraWatch-only admin login
+(editable here),
+<span class="badge" style="background:#b8860b">Host-PAM</span> host Linux account
+(KirraWatch has no host-PAM sign-in, so none appear). The same username may appear
+once per source.</p>
+<p><label>Show source <select id=userSourceFilter onchange="renderUsers()">
+<option value="">All sources</option><option value="kirranas-sso">KirraNAS SSO</option>
+<option value="app-only">App-only</option><option value="host-pam">Host-PAM</option>
+</select></label> <span id=userSourceCounts class=muted></span></p>
+<div id=userList class=muted>Loading\u2026</div>
+<h4>Change app-only admin password</h4>
+<p class=muted>Only for the <b>App-only</b> KirraWatch admin, signed in with that login.
+KirraNAS SSO passwords are changed in KirraNAS.</p>
+<p><input id=ucCurrent type=password placeholder="Current password" autocomplete=current-password>
+<input id=ucPass type=password placeholder="New password (14+ passphrase best)" autocomplete=new-password data-pw-health>
+<input id=ucPass2 type=password placeholder="Confirm new password" autocomplete=new-password data-pw-confirm-for=ucPass>
+<button class=btn onclick="changeOwnPassword()">Change password</button>
+<span id=ucMsg class=muted></span></p>
+<p class=muted>\U0001f6e1\ufe0f Essential Eight password tips: long unique passphrase (14+),
+never reuse or share it, password manager, MFA/passkey where offered. Strength is checked
+on this device only; very weak passwords are blocked, Fair is warned but allowed.</p>
+</div>
+"""
+USERS_JS = """
+<script>
+var allUsers=[];
+function sourceBadge(u){var bg=u.source=='kirranas-sso'?'#1e3a5f':u.source=='host-pam'?'#b8860b':'#1e7a46';
+ return '<span class="badge" style="background:'+bg+'" title="'+esc(u.source_note||'')+'">'+esc(u.source_label||u.source)+'</span>';}
+function renderUsers(users){var el=document.getElementById('userList');if(!el)return;
+ if(users)allUsers=users;
+ var f=(document.getElementById('userSourceFilter')||{}).value||'';
+ var counts={};allUsers.forEach(function(u){counts[u.source]=(counts[u.source]||0)+1});
+ var c=document.getElementById('userSourceCounts');
+ if(c)c.textContent='KirraNAS SSO: '+(counts['kirranas-sso']||0)+' \u00b7 App-only: '+(counts['app-only']||0)+' \u00b7 Host-PAM: '+(counts['host-pam']||0);
+ var shown=allUsers.filter(function(u){return !f||u.source==f});
+ el.innerHTML='<table style="width:100%"><tr><th align=left>Username</th><th align=left>Role</th><th align=left>Source</th><th align=left>Status</th><th></th></tr>'+
+ (shown.length?shown.map(function(u){return '<tr><td><b>'+esc(u.username)+'</b></td><td>'+esc(u.role)+'</td><td>'+sourceBadge(u)+'<div class=muted>'+esc(u.source_note||'')+(u.last_seen?' Last seen '+esc(u.last_seen)+'.':'')+'</div></td><td>'+(u.disabled?'Disabled':'Active')+'</td><td><span class=muted>'+(u.editable?'Managed here':'Managed in '+esc(u.managed_by))+'</span></td></tr>'}).join('')
+ :'<tr><td colspan=5 class=muted>No users with this source yet.</td></tr>')+'</table>';}
+function loadUsers(){fetch('/api/users').then(function(r){return r.json()}).then(function(d){
+ if(d&&d.users)renderUsers(d.users);
+ else{var el=document.getElementById('userList');if(el)el.textContent=(d&&d.error)||'Users list is admin-only.';}
+}).catch(function(){});}
+async function changeOwnPassword(){var msg=document.getElementById('ucMsg');
+ var pw=document.getElementById('ucPass').value;
+ var err=window.kirraPwHealthError?kirraPwHealthError(pw,''):'';
+ if(err){msg.textContent=err;return;}
+ if(pw!==document.getElementById('ucPass2').value){msg.textContent='Passwords do not match.';return;}
+ var me=allUsers.filter(function(u){return u.source=='app-only'})[0];
+ var d=await post('/api/users',{action:'change_password',username:me?me.username:'',
+  current_password:document.getElementById('ucCurrent').value,password:pw,
+  confirm:document.getElementById('ucPass2').value});
+ msg.textContent=d.message||d.error||'';
+ if(d.ok){document.getElementById('ucCurrent').value='';document.getElementById('ucPass').value='';
+  document.getElementById('ucPass2').value='';if(d.users)renderUsers(d.users);}}
+loadUsers();
+</script>
+"""
 # --- Password health (Rasel, 30 Dec 2026; SOP: docs/MENU-NAVIGATION-SOP.md) ---
 # Wherever a password is SET or CHANGED (KirraWatch: setup wizard create
 # admin — the single own admin; there is no user create/edit/reset or
@@ -7868,7 +8046,12 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
             return "https" if self.headers.get("X-Forwarded-Proto")=="https" and self.client_address[0] in trusted else "http"
         def _session(self):
             sso=sso_session(cfg,self.headers,self.client_address[0])
-            if sso: return sso
+            if sso:
+                if record_sso_user(cfg,sso.get("username"),sso.get("groups"),
+                                   sso.get("sso_admin")) and cfg_path:
+                    try: save_config(cfg,cfg_path)
+                    except Exception: pass
+                return sso
             m=re.search(r"kirrawatch=([A-Za-z0-9_-]+)", self.headers.get("Cookie",""))
             sess=SESSIONS.get(m.group(1)) if m else None
             if sess and sess.get("exp") and sess["exp"]<time.time():
@@ -7941,6 +8124,12 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                 return self._redirect("/setup")
             if u.path == "/":
                 return self._send(200, render_page(store,cfg), "text/html; charset=utf-8")
+            if u.path == "/api/users":
+                if not self._admin_session():
+                    return self._send(403, {"error":"Users list is admin-only."})
+                from urllib.parse import parse_qs as _pq
+                src=(_pq(u.query).get("source") or [""])[0]
+                return self._send(200, users_payload(cfg,src or None))
             if u.path == "/api/stats":
                 return self._send(200, cached_stats(store, cfg))
             if u.path == "/api/wazuh":
@@ -8060,6 +8249,11 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                 return self._send(200, suppressions_list(store))
             if u.path == "/api/forwarder":
                 return self._send(200, public_forwarder(cfg,store), headers={"Cache-Control":"no-store"})
+            if u.path == "/api/users":
+                if not self._admin_session():
+                    return self._send(403, {"ok":False,"error":"User management is admin-only."})
+                return self._send(200, user_action(cfg,body,self._session(),
+                                                   store=store,cfg_path=cfg_path))
             if u.path == "/api/device-aliases":
                 rows=store.query("SELECT ip,alias,updated_by,updated_at FROM device_aliases ORDER BY alias,ip")
                 for r in rows: r["label"]=f"{r['alias']} ({r['ip']})"
@@ -8320,7 +8514,7 @@ def make_handler(store, cfg, cfg_path=None, demo=False):
                        if u.path=="/api/agent/heartbeat" and isinstance(_hb,dict) else {})})
             if not self._authed():
                 return self._send(401, {"error":"login required"})
-            if not (u.path.startswith("/api/wazuh/") or u.path in ("/api/agent/token/show","/api/cases","/api/cases/from-event","/api/cases/checklist","/api/patch/stepup","/api/security/policy","/api/security/passkey/stepup/options","/api/security/passkey/stepup/verify","/api/patch/consent","/api/patch/consent/revoke","/api/patch/run","/api/patch/reboot-consent","/api/patch/reboot-snooze","/api/patch/dry-run","/api/patch/key/revoke","/api/cases/status","/api/cases/update","/api/cases/note","/api/config","/api/notifications/settings","/api/notifications/test","/api/notifications/weekly/send-now","/api/os-logs/import","/api/ticketing/settings","/api/ticketing/test","/api/ticketing/weekly/send-now","/api/apps/status","/api/apps/action","/api/agent/rescan","/api/alerts/disposition","/api/alerts/suppressions/remove","/api/forwarder/settings","/api/forwarder/test","/api/device-aliases")):
+            if not (u.path.startswith("/api/wazuh/") or u.path in ("/api/agent/token/show","/api/cases","/api/cases/from-event","/api/cases/checklist","/api/patch/stepup","/api/security/policy","/api/security/passkey/stepup/options","/api/security/passkey/stepup/verify","/api/patch/consent","/api/patch/consent/revoke","/api/patch/run","/api/patch/reboot-consent","/api/patch/reboot-snooze","/api/patch/dry-run","/api/patch/key/revoke","/api/cases/status","/api/cases/update","/api/cases/note","/api/config","/api/notifications/settings","/api/notifications/test","/api/notifications/weekly/send-now","/api/os-logs/import","/api/ticketing/settings","/api/ticketing/test","/api/ticketing/weekly/send-now","/api/apps/status","/api/apps/action","/api/agent/rescan","/api/alerts/disposition","/api/alerts/suppressions/remove","/api/forwarder/settings","/api/forwarder/test","/api/device-aliases","/api/users")):
                 return self._send(404, {"error": "not found"})
             if not self._guard():
                 return self._send(403, {"error": "cross-site POST blocked"})
