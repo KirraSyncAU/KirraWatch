@@ -78,8 +78,11 @@ Most portals hide agent work in raw logs. KirraWatch shows it: a visible **Agent
 ![KirraWatch weekly report (demo data)](docs/screenshot-report-sample.png)
 ![KirraWatch Cases how-to](docs/screenshot-cases-howto.png)
 ![KirraWatch Help Centre](docs/screenshot-help-centre.png)
-![KirraWatch Windows agent install](docs/screenshot-windows-agent-install.png)
-![KirraWatch agent token help](docs/screenshot-agent-token-help.png)
+![Sample screenshot: full menu — top nav + floating dock](docs/screenshots/23-full-menu.svg)
+![Sample screenshot: Action Needed cleared — handled warnings turn green](docs/screenshots/21-action-needed-cleared.svg)
+![Sample screenshot: grouped searchable dropdowns, demo devices only](docs/screenshots/24-dropdowns.svg)
+![Sample screenshot: Settings submenu — Security, HTTPS/2FA/passkey](docs/screenshots/26-settings-submenu.svg)
+![Sample screenshot: responsive windows, wide + narrow](docs/screenshots/30-responsive.svg)
 
 Live at Rasel's site 27 Dec 2026: dedicated LXC, gateway syslog + flow
 records, 10 agents (9 Linux + Windows), Report/Network Health/Essential
@@ -285,22 +288,46 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   tray/status GUI, sample installers
 - Optional endpoint-manager auto-configuration: one-click install, CEF event forwarding, agent commands (see below)
 
-## Quick install (Debian/Ubuntu)
+## Installation
 
-One command, CasaOS-style — installs Python, downloads KirraWatch to
+Same pattern on every route: install → first-run **setup wizard**
+(create your admin login, trust the CA, enable TOTP/passkey) → open
+`https://kirrawatch.local:9443/` → enrol agents with the **existing
+agent token** from Integrations → KirraWatch main settings. LAN only —
+never port-forward 8767/9443/5514/2055/6343/1162. Screenshots below are
+demo/sample captures (labelled SAMPLE, demo devices only — no live
+hostnames, IPs or credentials).
+
+| Route | Best for | Install | Update | Uninstall |
+|---|---|---|---|---|
+| **Native (Debian/Ubuntu)** | A Linux server/VM, simplest | One-command `install.sh` (below) | Re-run the same command; config/state preserved | `install.sh --uninstall` (add `--purge` to delete `/opt/kirrawatch`) |
+| **Docker** | Hosts already running Docker | `docker compose up -d --build` | `git pull`, then `docker compose up -d --build` | `docker compose down` (add `-v` only to delete data volumes) |
+| **Proxmox LXC** | Proxmox home lab | `lxc/create-proxmox-lxc.sh`, then `lxc/install-in-lxc.sh` inside | Re-run the native installer inside the container | Back up, then stop + destroy the container |
+| **Windows server EXE/MSI** | Windows PC/server, no Linux | `KirraWatchServer-Setup-<version>.exe` / `.msi` wizard | Run the newer EXE/MSI; `ProgramData` config/data kept | Programs and Features; asks delete-data (silent keeps data unless `KIRRA_DELETE_DATA=1` / `/DELETEDATA=1`) |
+| **Windows agent EXE/MSI** | Each Windows device to monitor | `KirraWatchAgent-Setup-<version>.exe` / `.msi`, paste server address + existing token | Run the newer EXE/MSI; config/token kept, tray replaced | Tray menu → Uninstall, or Programs and Features |
+
+> Honest status (0.5.3): Windows server + agent tray/installer
+> **source** is in this repo (Inno/WiX, pinned 0.5.3); no EXE/MSI has
+> been built from it or install/upgrade/tray/uninstall tested on a real
+> Windows desktop yet. Build on a Windows desktop with the one-command
+> build kits, verify SHA256, test, then distribute. Unsigned builds may
+> show SmartScreen — More info → Run anyway, trusted build only.
+
+### 1. Native (Debian/Ubuntu)
+
+One command — installs Python, downloads KirraWatch to
 `/opt/kirrawatch`, creates a systemd service and starts it:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KirraSyncAU/KirraWatch/main/install.sh | sudo bash
 ```
 
-Then open `https://kirrawatch.local:9443/` (installer adds the name to the
-server's own hosts file and installs avahi-daemon/mDNS when available;
-if a client still cannot resolve it, add one router/DNS/hosts entry
-`kirrawatch.local` → host IP; download/trust CA from
-`http://<host>:8767/kirrawatch-ca.crt` first).
-
-Add `--with-docker` for the one-click Docker installs in the dashboard:
+Then open `https://kirrawatch.local:9443/` (installer adds the name to
+the server's own hosts file and installs avahi-daemon/mDNS when
+available; if a client still cannot resolve it, add one router/DNS/hosts
+entry `kirrawatch.local` → host IP; download/trust the CA from
+`http://<host>:8767/kirrawatch-ca.crt` first). Add `--with-docker` for
+the one-click Docker installs in the dashboard:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KirraSyncAU/KirraWatch/main/install.sh | sudo bash -s -- --with-docker
@@ -308,19 +335,125 @@ curl -fsSL https://raw.githubusercontent.com/KirraSyncAU/KirraWatch/main/install
 
 Options: `--with-docker` / `--no-docker`, `--branch NAME`, `--dry-run`
 (print actions, change nothing), `--uninstall` (add `--purge` to also
-delete `/opt/kirrawatch`). Re-running the installer updates in place and
-preserves `config.json` and state.
+delete `/opt/kirrawatch`). **Update:** re-running the installer updates
+in place and preserves `config.json` and state; verify `GET /health`
+shows the new version afterwards.
 
 Manual install:
 
 ```bash
 git clone https://github.com/KirraSyncAU/KirraWatch.git
-cd kirrawatch
+cd KirraWatch
 cp config.example.json config.json   # edit as needed
 python3 app.py                       # https://kirrawatch.local:9443/ + http://localhost:8767/ redirect
 ```
 
-> LAN only — never port-forward 8767/9443/5514/2055/6343/1162. First run: setup wizard at `/setup`, then Settings → Security: trust CA, enable 2FA/passkey. Behind KirraNAS, landing-page login + signed SSO headers sign you in; local login is fallback.
+### 2. Docker
+
+```bash
+git clone https://github.com/KirraSyncAU/KirraWatch.git
+cd KirraWatch
+cp config.example.json config.json   # edit as needed
+docker compose up -d --build
+```
+
+Then the same wizard at `https://kirrawatch.local:9443/` (or the host
+IP first, then set up the hostname/CA). **Update:** `git pull` +
+`docker compose up -d --build`. **Uninstall:** `docker compose down`;
+your config/data stay unless you also delete the volumes (`-v`).
+
+### 3. Proxmox LXC
+
+On the Proxmox host: `lxc/create-proxmox-lxc.sh` (CT 122 by default),
+copy this repo into the container, then run `lxc/install-in-lxc.sh`
+inside. Then the same wizard/token steps as native. **Update:** re-run
+the native installer inside the container (config/state preserved).
+**Uninstall:** back up the container first, then stop + destroy it.
+Live-verified route: KirraWatch 0.5.3 runs this way with `/health` ok,
+login 200 and `kirrawatch.local` resolving.
+
+![Sample screenshot: ISO first-boot shell banner — logo, version, hostname, portal IP](docs/screenshots/18-iso-first-boot.png)
+
+### 4. Windows server EXE/MSI (native service, no Docker/WSL)
+
+Run `KirraWatchServer-Setup-<version>.exe` (or the `.msi`): the wizard
+checks Windows/RAM/disk/ports, sets install + data folders
+(`Program Files` / `ProgramData`, data kept on upgrade), creates the
+admin login (hashed; add TOTP/passkey after, in Settings → Security),
+shows LAN-only firewall tickboxes (portal 8767, HTTPS 9443, syslog
+5514, flow 2055, sFlow 6343, SNMP 1162), registers the auto-start
+`KirraWatchServer` service, health-checks `/health`, opens the portal
+and starts the tray. Guide:
+[windows-server/README-WINDOWS-SERVER.md](windows-server/README-WINDOWS-SERVER.md).
+
+![Sample screenshot: KirraWatch Windows GUI installer — checks, folders, admin, firewall LAN tickboxes, service + health, tray](docs/screenshots/19-windows-server-installer.svg)
+
+**Update:** run the newer EXE/MSI over the top — config/data in
+`ProgramData` are kept and the old tray is stopped so the new icon
+shows. **Uninstall:** Programs and Features; it asks whether to delete
+data (silent uninstall keeps data unless `KIRRA_DELETE_DATA=1` /
+`/DELETEDATA=1`). Build kit: `windows-server/Build-KirraWatchServer.cmd`
+(one command, WiX 5.0.2 pinned, SHA256 verified).
+
+![Sample screenshot: one-command Windows EXE+MSI build, sizes + SHA256 verified](docs/screenshots/14-build-windows.svg)
+
+Native Windows is the default. For a full Linux VM on Windows (real
+LAN log receiving, External virtual switch, own LAN IP) use
+**Hyper-V**; **WSL2** is a trial/learning route on one PC (NAT by
+default, UDP syslog/flow limits, stops when Windows sleeps).
+Step-by-step guide with honest limits:
+[docs/WINDOWS-HYPERV-WSL.md](docs/WINDOWS-HYPERV-WSL.md).
+
+### 5. Windows agent EXE/MSI (per device)
+
+First copy the token (next section), then run
+`KirraWatchAgent-Setup-<version>.exe` (or `.msi`) on each Windows
+device: paste the KirraWatch server address
+(`https://kirrawatch.local:9443` or the server LAN address) and the
+**existing** agent token, Finish, then verify the device appears in
+the portal (Overview/Assets, hostname beside IP). The tray icon near
+the clock shows Status, Open portal, Pause/Resume logs, Apps
+inventory now, Update check, Restart agent, Logs and Uninstall;
+auto-start at logon, upgrade keeps config/token.
+
+![Sample screenshot: KirraWatch agent tray icon and menu](docs/screenshots/22-agent-tray.svg)
+
+### First-run setup wizard (every route)
+
+1. Open `https://kirrawatch.local:9443/` — first run opens `/setup`.
+2. Create your own admin login (recommended; username is
+   case-insensitive, password is case-sensitive), or continue without
+   login only on a fully trusted LAN — anyone who can reach port 8767
+   could then see your logs.
+3. Trust the KirraWatch CA once per device (`/kirrawatch-ca.crt`;
+   check the SHA-256 fingerprint in Settings → Security).
+4. Settings → Security: enable TOTP 2FA and/or register a passkey
+   (passkeys need the hostname over HTTPS, never an IP).
+5. Behind KirraNAS, the landing-page login + signed SSO headers sign
+   you in; local login stays as fallback.
+
+![Sample screenshot: Settings — Security, CA trust, 2FA, passkey](docs/screenshots/26-settings-submenu.svg)
+
+### Agent token panel (Integrations → KirraWatch main settings)
+
+The token panel is always visible there: **Agent URL** filled in,
+the warning *"Installing another agent? Use the existing token — do
+not generate a new one"*, and the token hidden until you enter the
+admin password and click **Show existing** (then **Copy** / **Hide**;
+it auto-hides after 60 seconds). **Generate NEW** replaces the existing
+token — only when rotating, and then every agent must be updated.
+Never share the token in chat, email or screenshots.
+
+### Update / uninstall checklist (every route)
+
+- Back up config/state first (`config.json` + data folder / container
+  backup / `ProgramData`).
+- Update in place with the same route's installer; config, token and
+  history are preserved.
+- Verify after update: `GET /health` version, login, one agent
+  heartbeat, hostname beside IP in Events.
+- Uninstall keeps data by default; delete-data/purge is always a
+  separate, explicit choice.
 
 ## Quick start
 
@@ -351,27 +484,6 @@ Use the KirraWatch host's LAN IP. No brand to pick — formats auto-detect.
 - **Safety:** LAN only, never port-forward receiver ports. Restrict
   senders with `ingestion.allowed_sources` (IPs/CIDRs) and tune
   `ingestion.rate_limit_per_minute` if a device is noisy.
-
-## Docker
-
-```bash
-cp config.example.json config.json
-docker compose up -d --build
-```
-
-## Windows — Hyper-V / WSL
-
-Native Windows installer is the default. For a full Linux VM on Windows
-(real LAN log receiving, External virtual switch, own LAN IP) use
-**Hyper-V**; **WSL2** is a trial/learning route on one PC (NAT by
-default, UDP syslog/flow limits, stops when Windows sleeps). Step-by-step
-guide with honest limits: [docs/WINDOWS-HYPERV-WSL.md](docs/WINDOWS-HYPERV-WSL.md).
-KirraNAS on Windows: Hyper-V VM — never WSL for storage pools.
-
-## Proxmox LXC
-
-On the Proxmox host: `lxc/create-proxmox-lxc.sh` (CT 122 by default),
-copy this repo into the container, then run `lxc/install-in-lxc.sh` inside.
 
 ## Configuration
 

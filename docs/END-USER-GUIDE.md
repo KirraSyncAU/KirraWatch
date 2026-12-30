@@ -5,7 +5,7 @@
 > nothing on any real device**. Real patching starts only on a named test
 > device the owner picks. Every screenshot below is a **SAMPLE screenshot
 > (mock data only)**; the device shown is the LAN sample name
-> `KirraWatch Agent — ashi-VM-mint (192.168.11.9)`.
+> `KirraWatch Agent — demo-laptop (demo address)`.
 >
 > Concept, idea and project management — Rasel Mahmud · KirraSyncAU
 
@@ -40,7 +40,7 @@ Words you will see:
 - **Agent name** always says *which* device: `KirraWatch Agent — hostname (IP)`,
   never a bare "agent", so you can tell devices apart at a glance.
 
-![Sample screenshot: amber patch warning naming KirraWatch Agent — ashi-VM-mint (192.168.11.9), with numbered callouts to read the warning then click Investigate](screenshots/01-warning.png)
+![Sample screenshot: amber patch warning naming KirraWatch Agent — demo-laptop (demo address), with numbered callouts to read the warning then click Investigate](screenshots/01-warning.png)
 
 **Normalised checklist — reading a warning**
 
@@ -72,7 +72,7 @@ Consent is **per device**, revocable anytime, and must be re-confirmed every
 | Always all updates | Every update, ongoing | Device you fully control and keep backed up |
 | Ask before reboot | Reboot always needs separate confirmation | Leave **on** (default) |
 
-![Sample screenshot: Patch now consent card for KirraWatch Agent — ashi-VM-mint with once/always choices and ask-before-reboot ticked](screenshots/03-patch-consent.png)
+![Sample screenshot: Patch now consent card for KirraWatch Agent — demo-laptop with once/always choices and ask-before-reboot ticked](screenshots/03-patch-consent.png)
 
 ### Windows devices (HomeHUB)
 
@@ -165,7 +165,7 @@ packages, result, reboot and case. Filter by device/action/status/date.
 If a reboot is needed, a popup names the device agent, why, waiting time,
 packages and case. Nothing reboots until a logged-in user confirms.
 
-![Sample screenshot: reboot confirmation popup naming KirraWatch Agent — ashi-VM-mint with Reboot now, Snooze 1h, Tonight, Later and Open Case buttons](screenshots/08-reboot-popup.png)
+![Sample screenshot: reboot confirmation popup naming KirraWatch Agent — demo-laptop with Reboot now, Snooze 1h, Tonight, Later and Open Case buttons](screenshots/08-reboot-popup.png)
 
 | Choice | What happens |
 |---|---|

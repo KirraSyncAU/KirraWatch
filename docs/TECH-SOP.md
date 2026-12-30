@@ -6,7 +6,7 @@
 > enablement requires a named test device, snapshot/backup first, and the
 > executor's explicit opt-ins (`agent/patch_executor.py`). Screenshots are
 > **SAMPLE screenshots (mock data only)**, LAN sample device
-> `KirraWatch Agent — ashi-VM-mint (192.168.11.9)`.
+> `KirraWatch Agent — demo-laptop (demo address)`.
 >
 > Concept, idea and project management — Rasel Mahmud · KirraSyncAU ·
 > Essential Eight: patch operating systems + applications (indicative
@@ -529,3 +529,33 @@ Settings UI: left submenu (General/Notifications/Ticketing/Forwarder/Security/Re
   Search by hostname or IP; Events Hostname/IP headers sort. Verify
   after deploy: a known agent shows its real hostname beside its IP,
   and an unknown external destination shows Unknown.
+
+## Kirra docs/GitHub standard (Rasel, 30 Dec 2026)
+
+Applies to KirraWatch and every Kirra app repo:
+
+- **Screenshots as much as possible** — real demo UI captures (demo/
+  sample data, labelled SAMPLE where mock), stored as SVG-wrapped PNG
+  (`docs/screenshots/<name>.svg`, PNG embedded base64) so they render
+  anywhere. **Never** live private hostnames, LAN IPs, tokens,
+  passwords or credentials in a screenshot — demo devices
+  (`demo-*`), documentation addresses and masked secrets only. Check
+  every capture visually before committing; if a capture shows a real
+  address, retake it in demo mode, do not publish it.
+- **Header pattern** — small app icon (96px) + app name, same as
+  KirraNAS/KirraWatch; no big app-logo hero image.
+- **Installation section, same pattern everywhere** — one table +
+  steps for Native / Docker / LXC / Windows EXE+MSI (server and agent
+  where both exist), each with install, first-run setup wizard, agent
+  token panel, update (in place, config/data/token preserved) and
+  uninstall (data kept by default, delete-data explicit), with
+  screenshots at each stage. State honest limits (e.g. installer
+  source merged but EXE/MSI not yet built/tested on real Windows).
+- **Token panel standard** — always visible in the app's main
+  settings: Agent URL filled, "use existing token" warning, admin
+  password reveal + Show existing + Copy + Hide, auto-hide 60s,
+  Generate NEW replaces existing (rotation only).
+- **Credit** — founder/concept/project management Rasel Mahmud;
+  developers Ashi + Arizrah; contact KirraSyncAU@gmail.com; MIT.
+- Verify before pushing: head SHA checked, docs read back from GitHub
+  after push, no release published without Rasel's word.

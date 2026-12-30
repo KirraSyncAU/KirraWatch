@@ -16,6 +16,12 @@
   yet published; release pack ready for the owner to publish.
 - Docs caught up with head: README hostname-column section,
   End-User Guide + Tech SOP hostname-column notes, TRAY-PLAN status.
+- Kirra docs/GitHub standard applied (Rasel 30 Dec): README unified
+  Installation section (Native/Docker/LXC/Windows EXE+MSI server+agent
+  table + steps, setup wizard, token panel, update/uninstall), more
+  demo screenshots as SVG-wrapped PNG, small-icon header kept,
+  private-address screenshots unlinked from README, standard
+  documented in docs/TECH-SOP.md.
   Credit: founder/concept/project management Rasel Mahmud; developers
   Ashi + Arizrah; KirraSyncAU@gmail.com.
 
