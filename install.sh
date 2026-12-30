@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# KirraWatch installer for Debian/Ubuntu (CasaOS-style one-liner).
+# KirraWatch installer for Debian/Ubuntu (one-command install).
 #
 #   curl -fsSL https://raw.githubusercontent.com/KirraSyncAU/KirraWatch/main/install.sh | sudo bash
 #   curl -fsSL https://raw.githubusercontent.com/KirraSyncAU/KirraWatch/main/install.sh | sudo bash -s -- --with-docker
