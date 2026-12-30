@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Agent download standard (Rasel, 30 Dec 2026)
+- ⬇ **Integrations → KirraWatch Agent** now has a Windows agent
+  download section beside the token panel: EXE / MSI / BuildKit
+  (v0.5.3) with version, SHA-256 and steps, `GET /api/agent-downloads`
+  + allowlisted file serving (`agent_downloads.py`). No fake
+  binaries: downloadable only when the real built file is placed in
+  `agent-downloads/` (or `$KIRRAWATCH_AGENT_DOWNLOAD_DIR`); hash
+  computed from that file, otherwise BuildKit/source + releases
+  links. Tests: tests/test_agent_downloads.py.
+
 ## Unreleased — User source labelling + Password health + Help → About (Rasel, 30 Dec 2026)
 - 👥 **User source labelling:** new Settings → 👥 Users & roles card lists
   every sign-in account with a **Source** badge — **KirraNAS SSO**

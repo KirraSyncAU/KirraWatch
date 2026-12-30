@@ -440,6 +440,29 @@ auto-start at logon, upgrade keeps config/token.
 
 ![Sample screenshot: Settings — Security, CA trust, 2FA, passkey](docs/screenshots/26-settings-submenu.svg)
 
+### Download the agent — EXE / MSI / BuildKit (agent download standard)
+
+In the portal: **Integrations → KirraWatch Agent → ⬇ Download the
+Windows agent** (beside the token panel — same standard in every
+Kirra app with an agent). It lists, for agent **v0.5.3**:
+`KirraWatchAgent-Setup-0.5.3.exe`, `KirraWatchAgent-0.5.3.msi`,
+`KirraWatch-BuildKit-0.5.3.zip` and `SHA256SUMS.txt`, with version,
+SHA-256 and install steps in one place
+(`GET /api/agent-downloads`, login required).
+
+**No fake binaries:** no EXE/MSI is committed to GitHub. A file is
+downloadable from the portal only when the real built file has been
+placed in the server's `agent-downloads/` folder (or
+`$KIRRAWATCH_AGENT_DOWNLOAD_DIR`, e.g. your Final Apps share mounted
+there); the SHA-256 shown is then computed from that exact file.
+Until then the panel links the BuildKit/source
+([README-BUILD-KIT.md](README-BUILD-KIT.md), `Build-All.cmd`,
+[agent/WINDOWS-INSTALL.md](agent/WINDOWS-INSTALL.md)) and GitHub
+releases. Steps: download or build → verify SHA-256 → install as
+admin (unsigned: SmartScreen → More info → Run anyway, own build
+only) → paste Agent URL + the **existing** token → confirm fresh
+heartbeat + tray icon.
+
 ### Agent token panel (Integrations → KirraWatch main settings)
 
 The token panel is always visible there: **Agent URL** filled in,
