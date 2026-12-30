@@ -10,7 +10,17 @@
   Note: the 0.5.3 kit zip on the share still lacks this patch —
   rebuild/replace the kit from repo main before redistributing it.
 
+
 ## 0.5.3 — 2026-12-30 — Hostname inclusion + public /health
+- Hostname column alongside IP address (Rasel 30 Dec): Events/Hunt,
+  investigation devices/destinations/evidence/related, dashboard devices,
+  Cases, Agent Actions and weekly report HTML/PDF/TXT now show separate
+  Hostname and IP address columns (dest hostname/IP too); CSV export adds
+  hostname/ip_address/src_host/dst_hostname/dst_ip_address. Hostname from
+  manual alias, then agent-reported name, then reverse DNS/mDNS for LAN
+  addresses only; plain Unknown when not known, never invented. Search by
+  hostname or IP; Events Hostname/IP headers sort. Merged Ashi kit
+  hostname/alias work into repo with /health + cert SAN regeneration.
 - `kirrawatch.local` included end to end: default `tls.hostname`, always
   in server-cert SANs (plus localhost/kirrawatch/current LAN IPs), server
   cert regenerated under the same CA when hostname/IP SANs change (stale

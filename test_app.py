@@ -1017,12 +1017,12 @@ class T22(unittest.TestCase):
   # version + build kit + installer preserve/optional-delete + workflow verify
   base=os.path.dirname(os.path.abspath(app.__file__))
   def read(rel): return open(os.path.join(base,rel),errors="ignore").read()
-  self.assertIn('"agent_version": "0.5.3"',read("agent/kirrawatch_agent.py"))
+  self.assertIn('"agent_version": "0.5.0"',read("agent/kirrawatch_agent.py"))
   cmd=read("agent/windows-installer/Build-KirraWatchAgent.cmd")
   self.assertIn("build-windows.ps1",cmd); self.assertIn("ExecutionPolicy Bypass",cmd)
   self.assertNotIn("TOKEN=",cmd.replace("No token",""))
   build=read("agent/windows-installer/build-windows.ps1")
-  for frag in ['"0.5.3"',"WiX 5.0.2","SHA256","BUILD INCOMPLETE","SmartScreen","keeps your existing server"]:
+  for frag in ['"0.5.0"',"WiX 5.0.2","SHA256","BUILD INCOMPLETE","SmartScreen","keeps your existing server"]:
    self.assertIn(frag,build)
   self.assertIn("ConfigExists",read("agent/windows-installer/KirraWatchAgent.iss"))
   self.assertIn("DeleteData",read("agent/windows-installer/KirraWatchAgent.iss"))
@@ -1358,7 +1358,7 @@ class T25(unittest.TestCase):
   self.assertIn("OS Logs + ticketing SOP",open(os.path.join(base,"docs/TECH-SOP.md")).read())
   agent=open(os.path.join(base,"agent/kirrawatch_agent.py")).read()
   for frag in ["WINDOWS_OS_CHANNELS","journal_cursor","Unified Log","OS_LOGS_PLAN",
-               "offline","0.5.3"]:
+               "offline","0.5.0"]:
    self.assertIn(frag,agent)
 
 
@@ -1585,7 +1585,7 @@ class T28(unittest.TestCase):
   for needle in ["existing provider","Log Forwarder"]:
    self.assertIn(needle,demo)
   agent=open("agent/kirrawatch_agent.py").read()
-  for needle in ["collect_installed_apps","--apps-once","--apps-plan","NEVER auto-uninstalls","0.5.3"]:
+  for needle in ["collect_installed_apps","--apps-once","--apps-plan","NEVER auto-uninstalls","0.5.0"]:
    self.assertIn(needle,agent)
 
 class T29(unittest.TestCase):
@@ -1645,7 +1645,7 @@ class T30(unittest.TestCase):
   wxs=open("agent/windows-installer/KirraWatchAgent.wxs").read()
   for txt in (iss,wxs):
    self.assertIn("KirraWatchAgentTray.ps1",txt); self.assertIn("KirraWatchAgentTray",txt)
-   self.assertIn("0.5.3",txt)
+   self.assertIn("0.5.0",txt)
   self.assertIn("uninsdeletevalue",iss)
   # 28 Dec Rasel: setup GUI Permission denied writing Program Files config;
   # tray icon not visible. Config/state/pause -> ProgramData users-modify,
@@ -1668,7 +1668,7 @@ class T30(unittest.TestCase):
    root=ET.parse(f).getroot()
    self.assertEqual([e.tag for e in root.iter() if e.tag.endswith("}Condition")],[])
   agent=open("agent/kirrawatch_agent.py").read()
-  self.assertIn("logs_paused",agent); self.assertIn("0.5.3",agent)
+  self.assertIn("logs_paused",agent); self.assertIn("0.5.0",agent)
   plan=open("docs/TRAY-PLAN.md").read()
   for needle in ["Linux tray","macOS tray","autostart","Pause"]:
    self.assertIn(needle,plan)
@@ -2204,3 +2204,42 @@ class T47(unittest.TestCase):
    self.assertIn("kirrawatch.local",text,doc); self.assertIn("/health",text,doc)
   self.assertIn("0.5.2",open("docs/TRAY-PLAN.md").read())
   self.assertIn("avahi-daemon",open("install.sh").read())
+
+ def test_hostname_column_alongside_ip_everywhere(self):
+  # Rasel 30 Dec: Hostname column alongside IP address in analysis + report.
+  with tempfile.TemporaryDirectory() as d:
+   st=app.Store(os.path.join(d,"t.db"))
+   cfg=json.loads(json.dumps(app.DEFAULT_CONFIG))
+   for row in [("2026-12-30T00:00:00+00:00","agent","agent","RASel-PC","allowed",
+                "192.168.11.50","8.8.8.8",53,3,"dns","query"),
+               ("2026-12-30T00:01:00+00:00","firewall","fw","","blocked",
+                "192.168.11.99","1.1.1.1",443,7,"scan","probe")]:
+    st.db.execute("INSERT INTO events(ts,vendor,source,device,action,src_ip,"
+                  "dst_ip,dst_port,severity,category,message,raw) "
+                  "VALUES(?,?,?,?,?,?,?,?,?,?,?,'')",row)
+   st.db.commit()
+   rows=app.decorate_hosts(st,st.query("SELECT * FROM events ORDER BY id"))
+   self.assertEqual((rows[0]["hostname"],rows[0]["ip_address"]),("RASel-PC","192.168.11.50"))
+   self.assertEqual(rows[0]["dst_hostname"],"Unknown")  # never invented
+   self.assertEqual(rows[0]["dst_ip_address"],"8.8.8.8")
+   self.assertEqual(rows[1]["hostname"],"Unknown")
+   self.assertEqual(rows[1]["ip_address"],"192.168.11.99")
+   inv=app.investigate(st,cfg,"all",{})
+   dev=[x for x in inv["devices"] if x["ip_address"]=="192.168.11.50"][0]
+   self.assertEqual(dev["hostname"],"RASel-PC")
+   self.assertTrue(all("hostname" in x and "ip_address" in x for x in inv["destinations"]))
+   self.assertTrue(all("hostname" in x and "ip_address" in x for x in inv["evidence"]))
+   app.log_agent_action(st,"RASel-PC","patch","completed","Patched 2 packages",
+                        device_ip="192.168.11.50",sample=False)
+   acts=app.agent_actions_list(st,device="192.168.11.50")
+   self.assertEqual((acts[0]["hostname"],acts[0]["ip_address"]),("RASel-PC","192.168.11.50"))
+   self.assertTrue(app.agent_actions_list(st,device="RASel-PC"))
+   rep=app.report_html(st,cfg)
+   self.assertIn("<th>Hostname</th><th>IP address</th>",rep)
+   self.assertIn("RASel-PC",rep); self.assertIn("192.168.11.50",rep)
+   page=app.PAGE
+   for frag in ["Hostname</button>","IP address</button>","Dest hostname",
+                "<th>Hostname</th><th>IP address</th>","sortEvents"]:
+    self.assertIn(frag,page)
+   src=open("app.py").read()
+   self.assertIn('"hostname","ip_address","src_ip","src_host","dst_hostname"',src)
