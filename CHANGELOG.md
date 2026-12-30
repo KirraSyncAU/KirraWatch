@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Help → About standard (Rasel, 30 Dec 2026)
+- About card under Help (no separate About tab): version/build, GitHub
+  repo + KirraSyncAU org, releases/updates, changelog, credit Rasel
+  Mahmud founder/concept/project management + Ashi/Arizrah developers,
+  MIT, KirraSyncAU@gmail.com, issue link, Copy system info (no
+  passwords/tokens/secrets). Small version in the header clicks to it.
+- Windows server + agent tray: About and Copy system info menu items
+  with the same details (source only, Windows build/tray untested).
+
 ## 0.5.3 — 2026-12-30 — Tray source merged, live deploy verified, docs caught up
 - Windows tray/installer source merged into repo main at 0.5.3
   (`14f39ad` tray/installer/build source from the verified BuildKit,
