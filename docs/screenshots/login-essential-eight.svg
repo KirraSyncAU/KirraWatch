@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675" role="img" aria-label="KirraWatch secure sign-in with Essential Eight guidance">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b1055"/><stop offset="1" stop-color="#0f766e"/></linearGradient></defs>
+<rect width="1200" height="675" fill="url(#bg)"/>
+<rect x="330" y="55" width="540" height="565" rx="24" fill="#ffffff"/>
+<circle cx="600" cy="130" r="34" fill="#6d28d9"/><text x="600" y="142" font-family="Arial,sans-serif" font-size="34" font-weight="bold" fill="#fbbf24" text-anchor="middle">K</text>
+<text x="600" y="205" font-family="Arial,sans-serif" font-size="34" font-weight="bold" fill="#1f2937" text-anchor="middle">KirraWatch</text>
+<text x="600" y="238" font-family="Arial,sans-serif" font-size="19" fill="#6b7280" text-anchor="middle">Sign in securely</text>
+<text x="400" y="285" font-family="Arial,sans-serif" font-size="16" font-weight="bold" fill="#374151">Username</text>
+<rect x="400" y="298" width="400" height="48" rx="10" fill="#f9fafb" stroke="#d1d5db"/><text x="418" y="329" font-family="Arial,sans-serif" font-size="18" fill="#6b7280">admin</text>
+<text x="400" y="382" font-family="Arial,sans-serif" font-size="16" font-weight="bold" fill="#374151">Password</text>
+<rect x="400" y="395" width="400" height="48" rx="10" fill="#f9fafb" stroke="#d1d5db"/><text x="418" y="427" font-family="Arial,sans-serif" font-size="20" fill="#374151">••••••••••••••</text>
+<text x="762" y="428" font-family="Arial,sans-serif" font-size="22" fill="#6d28d9">👁</text>
+<rect x="400" y="456" width="400" height="10" rx="5" fill="#e5e7eb"/><rect x="400" y="456" width="400" height="10" rx="5" fill="#16a34a"/>
+<text x="400" y="488" font-family="Arial,sans-serif" font-size="15" fill="#15803d">Password strength: Excellent</text>
+<rect x="400" y="505" width="400" height="58" rx="12" fill="#ecfdf5" stroke="#6ee7b7"/>
+<text x="600" y="530" font-family="Arial,sans-serif" font-size="16" font-weight="bold" fill="#065f46" text-anchor="middle">🛡 Security first — Essential Eight aligned</text>
+<text x="600" y="552" font-family="Arial,sans-serif" font-size="13" fill="#047857" text-anchor="middle">Use a long unique passphrase + 2FA. Recovery codes saved securely.</text>
+<rect x="400" y="578" width="400" height="0" fill="none"/>
+<text x="600" y="600" font-family="Arial,sans-serif" font-size="15" fill="#6d28d9" text-anchor="middle">Forgot password?  •  Sign in with KirraNAS SSO</text>
+</svg>
