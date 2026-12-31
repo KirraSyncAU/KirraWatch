@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.0 — 31 Dec 2026
+- Fix: agent portal refused to connect from tray. `agent_portal.main()`
+  re-parsed argv and exited on tray's `--config/--portal`. Now
+  parse_known_args, config path honoured, tray starts portal, waits
+  /health, retries once, logs to ProgramData, only opens browser when
+  healthy, plain error dialog with log paths otherwise.
+- One Kirra Agent for all Kirra apps: Configuration role cards for
+  KirraWatch, KirraNAS, KirraDeploy, KirraRescue, KirraSecure,
+  KirraBackup & Sync, KirraCloud — each own address + own token,
+  Test/Save/Open per role, heartbeat reports roles (no tokens).
+  Watch patch/Post-Install unchanged; other roles status/heartbeat
+  + scoped commands as each server enables them.
+- Installer kills old tray/agent before upgrade (Inno + MSI).
+
+
 ## 0.5.9 — 31 Dec 2026
 - Patch finalize: failed agent result shows **failed** (not done), sent-at/attempts tracked, stale sent command auto-requeues after 2h, progress advances while patching with 30-min stale warning. Build-All portable helper path fixed for kit-root runs. KirraWatch ISO held until Rasel confirms patch-from-portal on a real PC.
 - KirraWatch portal **Patch machine — send command to agent**: pick a reporting machine, patch selected installed apps or ALL apps, optional daily/weekly schedule, restore point first, Preview, tick confirm + Confirm-it's-you step-up, Send patch command.

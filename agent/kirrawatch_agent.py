@@ -64,7 +64,7 @@ def inventory():
             "arch": platform.machine(), "python": platform.python_version(),
             "user": getpass.getuser(), "ip": local_ip(),
             "disk_total_gb": round(total/1e9, 1), "disk_free_gb": round(free/1e9, 1),
-            "memory": mem, "agent_version": "0.5.9"}
+            "memory": mem, "agent_version": "0.6.0"}
 
 def patch_status():
     """Best-effort pending-update count. Honest: 'unknown' when the OS tool
@@ -478,7 +478,9 @@ def collect(cfg):
             state["apps_sent_at"]=time.time(); _save_state(state)
     return {"kirrawatch_agent": 1, "installed_apps": apps, "kind": "heartbeat",
             "nas_url": cfg.get("nas_url", ""),
-            "agent_version": "0.5.9",
+            "kirra_apps": {k: {"url": (v or {}).get("url",""), "enabled": bool((v or {}).get("enabled"))} for k, v in (cfg.get("apps") or {}).items()},
+            "agent_roles": ["watch","nas","deploy","rescue","secure","backup","cloud"],
+            "agent_version": "0.6.0",
             "interval_minutes": int(cfg.get("interval_minutes", 5)),
             "hostname": inv["hostname"], "ip": inv["ip"],
             "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -633,7 +635,7 @@ def main():
                     help="print SAMPLE Windows Update/winget dry-run plan (mock, patches nothing)")
     a = ap.parse_args()
     if a.version:
-        print("KirraWatch Agent 0.5.9"); return
+        print("Kirra Agent 0.6.0"); return
     if a.windows_patch_plan:
         total, used, free = shutil.disk_usage(os.path.abspath(os.sep))
         print(json.dumps({"sample": True, "device": socket.gethostname(),
@@ -666,7 +668,8 @@ def main():
     if a.apps_once:
         print(json.dumps(send_apps(cfg), indent=2)); return
     if a.portal:
-        import agent_portal; agent_portal.main(); return
+        os.environ["KIRRA_AGENT_CONFIG"] = a.config
+        import agent_portal; agent_portal.main([]); return
     if a.tray:
         tray(cfg); return
     while True:

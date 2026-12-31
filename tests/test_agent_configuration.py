@@ -53,7 +53,7 @@ class Configuration(unittest.TestCase):
                   "/api/config/test-nas", "/api/config/save"):
             self.assertIn(m, agent_portal.PAGE)
         self.assertNotIn("alert(", agent_portal.PAGE)
-        self.assertEqual(agent_portal.VERSION, "0.5.9")
+        self.assertEqual(agent_portal.VERSION, "0.6.0")
 
     def test_validate_url(self):
         self.assertEqual(agent_portal.validate_url(

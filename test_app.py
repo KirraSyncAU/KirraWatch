@@ -2161,14 +2161,14 @@ class T46(unittest.TestCase):
 
 class T47(unittest.TestCase):
  def test_hostname_health_version_053(self):
-  # Rasel 30 Dec 2026: kirrawatch.local inclusion + public /health, v0.5.9.
+  # Rasel 30 Dec 2026: kirrawatch.local inclusion + public /health, v0.6.0.
   import http.client, threading
   from http.server import ThreadingHTTPServer
-  self.assertEqual(open("VERSION").read().strip(),"0.5.9")
-  self.assertEqual(app.APP_VERSION,"0.5.9")
+  self.assertEqual(open("VERSION").read().strip(),"0.6.0")
+  self.assertEqual(app.APP_VERSION,"0.6.0")
   man=json.load(open("kirranas-app.json"))
   self.assertEqual((man["version"],man["health"],man["hostname"]),
-                   ("0.5.9","/health","kirrawatch.local"))
+                   ("0.6.0","/health","kirrawatch.local"))
   src=open("app.py").read()
   for frag in ['"hostname": "kirrawatch.local"','"DNS:kirrawatch.local"',
                "def health_payload","def do_HEAD","_cert_covers"]:
@@ -2178,7 +2178,7 @@ class T47(unittest.TestCase):
    cfg=json.loads(json.dumps(app.DEFAULT_CONFIG))
    code,payload=app.health_payload(st,cfg)
    self.assertEqual(code,200); self.assertEqual(payload["status"],"ok")
-   self.assertEqual(payload["version"],"0.5.9")
+   self.assertEqual(payload["version"],"0.6.0")
    self.assertEqual(payload["checks"]["database"],"ok")
    self.assertEqual(payload["checks"]["hostname"],"kirrawatch.local")
    self.assertGreaterEqual(payload["uptime_seconds"],0)
@@ -2191,7 +2191,7 @@ class T47(unittest.TestCase):
     c=http.client.HTTPConnection("127.0.0.1",port,timeout=5)
     c.request("GET","/health"); r=c.getresponse(); body=r.read()
     self.assertEqual(r.status,200)
-    self.assertEqual(json.loads(body)["version"],"0.5.9"); c.close()
+    self.assertEqual(json.loads(body)["version"],"0.6.0"); c.close()
     c=http.client.HTTPConnection("127.0.0.1",port,timeout=5)
     c.request("HEAD","/health"); r=c.getresponse(); body=r.read()
     self.assertEqual(r.status,200); self.assertEqual(body,b"")

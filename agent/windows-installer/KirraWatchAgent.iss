@@ -8,7 +8,7 @@
 ; http://127.0.0.1:8782/ (no login). Config/token in
 ; %ProgramData%\KirraWatchAgent\kirrawatch-agent.json, kept on upgrade.
 #define MyAppName "KirraWatch Agent"
-#define MyAppVersion "0.5.9"
+#define MyAppVersion "0.6.0"
 #define MyAppPublisher "KirraSyncAU"
 
 [Setup]
@@ -68,6 +68,18 @@ Type: files; Name: "{commonappdata}\KirraWatchAgent\kirrawatch-agent-portal-jour
 Type: files; Name: "{commonappdata}\KirraWatchAgent\kirrawatch-agent-paused.json"; Check: DeleteData
 
 [Code]
+// Upgrade fix: an old tray process keeps its old menu in memory and the
+// single-instance mutex blocks the new tray, so kill old tray + agent
+// before files are replaced; [Run] postinstall restarts the new tray.
+procedure CurStepChanged(CurStep: TSetupStep);
+var ResultCode: Integer;
+begin
+  if CurStep = ssInstall then begin
+    Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like ''*KirraWatchAgentTray.ps1*'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('schtasks.exe', '/End /TN "KirraWatch Agent"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('taskkill.exe', '/IM KirraWatchAgent.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
+end;
 var DeleteDataAsked: Boolean; DeleteDataAnswer: Boolean;
 function DeleteData: Boolean;
 begin

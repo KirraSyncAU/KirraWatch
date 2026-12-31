@@ -1,7 +1,7 @@
 {
   "id": "kirrawatch",
   "name": "KirraWatch",
-  "version": "0.5.9",
+  "version": "0.6.0",
   "category": "Kirra Built-in",
   "description": "Monitor any firewall, router or server log in plain English — Investigate, Cases, Agent Actions, auto-patch, weekly report. Universal ingestion: syslog, flow, SNMP traps, API/file import, format auto-detect, unknown raw kept searchable. Enterprise SIEM/SOC, simplified, LAN-only.",
   "image": "python:3.12-alpine",

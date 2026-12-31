@@ -32,7 +32,7 @@ try:
 except Exception:
     _pi = None
 
-VERSION = "0.5.9"
+VERSION = "0.6.0"
 PORT = int(os.environ.get("KIRRAWATCH_AGENT_PORTAL_PORT", "8782"))
 HOST = os.environ.get("KIRRAWATCH_AGENT_PORTAL_HOST", "127.0.0.1")
 JOURNAL = os.path.join(agent.DATA_DIR, "kirrawatch-agent-portal-journal.jsonl")
@@ -61,7 +61,7 @@ def journal_list(limit=100):
 
 def cfg_load():
     cfg = {}
-    path = agent.default_config()
+    path = os.environ.get("KIRRA_AGENT_CONFIG") or agent.default_config()
     if os.path.exists(path):
         try:
             cfg = json.load(open(path))
@@ -93,12 +93,12 @@ def validate_url(value, label, required=True):
 def config_payload():
     """Configuration for the browser — token value NEVER included."""
     cfg = cfg_load()
-    return {"ok": True, "server": cfg.get("server", ""),
+    return {"ok": True, "apps": apps_payload(cfg), "server": cfg.get("server", ""),
             "nas_url": cfg.get("nas_url", ""),
             "token_set": bool(cfg.get("token")),
             "interval_minutes": cfg.get("interval_minutes", 5),
             "verify_tls": bool(cfg.get("verify_tls", True)),
-            "config_path": agent.default_config(),
+            "config_path": os.environ.get("KIRRA_AGENT_CONFIG") or agent.default_config(),
             "guide": [
                 "1. KirraWatch server: the address this agent reports to "
                 "(server portal → Integrations shows the agent URL).",
@@ -219,6 +219,111 @@ def test_nas(nas_url, verify=True):
             "plain": f"KirraNAS did not answer at {url}."}
 
 
+# --- One Kirra Agent, roles for every Kirra app (Rasel 31 Dec 2026) ---
+# Each app keeps its OWN url + token (each app mints its own token);
+# one tray, one local portal, one heartbeat identity + capabilities.
+APPS = [
+    ("watch", "KirraWatch", "👁", "Monitoring, patch + Post-Install push, RMM", "https://192.168.11.29:9443"),
+    ("nas", "KirraNAS", "🗄", "NAS status, sync pairing, app SSO identity", "https://192.168.11.32:8768"),
+    ("deploy", "KirraDeploy", "🚀", "Inventory, post-deploy tasks, image target", "http://192.168.11.32:8773"),
+    ("rescue", "KirraRescue", "🛟", "Disk/SMART info, live-image source status", "http://192.168.11.32:8772"),
+    ("secure", "KirraSecure", "🛡", "Firewall/ad-block policy + endpoint health", "http://192.168.11.32:8780"),
+    ("backup", "KirraBackup & Sync", "💾", "Backup/sync jobs, VSS freeze, restore status", "http://192.168.11.32:8766"),
+    ("cloud", "KirraCloud", "☁", "Container/VM guest status, freeze, patch", ""),
+]
+APP_IDS = [a[0] for a in APPS]
+
+def apps_payload(cfg=None):
+    cfg = cfg if cfg is not None else cfg_load()
+    saved = cfg.get("apps") or {}
+    out = []
+    for aid, name, icon, role, example in APPS:
+        a = saved.get(aid) or {}
+        url = a.get("url", "")
+        if aid == "watch" and not url:
+            url = cfg.get("server", "")
+        if aid == "nas" and not url:
+            url = cfg.get("nas_url", "")
+        token_set = bool(a.get("token")) or (aid == "watch" and bool(cfg.get("token")))
+        out.append({"id": aid, "name": name, "icon": icon, "role": role,
+                    "example": example, "url": url, "token_set": token_set,
+                    "enabled": bool(a.get("enabled", bool(url)))})
+    return out
+
+def test_app(aid, url, verify=True):
+    meta = {a[0]: a for a in APPS}.get(aid)
+    if not meta:
+        return {"ok": False, "plain": "Unknown Kirra app."}
+    url, err = validate_url(url, meta[1] + " address")
+    if err:
+        return {"ok": False, "plain": err}
+    for path in ("/health", "/"):
+        try:
+            code, body = _get(url + path, verify)
+            ver = ""
+            try:
+                ver = json.loads(body or b"{}").get("version", "")
+            except Exception:
+                pass
+            return {"ok": True, "app": aid, "url": url,
+                    "plain": f"{meta[1]} reachable at {url} (HTTP {code}"
+                             + (f", version {ver}" if ver else "") + ")."}
+        except urllib.error.HTTPError as e:
+            if e.code < 500:
+                return {"ok": True, "app": aid, "url": url,
+                        "plain": f"{meta[1]} answered HTTP {e.code} at {url} — reachable (login expected)."}
+        except Exception as e:
+            if path == "/":
+                return {"ok": False, "app": aid, "url": url,
+                        "plain": f"Cannot reach {meta[1]} {url}: {e}"}
+    return {"ok": False, "app": aid, "plain": f"{meta[1]} did not answer at {url}."}
+
+def save_app(body):
+    aid = str(body.get("app") or "")
+    if aid not in APP_IDS:
+        return {"ok": False, "plain": "Unknown Kirra app."}
+    meta = {a[0]: a for a in APPS}[aid]
+    url, err = validate_url(body.get("url"), meta[1] + " address", required=False)
+    if err:
+        return {"ok": False, "plain": err}
+    cfg = cfg_load()
+    apps = cfg.get("apps") or {}
+    entry = dict(apps.get(aid) or {})
+    entry["url"] = url
+    entry["enabled"] = bool(body.get("enabled", bool(url)))
+    token = str(body.get("token") or "").strip()
+    if token:
+        entry["token"] = token
+    elif body.get("clear_token"):
+        entry.pop("token", None)
+    apps[aid] = entry
+    cfg["apps"] = apps
+    # Keep legacy Watch/NAS fields in sync (heartbeat path unchanged).
+    if aid == "watch" and url:
+        cfg["server"] = url
+        if entry.get("token"):
+            cfg["token"] = entry["token"]
+    if aid == "nas":
+        cfg["nas_url"] = url
+    path = os.environ.get("KIRRA_AGENT_CONFIG") or agent.default_config()
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(cfg, f, indent=2)
+        try:
+            os.chmod(tmp, 0o600)
+        except Exception:
+            pass
+        os.replace(tmp, path)
+    except Exception as e:
+        return {"ok": False, "plain": f"Could not save config: {e}"}
+    plain = (f"{meta[1]} role saved" + (f": {url}" if url else " (no address — role off)")
+             + ("; token saved (hidden)." if entry.get("token") else "; no token for this app."))
+    journal("configuration", plain)
+    return {"ok": True, "plain": plain, "apps": apps_payload(cfg)}
+
+
 def save_config(body):
     """Save Watch/NAS/token/interval. Blank token keeps the saved one;
     clear_token removes it. Atomic write, 0600 where supported."""
@@ -246,7 +351,7 @@ def save_config(body):
         cfg["token"] = token
     elif body.get("clear_token"):
         cfg.pop("token", None)
-    path = agent.default_config()
+    path = os.environ.get("KIRRA_AGENT_CONFIG") or agent.default_config()
     try:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         tmp = path + ".tmp"
@@ -431,6 +536,7 @@ main{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px;padding:14p
 <p><button class=btn onclick=cfgTestNas()>Test NAS connection</button>
 <a class=btn id=cfgOpenNas target=_blank rel=noopener>Open KirraNAS portal</a></p>
 <div id=cfgNasResult></div></div></div>
+<div class=card id=cfgAppsCard><h4>🧩 One Kirra Agent — roles for every Kirra app</h4><p class=muted>One agent on this PC serves all Kirra apps. Each app has its own address + its own token (generate it in that app: Integrations / token panel). Test, then Save each role. Watch patch/Post-Install works today; other roles report status/heartbeat and accept that app's scoped commands as each server enables them.</p><div id=cfgApps class=grid>Loading…</div></div>
 <div class=card id=cfgSaveCard><h4>Save + prove it</h4>
 <p><button class=btn onclick=cfgSave()>💾 Save configuration</button>
 <button class=btn onclick=sendNow2()>Send heartbeat now</button>
@@ -447,7 +553,7 @@ main{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px;padding:14p
 <script>
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const TABS=[['dashboard','Dashboard'],['postinstall','⭐ Post-Install'],['patchapps','🩹 Patch Applications'],['removeapps','🗑 Remove Apps'],['patch','Patch'],['status','Status'],['logs','Log Viewer'],['help','Help'],['settings','⚙ Configuration']];
-const SUBS={settings:[['⭐ Configuration guide','cfgGuideCard'],['👁 KirraWatch connection','cfgWatchCard'],['🗄 KirraNAS connection','cfgNasCard'],['💾 Save + heartbeat','cfgSaveCard']],
+const SUBS={settings:[['⭐ Configuration guide','cfgGuideCard'],['👁 KirraWatch connection','cfgWatchCard'],['🗄 KirraNAS connection','cfgNasCard'],['🧩 All Kirra app roles','cfgAppsCard'],['💾 Save + heartbeat','cfgSaveCard']],
 postinstall:[['⭐ Post-Install','t-postinstall'],['🩹 Patch Applications',''],['🗑 Remove Apps','']],
 dashboard:[['⭐ Dashboard','t-dashboard'],['⚙ Configuration',''],['⭐ Post-Install','']]};
 nav.innerHTML=TABS.map(t=>'<button data-t='+t[0]+' onclick="show(\''+t[0]+'\')">'+t[1]+'</button>').join('');
@@ -521,7 +627,7 @@ async function loadConfig(){try{_cfg=await getj('/api/config');
  cfgTokenState.className='pill '+(_cfg.token_set?'good':'caution');
  cfgTokenState.textContent=_cfg.token_set?'Token saved (hidden)':'No token saved';
  cfgOpenWatch.href=_cfg.server||'#';cfgOpenNas.href=_cfg.nas_url||'#';
- cfgPath.textContent=_cfg.config_path||'';
+ cfgPath.textContent=_cfg.config_path||'';renderApps(_cfg.apps);
  settingsBox.innerHTML='<p>Saved: Watch '+esc(_cfg.server)+' · NAS '+esc(_cfg.nas_url||'not set')+' · token '+(_cfg.token_set?'set (hidden)':'NOT set')+' · every '+esc(_cfg.interval_minutes)+' min</p>';
  }catch(e){cfgGuide.innerHTML='Could not load configuration. <button class=btn onclick=loadConfig()>Retry</button>'}}
 async function cfgTestWatch(){cfgWatchResult.innerHTML='<div class=skel></div>';
@@ -530,6 +636,9 @@ async function cfgTestWatch(){cfgWatchResult.innerHTML='<div class=skel></div>';
 async function cfgTestNas(){cfgNasResult.innerHTML='<div class=skel></div>';
  const f=cfgForm();const d=await postj('/api/config/test-nas',f);cfgResult(cfgNasResult,d);
  cfgOpenNas.href=f.nas_url||'#';}
+function renderApps(apps){cfgApps.innerHTML=(apps||[]).map(a=>'<div class=card><h4>'+a.icon+' '+esc(a.name)+' <span class="pill '+(a.url?'good':'caution')+'">'+(a.url?'Connected address set':'Not set')+'</span> <span class="pill '+(a.token_set?'good':'caution')+'">'+(a.token_set?'Token set':'No token')+'</span></h4><p class=muted>'+esc(a.role)+'</p><p><label>Address<br><input id=appUrl_'+a.id+' size=38 value="'+esc(a.url)+'" placeholder="'+esc(a.example)+'"></label></p><p><label>Token (blank keeps saved)<br><input id=appTok_'+a.id+' type=password size=38 autocomplete=off></label> <label><input type=checkbox id=appEn_'+a.id+(a.enabled?' checked':'')+'> Enabled</label></p><p><button class=btn onclick="appTest(\''+a.id+'\')">Test</button> <button class=btn onclick="appSave(\''+a.id+'\')">Save role</button> '+(a.url?'<a class=btn target=_blank rel=noopener href="'+esc(a.url)+'">Open '+esc(a.name)+'</a>':'')+'</p><div id=appMsg_'+a.id+' class=muted></div></div>').join('')}
+async function appTest(id){const m=document.getElementById('appMsg_'+id);m.textContent='Testing…';const d=await postj('/api/apps/test',{app:id,url:document.getElementById('appUrl_'+id).value,verify_tls:cfgVerify.checked});m.textContent=d.plain||d.error||''}
+async function appSave(id){const m=document.getElementById('appMsg_'+id);m.textContent='Saving…';const d=await postj('/api/apps/save',{app:id,url:document.getElementById('appUrl_'+id).value,token:document.getElementById('appTok_'+id).value,enabled:document.getElementById('appEn_'+id).checked});m.textContent=d.plain||d.error||'';if(d.apps)renderApps(d.apps)}
 async function cfgSave(){cfgMsg.textContent='Saving…';const d=await postj('/api/config/save',cfgForm());
  cfgMsg.textContent=d.plain||d.error||'';if(d.ok){cfgToken.value='';loadConfig();loadStatus();}}
 async function sendNow2(){cfgMsg.textContent='Sending heartbeat…';
@@ -610,6 +719,15 @@ class Handler(BaseHTTPRequestHandler):
             journal("configuration", "NAS test: " + r["plain"],
                     "completed" if r["ok"] else "failed")
             return self._send(200, r)
+        if u == "/api/apps/test":
+            r = test_app(str(body.get("app") or ""), body.get("url") or "",
+                         bool(body.get("verify_tls", True)))
+            journal("configuration", "App test: " + r["plain"],
+                    "completed" if r["ok"] else "failed")
+            return self._send(200, r)
+        if u == "/api/apps/save":
+            r = save_app(body)
+            return self._send(200 if r["ok"] else 400, r)
         if u == "/api/config/save":
             r = save_config(body)
             return self._send(200 if r["ok"] else 400, r)
@@ -666,14 +784,14 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404, {"error": "not found"})
 
 
-def main():
+def main(argv=None):
     import argparse
-    ap = argparse.ArgumentParser(description="KirraWatch Agent local portal")
+    ap = argparse.ArgumentParser(description="Kirra Agent local portal")
     ap.add_argument("--port", type=int, default=PORT)
     ap.add_argument("--host", default=HOST,
                     help="default 127.0.0.1 local-only; 0.0.0.0 = LAN test")
     ap.add_argument("--open", action="store_true", help="open browser")
-    a = ap.parse_args()
+    a, _unknown = ap.parse_known_args(argv)
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     url = f"http://127.0.0.1:{a.port}/"
     print(f"KirraWatch Agent portal {VERSION} {url} host={a.host} "

@@ -38,17 +38,46 @@ function Get-Portal {
   return "http://127.0.0.1:8767/"
 }
 function Test-Paused { return (Test-Path $pauseFile) }
+function Test-PortalHealth {
+  try { Invoke-WebRequest -Uri "http://127.0.0.1:8782/health" -UseBasicParsing -TimeoutSec 2 | Out-Null; return $true }
+  catch { return $false }
+}
 function Open-LocalPortal {
   $url = "http://127.0.0.1:8782/"
-  try { Invoke-WebRequest -Uri ($url + "health") -UseBasicParsing -TimeoutSec 2 | Out-Null }
-  catch {
-    Start-Process $exe -ArgumentList "--config `"$Config`" --portal" -WindowStyle Hidden
-    for ($i=0; $i -lt 30; $i++) {
+  if (Test-PortalHealth) { Start-Process $url; return }
+  # Portal not answering: start it, wait for /health, retry once, log
+  # every step, and only open the browser when healthy - never send
+  # the user to a refused-connection page (Rasel 31 Dec 2026).
+  $portalLog = Join-Path $DataDir "kirra-agent-portal.log"
+  for ($attempt=1; $attempt -le 2; $attempt++) {
+    "$(Get-Date -Format o) portal start attempt $attempt exe=$exe config=$Config" | Add-Content $logFile
+    if (-not (Test-Path $exe)) {
+      "$(Get-Date -Format o) portal exe missing: $exe" | Add-Content $logFile
+      break
+    }
+    try {
+      $proc = Start-Process $exe -ArgumentList "--config `"$Config`" --portal" -WindowStyle Hidden -PassThru -RedirectStandardOutput $portalLog -RedirectStandardError "$portalLog.err"
+    } catch {
+      "$(Get-Date -Format o) portal start failed: $_" | Add-Content $logFile
+      continue
+    }
+    for ($i=0; $i -lt 40; $i++) {
       Start-Sleep -Milliseconds 500
-      try { Invoke-WebRequest -Uri ($url + "health") -UseBasicParsing -TimeoutSec 2 | Out-Null; break } catch {}
+      if (Test-PortalHealth) {
+        "$(Get-Date -Format o) portal healthy attempt $attempt pid=$($proc.Id)" | Add-Content $logFile
+        Start-Process $url; return
+      }
+      if ($proc.HasExited) {
+        "$(Get-Date -Format o) portal exited code=$($proc.ExitCode) attempt $attempt - see $portalLog.err" | Add-Content $logFile
+        break
+      }
     }
   }
-  Start-Process $url
+  "$(Get-Date -Format o) portal did not become healthy - not opening browser" | Add-Content $logFile
+  try {
+    Add-Type -AssemblyName System.Windows.Forms
+    [System.Windows.Forms.MessageBox]::Show("Kirra Agent portal could not start on this PC (127.0.0.1:8782).`n`nLogs:`n$portalLog`n$portalLog.err`n$logFile`n`nTry tray -> Restart agent, then Open Watch Agent portal again. If it still fails, send the log tail to Arizrah.", "Kirra Agent portal") | Out-Null
+  } catch {}
 }
 # Single instance: a second launch exits (icon already visible), but
 # -Open (shortcut / portable / installer) still opens the portal first,
@@ -69,7 +98,7 @@ function Get-KirraIcon {
 }
 $notify = New-Object System.Windows.Forms.NotifyIcon
 $notify.Icon = Get-KirraIcon
-$notify.Text = "KirraWatch Agent"
+$notify.Text = "KirraWatch Agent v0.6.0"
 $notify.Visible = $true
 function Show-Msg($title, $text) {
   $notify.BalloonTipTitle = $title; $notify.BalloonTipText = $text
@@ -83,20 +112,22 @@ function Get-Status {
   catch { return "Agent $paused. Watch Agent portal (this PC): http://127.0.0.1:8782/ KirraWatch server portal: $portal not answering: $($_.Exception.Message)" }
 }
 function Show-About {
-  $v = try { & $exe --version } catch { "0.5.9" }
-  if (-not $v) { $v = "0.5.9" }
+  $v = try { & $exe --version } catch { "0.6.0" }
+  if (-not $v) { $v = "0.6.0" }
   $text = "KirraWatch Agent $v`nBuild: $v`n`nConcept, idea and project management - Rasel Mahmud (founder).`nDevelopers: Ashi and Arizrah.`nMIT (c) Rasel Mahmud. Copyright contact: KirraSyncAU@gmail.com`n`nGitHub: https://github.com/KirraSyncAU/KirraWatch`nKirraSyncAU: https://github.com/KirraSyncAU`nReleases / updates: https://github.com/KirraSyncAU/KirraWatch/releases`nChangelog: https://github.com/KirraSyncAU/KirraWatch/blob/main/CHANGELOG.md`nReport an issue: https://github.com/KirraSyncAU/KirraWatch/issues"
   [System.Windows.Forms.MessageBox]::Show($text, "About KirraWatch Agent") | Out-Null
 }
 function Copy-SysInfo {
-  $v = try { & $exe --version } catch { "0.5.9" }
-  if (-not $v) { $v = "0.5.9" }
+  $v = try { & $exe --version } catch { "0.6.0" }
+  if (-not $v) { $v = "0.6.0" }
   $info = "KirraWatch Agent $v`nBuild: $v`nComputer: $env:COMPUTERNAME`nWindows: $([System.Environment]::OSVersion.VersionString)`n(no passwords, tokens or secrets included)"
   [System.Windows.Forms.Clipboard]::SetText($info)
   Show-Msg "KirraWatch Agent" "System info copied (no passwords, tokens or secrets)."
 }
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $add = { param($label, $action) $i = $menu.Items.Add($label); $i.Add_Click($action); return $i }
+$verItem = $menu.Items.Add("KirraWatch Agent v0.6.0"); $verItem.Enabled = $false
+$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator)) | Out-Null
 & $add "Status" { Show-Msg "KirraWatch Agent status" (Get-Status) } | Out-Null
 # Two different portals, labelled with where each one goes (Rasel):
 # 1) Watch Agent portal = this PC only, local, no login, port 8782.

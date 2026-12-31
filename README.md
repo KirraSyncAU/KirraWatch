@@ -621,25 +621,25 @@ founder/concept/project management Rasel Mahmud; developers
 Ashi + Arizrah; contact KirraSyncAU@gmail.com.
 
 
-## Patch machine from KirraWatch portal (0.5.9)
+## Patch machine from KirraWatch portal (0.6.0)
 Post-Install tab → **Patch machine — send command to agent**: pick machine,
 patch selected apps or ALL, optional schedule, Preview, tick confirm,
 Confirm-it's-you, Send. Progress polls to done; result + audit in Agent Actions.
 
-## Post-Install + Agent local portal (0.5.9)
+## Post-Install + Agent local portal (0.6.0)
 - Server portal ⭐ **Post-Install** tab: pick a reporting machine, tick install allowed apps / patch / uninstall (protected refused) / debloat / customise / Essential Eight / KirraSecure / Intune, Preview, confirm + step-up, Push to agent. Restore point first; result in Agent Actions.
 - Agent tray double-click opens the **local agent portal** `http://127.0.0.1:8782/` (this PC only, no login): Dashboard, Post-Install, Patch Applications, Remove Apps, Patch, Status, Log Viewer, Help -> About, ⚙ Configuration, theme. Tray right-click has both portals, labelled with where they go: **Open Watch Agent portal (this PC - 127.0.0.1:8782)** and **Open KirraWatch server portal** (shows the configured server address, refreshed each time the menu opens), plus **Configuration - Watch / NAS / token (this PC)**.
 - ⚙ **Configuration** (agent portal): KirraWatch server address + agent token (show/hide; saved token never shown, blank keeps it), optional KirraNAS portal address, check-in minutes, Verify TLS. **Test Watch connection + token**, **Test NAS connection**, **Save configuration**, **Send heartbeat now**, open-server/open-NAS links, beginner guide. Token comes from KirraWatch server portal → Integrations → Generate agent token.
 
 
-## Patch Applications / Remove Apps tabs (0.5.9)
+## Patch Applications / Remove Apps tabs (0.6.0)
 Separate 🩹 Patch Applications and 🗑 Remove Apps tabs beside ⭐ Post-Install: pick apps, Preview, Apply applies ONLY that section (patch-only / remove-only, backend scope guard — debloat/customise/install/Intune never leak). Cards/List view toggle everywhere (header + section, remembered). Uninstall list dedupes the same app across registry + Store/Appx + winget into one card/row with sources shown; protected apps refused.
 
-## KirraWatch Agent Windows BuildKit (0.5.9)
+## KirraWatch Agent Windows BuildKit (0.6.0)
 Unzip the BuildKit, double-click `Build-All.cmd` — auto-elevates and
 auto-installs winget/Python/Inno/.NET+WiX/Git/VC++/PyInstaller, then
-builds in `downloads\`: `KirraWatchAgent-Setup-0.5.9.exe`,
-`KirraWatchAgent-0.5.9.msi`, `KirraWatchAgent-Portable-0.5.9.zip`
+builds in `downloads\`: `KirraWatchAgent-Setup-0.6.0.exe`,
+`KirraWatchAgent-0.6.0.msi`, `KirraWatchAgent-Portable-0.6.0.zip`
 (unzip → `Start-KirraWatchAgent.cmd`) and
 `KirraWatchAgent-Portable.exe` (UAC once, tray + portal
 http://127.0.0.1:8782/, NO login). Installed agent runs heartbeat as

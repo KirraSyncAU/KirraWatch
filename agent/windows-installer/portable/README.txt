@@ -1,4 +1,4 @@
-KirraWatch Agent portable 0.5.9
+KirraWatch Agent portable 0.6.0
 ================================
 Concept, idea and project management: Rasel Mahmud (founder).
 Developers: Ashi and Arizrah. MIT. Copyright contact:

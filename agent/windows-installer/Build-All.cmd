@@ -8,9 +8,9 @@ if %errorlevel% neq 0 (
   exit /b
 )
 rem KirraWatch Agent Windows build - run on Windows desktop (Rasel test build).
-rem Produces downloads\KirraWatchAgent-Setup-0.5.9.exe,
-rem downloads\KirraWatchAgent-0.5.9.msi,
-rem downloads\KirraWatchAgent-Portable-0.5.9.zip and
+rem Produces downloads\KirraWatchAgent-Setup-0.6.0.exe,
+rem downloads\KirraWatchAgent-0.6.0.msi,
+rem downloads\KirraWatchAgent-Portable-0.6.0.zip and
 rem downloads\KirraWatchAgent-Portable.exe (UAC once, tray + portal,
 rem NO login). User download = Setup EXE / MSI / Portable only,
 rem never this build kit.
@@ -24,7 +24,7 @@ set "ROOT=%CD%\..\.."
 set "DOWNLOADS=%ROOT%\downloads"
 if not exist "%DOWNLOADS%" mkdir "%DOWNLOADS%"
 set "LOG=%DOWNLOADS%\build.log"
-echo KirraWatch Agent build 0.5.9 started %DATE% %TIME% > "%LOG%"
+echo KirraWatch Agent build 0.6.0 started %DATE% %TIME% > "%LOG%"
 echo Log file: %LOG%
 echo.
 echo === Checking source files ===
@@ -32,7 +32,7 @@ for %%F in ("..\..\LICENSE" "..\..\VERSION" "..\..\postinstall.py" "..\..\preins
   if not exist %%F (echo ERROR: missing source file %%F & echo ERROR: missing source file %%F>>"%LOG%" & goto :fail)
 )
 set /p FILEVERSION=<"..\..\VERSION"
-if not "%FILEVERSION%"=="0.5.9" (echo ERROR: VERSION_MISMATCH file=%FILEVERSION% script=0.5.9 - update Build-All/ISS/WXS together & goto :fail)
+if not "%FILEVERSION%"=="0.6.0" (echo ERROR: VERSION_MISMATCH file=%FILEVERSION% script=0.6.0 - update Build-All/ISS/WXS together & goto :fail)
 echo All source files present.
 echo All source files present.>>"%LOG%"
 echo.
@@ -137,7 +137,7 @@ echo [6/6] Building agent EXE + Setup EXE + MSI + Portable ZIP + Portable EXE...
 echo.
 echo === Building KirraWatchAgent.exe + KirraWatchAgent-Portable.exe (PyInstaller, auto-installs if missing) ===
 if exist "%DOWNLOADS%\KirraWatchAgent-Portable.exe" del /q "%DOWNLOADS%\KirraWatchAgent-Portable.exe"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%CD%\Build-PortableExe.ps1" -Version 0.5.9 -Python "%PYTHON%" >>"%LOG%" 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -File "%CD%\Build-PortableExe.ps1" -Version 0.6.0 -Python "%PYTHON%" >>"%LOG%" 2>&1
 set "BUILD_RC=!ERRORLEVEL!"
 if not "!BUILD_RC!"=="0" (echo. & echo ERROR: Agent/Portable EXE build FAILED exit code !BUILD_RC! & echo Last log lines: & powershell -NoProfile -Command "Get-Content '%LOG%' -Tail 80" & echo Full log: %LOG% & goto :fail)
 if not exist "%ROOT%\build-agent\KirraWatchAgent.exe" (echo ERROR: Agent EXE not created: %ROOT%\build-agent\KirraWatchAgent.exe & goto :fail)
@@ -151,31 +151,31 @@ echo === Building Setup EXE ===
 "%ISCC%" KirraWatchAgent.iss >>"%LOG%" 2>&1
 set "BUILD_RC=!ERRORLEVEL!"
 if not "!BUILD_RC!"=="0" (echo ERROR: Inno Setup build FAILED exit code !BUILD_RC! - see %LOG% & type "%LOG%" & goto :fail)
-if not exist "%DOWNLOADS%\KirraWatchAgent-Setup-0.5.9.exe" (echo ERROR: EXE not created: %DOWNLOADS%\KirraWatchAgent-Setup-0.5.9.exe & goto :fail)
-echo EXE OK: %DOWNLOADS%\KirraWatchAgent-Setup-0.5.9.exe
+if not exist "%DOWNLOADS%\KirraWatchAgent-Setup-0.6.0.exe" (echo ERROR: EXE not created: %DOWNLOADS%\KirraWatchAgent-Setup-0.6.0.exe & goto :fail)
+echo EXE OK: %DOWNLOADS%\KirraWatchAgent-Setup-0.6.0.exe
 echo.
 echo === Building MSI ===
-"%WIX%" build KirraWatchAgent.wxs -o "%DOWNLOADS%\KirraWatchAgent-0.5.9.msi" >>"%LOG%" 2>&1
+"%WIX%" build KirraWatchAgent.wxs -o "%DOWNLOADS%\KirraWatchAgent-0.6.0.msi" >>"%LOG%" 2>&1
 set "BUILD_RC=!ERRORLEVEL!"
 if not "!BUILD_RC!"=="0" (echo ERROR: WiX MSI build FAILED exit code !BUILD_RC! - see %LOG% & type "%LOG%" & goto :fail)
-if not exist "%DOWNLOADS%\KirraWatchAgent-0.5.9.msi" (echo ERROR: MSI not created: %DOWNLOADS%\KirraWatchAgent-0.5.9.msi & goto :fail)
-echo MSI OK: %DOWNLOADS%\KirraWatchAgent-0.5.9.msi
+if not exist "%DOWNLOADS%\KirraWatchAgent-0.6.0.msi" (echo ERROR: MSI not created: %DOWNLOADS%\KirraWatchAgent-0.6.0.msi & goto :fail)
+echo MSI OK: %DOWNLOADS%\KirraWatchAgent-0.6.0.msi
 echo.
 echo === Building Portable ZIP (no install, no registry, NO login) ===
-powershell -NoProfile -ExecutionPolicy Bypass -File "%CD%\Build-Portable.ps1" -Version 0.5.9 >>"%LOG%" 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -File "%CD%\Build-Portable.ps1" -Version 0.6.0 >>"%LOG%" 2>&1
 set "BUILD_RC=!ERRORLEVEL!"
 if not "!BUILD_RC!"=="0" (echo ERROR: Portable ZIP build FAILED exit code !BUILD_RC! - see %LOG% & type "%LOG%" & goto :fail)
-if not exist "%DOWNLOADS%\KirraWatchAgent-Portable-0.5.9.zip" (echo ERROR: Portable ZIP not created: %DOWNLOADS%\KirraWatchAgent-Portable-0.5.9.zip & goto :fail)
-echo Portable OK: %DOWNLOADS%\KirraWatchAgent-Portable-0.5.9.zip
+if not exist "%DOWNLOADS%\KirraWatchAgent-Portable-0.6.0.zip" (echo ERROR: Portable ZIP not created: %DOWNLOADS%\KirraWatchAgent-Portable-0.6.0.zip & goto :fail)
+echo Portable OK: %DOWNLOADS%\KirraWatchAgent-Portable-0.6.0.zip
 echo.
 echo SHA-256 checksums...
-powershell -NoProfile -Command "Get-ChildItem '%DOWNLOADS%\KirraWatchAgent-*' -File | Where-Object { $_.Extension -in '.exe','.msi','.zip' } | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $_.Name } | Set-Content '%DOWNLOADS%\SHA256SUMS-0.5.9.txt'; Get-Content '%DOWNLOADS%\SHA256SUMS-0.5.9.txt'"
+powershell -NoProfile -Command "Get-ChildItem '%DOWNLOADS%\KirraWatchAgent-*' -File | Where-Object { $_.Extension -in '.exe','.msi','.zip' } | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $_.Name } | Set-Content '%DOWNLOADS%\SHA256SUMS-0.6.0.txt'; Get-Content '%DOWNLOADS%\SHA256SUMS-0.6.0.txt'"
 echo.
 echo === DONE - output files ===
 dir "%DOWNLOADS%"
 echo Done %DATE% %TIME%>>"%LOG%"
 echo.
-echo SUCCESS. Install: downloads\KirraWatchAgent-Setup-0.5.9.exe or MSI, or downloads\KirraWatchAgent-Portable.exe (UAC once, tray+browser, NO login), or unzip downloads\KirraWatchAgent-Portable-0.5.9.zip and run Start-KirraWatchAgent.cmd
+echo SUCCESS. Install: downloads\KirraWatchAgent-Setup-0.6.0.exe or MSI, or downloads\KirraWatchAgent-Portable.exe (UAC once, tray+browser, NO login), or unzip downloads\KirraWatchAgent-Portable-0.6.0.zip and run Start-KirraWatchAgent.cmd
 pause
 exit /b 0
 :fail

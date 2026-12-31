@@ -55,7 +55,7 @@ class AgentPortal(unittest.TestCase):
                   "Good", "Caution", "Bad", "Info"):
             self.assertIn(m, agent_portal.PAGE)
         self.assertNotIn("alert(", agent_portal.PAGE)
-        self.assertEqual(agent_portal.VERSION, "0.5.9")
+        self.assertEqual(agent_portal.VERSION, "0.6.0")
 
     def test_agent_postinstall_command_nonwindows(self):
         import kirrawatch_agent as agent

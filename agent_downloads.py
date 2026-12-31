@@ -22,26 +22,26 @@ import os
 from pathlib import Path
 
 APP = "KirraWatch"
-VERSION = "0.5.9"
+VERSION = "0.6.0"
 AGENT_VERSION = VERSION
 ENV_DIR = "KIRRAWATCH_AGENT_DOWNLOAD_DIR"
 
 FILES = [
-    {"name": "KirraWatchAgent-Setup-0.5.9.exe", "kind": "exe",
+    {"name": "KirraWatchAgent-Setup-0.6.0.exe", "kind": "exe",
      "component": "agent",
      "label": "Windows agent installer (EXE)",
      "note": "Run as admin on each Windows PC to monitor; paste the "
              "Agent URL + existing token from Integrations."},
-    {"name": "KirraWatchAgent-0.5.9.msi", "kind": "msi",
+    {"name": "KirraWatchAgent-0.6.0.msi", "kind": "msi",
      "component": "agent",
      "label": "Windows agent installer (MSI)",
      "note": "Same agent as the EXE, for managed/silent deployment."},
-    {"name": "KirraWatchServer-Setup-0.5.9.exe", "kind": "exe",
+    {"name": "KirraWatchServer-Setup-0.6.0.exe", "kind": "exe",
      "component": "server",
      "label": "Windows server installer (EXE)",
      "note": "Run as admin on the Windows PC/server that will run "
              "KirraWatch itself (native service, no Docker/WSL)."},
-    {"name": "KirraWatchServer-0.5.9.msi", "kind": "msi",
+    {"name": "KirraWatchServer-0.6.0.msi", "kind": "msi",
      "component": "server",
      "label": "Windows server installer (MSI)",
      "note": "Same server as the EXE, for managed/silent deployment."},
