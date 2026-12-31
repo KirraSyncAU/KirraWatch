@@ -37,8 +37,30 @@ class PatchRemoveTabs(unittest.TestCase):
     def test_tabs_and_list_view_markers(self):
         src = (ROOT/"app.py").read_text(errors="ignore") + ((ROOT/"agent/agent_portal.py").read_text(errors="ignore") if (ROOT/"agent/agent_portal.py").exists() else "")
         for m in ["Patch Applications","Remove Apps","patchapps","removeapps",
-                  "kirra-view","data-view=list","apply patch only","apply remove only"]:
+                  "kirra-view","data-view=list","Patch only","Remove only","Install only"]:
             self.assertIn(m, src)
         self.assertNotIn("alert(", src.split("function kirraAlert")[0][-2000:] if "kirraAlert" in src else src[:0])
+
+    def test_install_scope_only_and_watch_server_strips(self):
+        pol = p.build_policy({"scope":"install","source":"kirrawatch-policy",
+            "install":[{"id":"Git.Git","name":"Git"}],
+            "uninstall":[{"name":"Brave"}],"patch_apps":True,
+            "debloat":{"enabled":True},"customize":{"optimize":["x"]},
+            "kirrasecure":{"enabled":True}})
+        self.assertEqual(pol["scope"],"install")
+        self.assertEqual([a["id"] for a in pol["install"]],["Git.Git"])
+        self.assertEqual(pol["uninstall"],[]); self.assertFalse(pol["patch_apps"])
+        self.assertFalse(pol["debloat"].get("enabled"))
+        self.assertEqual(pol["customize"],{}); self.assertEqual(pol["kirrasecure"],{})
+        scr=p.script(pol)
+        self.assertIn("winget install --id 'Git.Git'",scr)
+        self.assertNotIn("Uninstall apps",scr); self.assertNotIn("Debloat",scr)
+    def test_watch_server_segments_no_debloat_customise_secure(self):
+        src=(ROOT/"app.py").read_text(errors="ignore")
+        for m in ["piSegInstall","piSegPatch","piSegRemove",
+                  "Install only","Patch only","Remove only"]:
+            self.assertIn(m,src)
+        for gone in ["piDebloat","piCustom","piSecure"]:
+            self.assertNotIn(gone,src)
 if __name__ == "__main__":
     unittest.main()

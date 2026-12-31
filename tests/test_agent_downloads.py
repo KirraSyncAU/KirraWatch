@@ -24,10 +24,10 @@ import agent_downloads as ad  # noqa: E402
 SRC = (ROOT / "app.py").read_text()
 
 EXPECTED = [
-    "KirraWatchAgent-Setup-0.6.0.exe",
-    "KirraWatchAgent-0.6.0.msi",
-    "KirraWatchServer-Setup-0.6.0.exe",
-    "KirraWatchServer-0.6.0.msi",
+    "KirraWatchAgent-Setup-0.6.1.exe",
+    "KirraWatchAgent-0.6.1.msi",
+    "KirraWatchServer-Setup-0.6.1.exe",
+    "KirraWatchServer-0.6.1.msi",
 ]
 
 
@@ -35,7 +35,7 @@ class TestManifestExeMsiOnly(unittest.TestCase):
     def test_exactly_four_exe_msi_files(self):
         with tempfile.TemporaryDirectory() as d:
             m = ad.manifest(d)
-        self.assertEqual(m["version"], "0.6.0")
+        self.assertEqual(m["version"], "0.6.1")
         self.assertEqual([f["name"] for f in m["files"]], EXPECTED)
         for f in m["files"]:
             self.assertTrue(f["name"].endswith((".exe", ".msi")), f)
@@ -76,19 +76,19 @@ class TestManifestExeMsiOnly(unittest.TestCase):
 
     def test_resolve_allowlist_exe_msi_only(self):
         with tempfile.TemporaryDirectory() as d:
-            for name in ["secret.txt", "KirraWatch-BuildKit-0.6.0.zip",
+            for name in ["secret.txt", "KirraWatch-BuildKit-0.6.1.zip",
                          "SHA256SUMS.txt", "KirraWatchAgent.exe",
                          "KirraWatchServer.exe"]:
                 (Path(d) / name).write_text("x")
                 self.assertIsNone(ad.resolve(name, d), name)
             self.assertIsNone(ad.resolve("../app.py", d))
-            self.assertIsNone(ad.resolve("KirraWatchAgent-0.6.0.msi", d))
+            self.assertIsNone(ad.resolve("KirraWatchAgent-0.6.1.msi", d))
 
 
 class TestPortalPanel(unittest.TestCase):
     def test_panel_and_routes_in_app(self):
         for s in ["Download KirraWatch for Windows",
-                  "Server &amp; Agent EXE / MSI only (v0.6.0)",
+                  "Server &amp; Agent EXE / MSI only (v0.6.1)",
                   "EXE and MSI only",
                   "id=agent_downloads",
                   "loadAgentDownloads",

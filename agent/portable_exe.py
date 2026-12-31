@@ -57,7 +57,7 @@ def main():
         import kirrawatch_agent
         kirrawatch_agent.main()
         return
-    print("KirraWatch Agent portable 0.6.0")
+    print("KirraWatch Agent portable 0.6.1")
     print("No install, no login. Local portal only: " + PORTAL)
     print("Config/state: %ProgramData%\\KirraWatchAgent "
           "(server + token set in portal Settings / server Integrations)")

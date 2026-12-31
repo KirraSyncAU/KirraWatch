@@ -32,7 +32,7 @@ try:
 except Exception:
     _pi = None
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 PORT = int(os.environ.get("KIRRAWATCH_AGENT_PORTAL_PORT", "8782"))
 HOST = os.environ.get("KIRRAWATCH_AGENT_PORTAL_HOST", "127.0.0.1")
 JOURNAL = os.path.join(agent.DATA_DIR, "kirrawatch-agent-portal-journal.jsonl")

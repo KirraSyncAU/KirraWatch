@@ -40,11 +40,11 @@ class AgentBuildKit(unittest.TestCase):
                        "Microsoft.VCRedist.2015+.x64", "refresh_path",
                        "Build-PortableExe.ps1", "KirraWatchAgent.iss",
                        "KirraWatchAgent.wxs", "Build-Portable.ps1",
-                       "KirraWatchAgent-Setup-0.6.0.exe",
-                       "KirraWatchAgent-0.6.0.msi",
-                       "KirraWatchAgent-Portable-0.6.0.zip",
+                       "KirraWatchAgent-Setup-0.6.1.exe",
+                       "KirraWatchAgent-0.6.1.msi",
+                       "KirraWatchAgent-Portable-0.6.1.zip",
                        "KirraWatchAgent-Portable.exe",
-                       "SHA256SUMS-0.6.0.txt", "build.log", "pause",
+                       "SHA256SUMS-0.6.1.txt", "build.log", "pause",
                        "VERSION_MISMATCH"):
             self.assertIn(needle, t)
         self.assertNotIn("KirraRescue", t)
@@ -76,14 +76,14 @@ class AgentBuildKit(unittest.TestCase):
 
     def test_inno_and_wix(self):
         iss = read(WI, "KirraWatchAgent.iss")
-        for needle in ('MyAppVersion "0.6.0"', "build-agent\\KirraWatchAgent.exe",
+        for needle in ('MyAppVersion "0.6.1"', "build-agent\\KirraWatchAgent.exe",
                        "KirraWatchAgentTray.ps1", "kirrawatch.ico",
                        "schtasks.exe", "KirraWatch Agent", "--loop",
                        "-Open", "commonappdata", "DeleteData",
                        "OutputBaseFilename=KirraWatchAgent-Setup-"):
             self.assertIn(needle, iss)
         wxs = read(WI, "KirraWatchAgent.wxs")
-        self.assertIn('Version="0.6.0"', wxs)
+        self.assertIn('Version="0.6.1"', wxs)
         self.assertNotIn('Guid="*"', wxs)
         comps = re.findall(r'<Component Id="([^"]+)" Guid="([^"]+)"', wxs)
         self.assertGreaterEqual(len(comps), 10)
@@ -129,14 +129,14 @@ class AgentBuildKit(unittest.TestCase):
 
     def test_tray_labels_and_upgrade_kills_old_tray(self):
         # Rasel screenshot: old menu only "Open KirraWatch portal".
-        # 0.6.0 tray must label both portals + Configuration + version,
+        # 0.6.1 tray must label both portals + Configuration + version,
         # and installers must kill the old tray process (old menu in
         # memory, mutex blocks new tray) before replacing files.
         tray = read(WI, "KirraWatchAgentTray.ps1")
         for needle in ("Open Watch Agent portal (this PC - 127.0.0.1:8782)",
                        "Open KirraWatch server portal",
                        "Configuration - Watch / NAS / token (this PC)",
-                       "KirraWatch Agent v0.6.0",
+                       "KirraWatch Agent v0.6.1",
                        "About KirraWatch Agent"):
             self.assertIn(needle, tray)
         iss = read(WI, "KirraWatchAgent.iss")
@@ -150,10 +150,10 @@ class AgentBuildKit(unittest.TestCase):
             self.assertIn(needle, wxs)
 
     def test_version_alignment(self):
-        self.assertEqual(read(ROOT, "VERSION").strip(), "0.6.0")
+        self.assertEqual(read(ROOT, "VERSION").strip(), "0.6.1")
         for name in ("Build-All.cmd", "KirraWatchAgent.iss",
                      "KirraWatchAgent.wxs"):
-            self.assertIn("0.6.0", read(WI, name), name)
+            self.assertIn("0.6.1", read(WI, name), name)
 
 
 if __name__ == "__main__":

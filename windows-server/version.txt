@@ -3,10 +3,10 @@ VSVersionInfo(
   kids=[StringFileInfo([StringTable('040904B0', [
     StringStruct('CompanyName', 'KirraSync AU'),
     StringStruct('FileDescription', 'KirraWatch Server — Enterprise-grade SIEM / SOC, simplified'),
-    StringStruct('FileVersion', '0.6.0'),
+    StringStruct('FileVersion', '0.6.1'),
     StringStruct('InternalName', 'KirraWatchServer'),
     StringStruct('LegalCopyright', 'Concept, idea and project management — Rasel Mahmud'),
     StringStruct('OriginalFilename', 'KirraWatchServer.exe'),
     StringStruct('ProductName', 'KirraWatch Server'),
-    StringStruct('ProductVersion', '0.6.0')])]),
+    StringStruct('ProductVersion', '0.6.1')])]),
   VarFileInfo([VarStruct('Translation', [1033, 1200])])])

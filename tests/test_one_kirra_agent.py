@@ -46,7 +46,7 @@ class OneKirraAgent(unittest.TestCase):
             try:
                 with urllib.request.urlopen("http://127.0.0.1:18782/health", timeout=2) as r:
                     body = json.loads(r.read())
-                self.assertEqual(body["version"], "0.6.0")
+                self.assertEqual(body["version"], "0.6.1")
                 return
             except Exception:
                 time.sleep(0.25)

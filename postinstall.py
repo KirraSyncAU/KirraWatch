@@ -432,8 +432,11 @@ def build_policy(form=None):
     form = form or {}
     # Section-only apply (Rasel 31 Dec 2026): Patch tab applies patch
     # only, Remove tab removes only — other ticked sections never leak.
-    scope = form.get("scope") if form.get("scope") in ("patch", "remove") else ""
-    if scope == "patch":
+    scope = form.get("scope") if form.get("scope") in ("install", "patch", "remove") else ""
+    if scope == "install":
+        form = {k: form.get(k) for k in
+                ("restore_point", "install", "essential8", "intune", "source")}
+    elif scope == "patch":
         form = {k: form.get(k) for k in
                 ("restore_point", "patch_apps", "patch_pick",
                  "patch_schedule", "source")}
@@ -473,10 +476,25 @@ def build_policy(form=None):
         "scope": scope,
         "source": form.get("source") or "portable",  # portable | kirrawatch-policy
     }
-    if scope:  # resolvers default-enable; scoped apply must not
+    if scope:  # resolvers default-enable; scoped apply must not leak
         policy.update({"debloat": {"enabled": False}, "customize": {},
-                       "essential8": {}, "kirrasecure": {},
-                       "kirraapps": {}, "install": []})
+                       "kirrasecure": {}, "kirraapps": {}})
+        if scope != "install":
+            policy.update({"essential8": {}, "install": []})
+        if scope != "patch":
+            policy.update({"patch_apps": False, "patch_pick": [],
+                           "patch_schedule": {"enabled": False,
+                                              "frequency": "weekly",
+                                              "day": "Sunday", "time": "03:00"}})
+        if scope != "remove":
+            policy["uninstall"] = []
+            policy["refused_protected"] = []
+    if policy["source"] == "kirrawatch-policy":
+        # Rasel 31 Dec 2026: Watch server portal is Install/Patch/Remove
+        # only. Debloat/Customise/KirraSecure stay in Rescue/Deploy/
+        # agent-local Post-Install, never pushed from Watch server.
+        policy.update({"debloat": {"enabled": False}, "customize": {},
+                       "kirrasecure": {}})
     steps = []
     if policy["restore_point"]:
         steps.append("Restore point first")
@@ -501,10 +519,10 @@ def build_policy(form=None):
     if policy["patch_schedule"]["enabled"]:
         ps = policy["patch_schedule"]
         steps.append(f"Schedule patching {ps['frequency']} {ps['day']} {ps['time']} + patch report")
-    if uninstall:
-        steps.append(f"Uninstall {len(uninstall)} app(s): " +
-                     ", ".join(a["name"] for a in uninstall[:12]))
-    if not scope:
+    if policy["uninstall"]:
+        steps.append(f"Uninstall {len(policy['uninstall'])} app(s): " +
+                     ", ".join(a["name"] for a in policy["uninstall"][:12]))
+    if scope in ("", "install"):
         steps.append("Intune: " + policy["intune"]["choice"])
     policy["steps"] = steps
     policy["summary"] = " · ".join(steps)
@@ -540,7 +558,7 @@ def script(policy=None, log_dir=""):
             p.get("patch_apps"), p.get("patch_pick"), p.get("patch_schedule"))))
     if p["uninstall"]:
         sections.append(("Uninstall apps", uninstall_lines(p["uninstall"])))
-    if not p.get("scope"):
+    if p.get("scope") in ("", "install"):
         sections.append(("Intune", intune_lines(p["intune"]["choice"],
                                                 p["intune"]["group_tag"])))
     total = len(sections)
@@ -571,7 +589,8 @@ def catalogue():
     return {"ok": True, "guide": GUIDE, "intune_guide": INTUNE_GUIDE,
             "categories": [{"id": c[0], "label": c[1]} for c in CATEGORIES],
             "allowed_apps": allowed_apps(),
-            "scopes": [{"id": "patch", "label": "🩹 Patch Applications — apply patch only"},
+            "scopes": [{"id": "install", "label": "⬇ Install Apps — apply install only"},
+                       {"id": "patch", "label": "🩹 Patch Applications — apply patch only"},
                        {"id": "remove", "label": "🗑 Remove Apps — apply remove only"}],
             "windows": os.name == "nt",
             "portable": "Unzip anywhere, Start-KirraRescue.cmd, data\\ beside folder. "

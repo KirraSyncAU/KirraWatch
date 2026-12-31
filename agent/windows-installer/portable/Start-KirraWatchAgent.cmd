@@ -5,7 +5,7 @@ rem Uses KirraWatchAgent.exe beside this file when present (Build-All
 rem portable ZIP); otherwise falls back to Python + agent modules.
 setlocal
 cd /d "%~dp0"
-echo KirraWatch Agent portable 0.6.0 - starting tray + portal...
+echo KirraWatch Agent portable 0.6.1 - starting tray + portal...
 if exist "%~dp0KirraWatchAgent.exe" (
   powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0KirraWatchAgentTray.ps1" -InstallDir "%~dp0" -Open
   echo Tray icon started. Portal: http://127.0.0.1:8782/

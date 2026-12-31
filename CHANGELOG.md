@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.1 — 31 Dec 2026
+- KirraWatch server Post-Install restructured (Rasel screenshot):
+  left submenu with three separate segments — Install, Patch,
+  Remove — each applies only that segment (scope guard in
+  postinstall.build_policy, install scope added).
+- Debloat, Customise and KirraSecure removed from the KirraWatch
+  server portal (UI + backend strip for kirrawatch-policy pushes);
+  they remain in KirraRescue / KirraDeploy / agent-local Post-Install.
+- Machine picker + restore point retained; Essential Eight / Intune
+  shown in Install segment only.
+
 ## 0.6.0 — 31 Dec 2026
 - Fix: agent portal refused to connect from tray. `agent_portal.main()`
   re-parsed argv and exited on tray's `--config/--portal`. Now
