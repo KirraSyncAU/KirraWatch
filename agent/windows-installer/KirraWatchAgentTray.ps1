@@ -1,13 +1,17 @@
 # KirraWatch Agent tray icon - native Windows, KirraWatch logo, no extra deps.
-# Menu: Status / Open portal / Pause-Resume logs / Apps inventory now /
-#       Update check / Restart agent task / Logs / Uninstall / Exit tray.
+# Menu: Status / Open Watch Agent portal (this PC - 127.0.0.1:8782) /
+#       Open KirraWatch server portal (configured server) /
+#       Post-Install-Patch / Pause-Resume logs / Apps inventory now /
+#       Update check / Restart agent task / Logs / Uninstall / About /
+#       Copy system info / Exit tray.
 # Auto-start at logon (HKLM Run + common Startup shortcut, set by
 # installer; checked by default after install). Agent itself
 # runs as scheduled task "KirraWatch Agent" - exiting tray does not stop it.
 param(
   [string]$InstallDir = "",
   [string]$DataDir = "$env:ProgramData\KirraWatchAgent",
-  [string]$Config = ""
+  [string]$Config = "",
+  [switch]$Open
 )
 # Same proven pattern as KirraBackup tray (works for Rasel): ASCII-only
 # script (Windows PowerShell 5.1 misreads UTF-8 without BOM), icon beside
@@ -18,12 +22,6 @@ if (-not $InstallDir) { $InstallDir = Split-Path $PSCommandPath -Parent }
 New-Item -ItemType Directory -Force $DataDir | Out-Null
 $logFile = Join-Path $DataDir "kirrawatch-agent-tray.log"
 trap { "$(Get-Date -Format o) $_" | Add-Content $logFile; continue }
-# Single instance: a second launch just exits (icon already visible).
-$script:mutex = New-Object System.Threading.Mutex($false, "KirraWatchAgentTray")
-if (-not $script:mutex.WaitOne(0)) {
-  "$(Get-Date -Format o) tray already running, second launch exits user=$env:USERNAME" | Add-Content $logFile
-  exit 0
-}
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 if (-not $Config) {
   $Config = Join-Path $DataDir "kirrawatch-agent.json"
@@ -40,6 +38,27 @@ function Get-Portal {
   return "http://127.0.0.1:8767/"
 }
 function Test-Paused { return (Test-Path $pauseFile) }
+function Open-LocalPortal {
+  $url = "http://127.0.0.1:8782/"
+  try { Invoke-WebRequest -Uri ($url + "health") -UseBasicParsing -TimeoutSec 2 | Out-Null }
+  catch {
+    Start-Process $exe -ArgumentList "--config `"$Config`" --portal" -WindowStyle Hidden
+    for ($i=0; $i -lt 30; $i++) {
+      Start-Sleep -Milliseconds 500
+      try { Invoke-WebRequest -Uri ($url + "health") -UseBasicParsing -TimeoutSec 2 | Out-Null; break } catch {}
+    }
+  }
+  Start-Process $url
+}
+# Single instance: a second launch exits (icon already visible), but
+# -Open (shortcut / portable / installer) still opens the portal first,
+# starting it and waiting for /health - never a silent no-op.
+$script:mutex = New-Object System.Threading.Mutex($false, "KirraWatchAgentTray")
+if (-not $script:mutex.WaitOne(0)) {
+  "$(Get-Date -Format o) tray already running, second launch exits user=$env:USERNAME open=$Open" | Add-Content $logFile
+  if ($Open) { Open-LocalPortal }
+  exit 0
+}
 function Get-KirraIcon {
   try {
     if (Test-Path $iconPath) { return New-Object System.Drawing.Icon($iconPath) }
@@ -60,18 +79,18 @@ function Get-Status {
   $portal = Get-Portal
   $paused = if (Test-Paused) { "PAUSED (logs not sending)" } else { "sending" }
   try { $r = Invoke-WebRequest -Uri $portal -UseBasicParsing -TimeoutSec 5
-        return "Agent $paused. Portal $portal answering (HTTP $($r.StatusCode))." }
-  catch { return "Agent $paused. Portal $portal not answering: $($_.Exception.Message)" }
+        return "Agent $paused. Watch Agent portal (this PC): http://127.0.0.1:8782/ KirraWatch server portal: $portal answering (HTTP $($r.StatusCode))." }
+  catch { return "Agent $paused. Watch Agent portal (this PC): http://127.0.0.1:8782/ KirraWatch server portal: $portal not answering: $($_.Exception.Message)" }
 }
 function Show-About {
-  $v = try { & $exe --version } catch { "0.5.3" }
-  if (-not $v) { $v = "0.5.3" }
+  $v = try { & $exe --version } catch { "0.5.9" }
+  if (-not $v) { $v = "0.5.9" }
   $text = "KirraWatch Agent $v`nBuild: $v`n`nConcept, idea and project management - Rasel Mahmud (founder).`nDevelopers: Ashi and Arizrah.`nMIT (c) Rasel Mahmud. Copyright contact: KirraSyncAU@gmail.com`n`nGitHub: https://github.com/KirraSyncAU/KirraWatch`nKirraSyncAU: https://github.com/KirraSyncAU`nReleases / updates: https://github.com/KirraSyncAU/KirraWatch/releases`nChangelog: https://github.com/KirraSyncAU/KirraWatch/blob/main/CHANGELOG.md`nReport an issue: https://github.com/KirraSyncAU/KirraWatch/issues"
   [System.Windows.Forms.MessageBox]::Show($text, "About KirraWatch Agent") | Out-Null
 }
 function Copy-SysInfo {
-  $v = try { & $exe --version } catch { "0.5.3" }
-  if (-not $v) { $v = "0.5.3" }
+  $v = try { & $exe --version } catch { "0.5.9" }
+  if (-not $v) { $v = "0.5.9" }
   $info = "KirraWatch Agent $v`nBuild: $v`nComputer: $env:COMPUTERNAME`nWindows: $([System.Environment]::OSVersion.VersionString)`n(no passwords, tokens or secrets included)"
   [System.Windows.Forms.Clipboard]::SetText($info)
   Show-Msg "KirraWatch Agent" "System info copied (no passwords, tokens or secrets)."
@@ -79,7 +98,20 @@ function Copy-SysInfo {
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $add = { param($label, $action) $i = $menu.Items.Add($label); $i.Add_Click($action); return $i }
 & $add "Status" { Show-Msg "KirraWatch Agent status" (Get-Status) } | Out-Null
-& $add "Open KirraWatch portal" { Start-Process (Get-Portal) } | Out-Null
+# Two different portals, labelled with where each one goes (Rasel):
+# 1) Watch Agent portal = this PC only, local, no login, port 8782.
+# 2) KirraWatch server portal = the configured KirraWatch server.
+$agentPortalItem = & $add "Open Watch Agent portal (this PC - 127.0.0.1:8782)" { Open-LocalPortal }
+$serverPortalItem = & $add "Open KirraWatch server portal" { Start-Process (Get-Portal) }
+& $add "Configuration - Watch / NAS / token (this PC)" { Open-LocalPortal } | Out-Null
+& $add "Post-Install / Patch / Remove Apps (this PC)" { Open-LocalPortal } | Out-Null
+$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator)) | Out-Null
+# Show the actual server address in the label, refreshed every time the
+# menu opens so a config change is reflected without restarting the tray.
+$menu.Add_Opening({
+  $serverPortalItem.Text = "Open KirraWatch server portal ($(Get-Portal))"
+  $agentPortalItem.Text = "Open Watch Agent portal (this PC - 127.0.0.1:8782)"
+})
 $pauseItem = & $add "Pause logs" {
   if (Test-Paused) {
     Remove-Item $pauseFile -Force -ErrorAction SilentlyContinue
@@ -120,9 +152,10 @@ if (Test-Paused) { $pauseItem.Text = "Resume logs" }
   [System.Windows.Forms.Application]::Exit()
 } | Out-Null
 $notify.ContextMenuStrip = $menu
-$notify.Add_DoubleClick({ Start-Process (Get-Portal) })
+$notify.Add_DoubleClick({ Open-LocalPortal })
 "$(Get-Date -Format o) tray started pid=$PID user=$env:USERNAME script=$PSCommandPath icon=$iconPath" | Add-Content $logFile
 Show-Msg "KirraWatch Agent" "Tray icon running. If hidden, click the ^ arrow near the clock and drag KirraWatch Agent out."
+if ($Open) { Open-LocalPortal }
 # Re-assert like KirraBackup timer: if tray started before Explorer/taskbar
 # was ready at logon (or Explorer restarted), icon is re-added within 15s.
 $timer = New-Object System.Windows.Forms.Timer; $timer.Interval = 15000

@@ -12,8 +12,11 @@ Config: %ProgramData%\KirraWatchAgent\kirrawatch-agent.json on Windows
 (old Program Files config still read/migrated), next to this file
 elsewhere, or --config:
 {"server":"http://192.168.11.9:8767","token":"...","interval_minutes":5,
+ "nas_url":"https://192.168.11.32:8768",
  "watch_files":["/etc/passwd"],"verify_tls":true}
-Commands: --once --status --loop --tray (status GUI) --install-plan
+Configure in the Watch Agent portal (tray -> Open Watch Agent portal
+-> Configuration): Watch server + token test/save, KirraNAS address.
+Commands: --once --status --loop --tray (status GUI) --portal (local web portal) --install-plan
 """
 import argparse, getpass, hashlib, json, os, platform, re, shutil, socket, ssl
 import subprocess, sys, time, urllib.request
@@ -61,7 +64,7 @@ def inventory():
             "arch": platform.machine(), "python": platform.python_version(),
             "user": getpass.getuser(), "ip": local_ip(),
             "disk_total_gb": round(total/1e9, 1), "disk_free_gb": round(free/1e9, 1),
-            "memory": mem, "agent_version": "0.5.3"}
+            "memory": mem, "agent_version": "0.5.9"}
 
 def patch_status():
     """Best-effort pending-update count. Honest: 'unknown' when the OS tool
@@ -474,7 +477,8 @@ def collect(cfg):
             apps=collect_installed_apps(cfg)
             state["apps_sent_at"]=time.time(); _save_state(state)
     return {"kirrawatch_agent": 1, "installed_apps": apps, "kind": "heartbeat",
-            "agent_version": "0.5.3",
+            "nas_url": cfg.get("nas_url", ""),
+            "agent_version": "0.5.9",
             "interval_minutes": int(cfg.get("interval_minutes", 5)),
             "hostname": inv["hostname"], "ip": inv["ip"],
             "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -499,6 +503,40 @@ def send(cfg, payload):
     with urllib.request.urlopen(req, timeout=20, context=ctx) as r:
         return json.loads(r.read() or b"{}")
 
+
+def run_postinstall_command(cmd):
+    """Server-pushed Post-Install: run generated script (restore point
+    first), report plain result. Windows only; honest elsewhere."""
+    script=(cmd.get("script") or (cmd.get("payload") or {}).get("script") or "")
+    if platform.system()!="Windows":
+        return {"ok":False,"plain":"Post-Install pushed but this PC is not Windows — nothing applied."}
+    if not script:
+        return {"ok":False,"plain":"Post-Install command had no script — nothing applied."}
+    try:
+        os.makedirs(DATA_DIR,exist_ok=True)
+        path=os.path.join(DATA_DIR,"post-install.ps1")
+        open(path,"w").write(script)
+        r=subprocess.run(["powershell","-NoProfile","-ExecutionPolicy","Bypass",
+                          "-File",path],capture_output=True,text=True,timeout=3600)
+        ok=r.returncode==0
+        out=(r.stdout or "")+(r.stderr or "")
+        scope=((cmd.get("policy") or {}).get("scope") or
+               ((cmd.get("payload") or {}).get("policy") or {}).get("scope") or "")
+        label="Patch machine" if scope=="patch" else "Post-Install"
+        result={"ok":ok,"plain":(label+" finished on this PC. " if ok
+                else label+" failed on this PC. ")+out[-400:]}
+        import re as _re
+        m=_re.search(r"KIRRA-PATCH-REPORT patched=(\d+) failed-or-current=(\d+) total=(\d+)",out)
+        if m:
+            result.update({"patched":int(m.group(1)),"failed_or_current":int(m.group(2)),
+                           "total":int(m.group(3))})
+            result["plain"]=(f"Patch finished: {m.group(1)} patched, "
+                             f"{m.group(2)} failed-or-current, {m.group(3)} total. "
+                             "Report: logs\\patch-report.json")
+        return result
+    except Exception as e:
+        return {"ok":False,"plain":f"Post-Install failed: {e}"}
+
 def handle_commands(cfg, resp):
     """Rescan requests from the portal, delivered in the heartbeat reply.
     Sends fresh apps inventory / OS logs now, then marks command done."""
@@ -506,6 +544,19 @@ def handle_commands(cfg, resp):
     for cmd in (resp or {}).get("commands") or []:
         kind=str(cmd.get("kind") or "both")
         try:
+            if kind=="postinstall":
+                result=run_postinstall_command(cmd)
+                url=cfg["server"].rstrip("/")+"/api/agent/command-done"
+                ctx=ssl.create_default_context(cafile=cfg.get("ca_bundle") or None) if cfg.get("verify_tls",True) else ssl._create_unverified_context()
+                req=urllib.request.Request(url,data=json.dumps(
+                    {"command_id":cmd.get("id"),"device":socket.gethostname(),
+                     "result":result}).encode(),
+                    headers={"Content-Type":"application/json",
+                             "X-KirraWatch-Token":cfg.get("token","")})
+                with urllib.request.urlopen(req,timeout=20,context=ctx) as r:
+                    r.read()
+                done.append({"command_id":cmd.get("id"),"kind":kind,"ok":result.get("ok",False)})
+                continue
             if kind in ("apps","both"):
                 send_apps(cfg)
                 state=_state(); state["apps_sent_at"]=time.time(); _save_state(state)
@@ -568,8 +619,10 @@ def main():
     ap = argparse.ArgumentParser(description="KirraWatch Agent")
     ap.add_argument("--config", default=default_config())
     ap.add_argument("--server"); ap.add_argument("--token")
+    ap.add_argument("--nas-url", help="KirraNAS portal address, e.g. https://HOST:8768")
     ap.add_argument("--once", action="store_true"); ap.add_argument("--loop", action="store_true")
     ap.add_argument("--status", action="store_true"); ap.add_argument("--tray", action="store_true")
+    ap.add_argument("--portal", action="store_true", help="local web portal 127.0.0.1:8782, tray opens browser")
     ap.add_argument("--install-plan", action="store_true")
     ap.add_argument("--version", action="store_true")
     ap.add_argument("--os-logs-once", action="store_true", help="capture + send OS logs once")
@@ -580,7 +633,7 @@ def main():
                     help="print SAMPLE Windows Update/winget dry-run plan (mock, patches nothing)")
     a = ap.parse_args()
     if a.version:
-        print("KirraWatch Agent 0.5.3"); return
+        print("KirraWatch Agent 0.5.9"); return
     if a.windows_patch_plan:
         total, used, free = shutil.disk_usage(os.path.abspath(os.sep))
         print(json.dumps({"sample": True, "device": socket.gethostname(),
@@ -600,7 +653,9 @@ def main():
         cfg = json.load(open(a.config))
     if a.server: cfg["server"] = a.server
     if a.token: cfg["token"] = a.token
+    if a.nas_url: cfg["nas_url"] = a.nas_url
     cfg.setdefault("server", "http://127.0.0.1:8767")
+    cfg.setdefault("nas_url", "")
     cfg.setdefault("interval_minutes", 5)
     if a.status:
         print(json.dumps(collect(cfg), indent=2)); return
@@ -610,6 +665,8 @@ def main():
         print(json.dumps(send_os_logs(cfg), indent=2)); return
     if a.apps_once:
         print(json.dumps(send_apps(cfg), indent=2)); return
+    if a.portal:
+        import agent_portal; agent_portal.main(); return
     if a.tray:
         tray(cfg); return
     while True:

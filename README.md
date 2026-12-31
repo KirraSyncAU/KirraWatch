@@ -267,7 +267,6 @@ Rasel Mahmud / Kirra Sync AU. Python standard library only — no dependencies.
   standard; password stays fully case-sensitive), admin password (PBKDF2, lockout, expiring Secure
   session) + **TOTP 2FA** with recovery codes + **passkey/WebAuthn ES256**
   (hostname + HTTPS required, browsers reject passkeys on IPs)
-- **Users & roles (Settings)**: every sign-in account labelled by Source — **KirraNAS SSO** (managed in KirraNAS, not editable here), **App-only** (KirraWatch-only admin, editable here) or **Host-PAM** (none — no PAM sign-in) — with counts and a filter.
 - **KirraNAS SSO**: landing-page login (KirraNAS 2FA/passkey) → gatekeeper
   signed headers → KirraWatch signed in; local login remains app fallback
 - KirraNAS app-store manifest: `kirranas-app.json` (native + Docker)
@@ -423,12 +422,7 @@ auto-start at logon, upgrade keeps config/token.
 
 1. Open `https://kirrawatch.local:9443/` — first run opens `/setup`.
 2. Create your own admin login (recommended; username is
-   case-insensitive, password is case-sensitive). A live password
-   strength meter (Weak/Fair/Strong/Excellent + score, Essential
-   Eight tips, confirm-match, show/hide) guides you; very weak
-   passwords (under 8, common/leet variants, same as username, all
-   same character) are blocked with a plain reason, Fair is warned
-   but allowed — checking is local only. Or continue without
+   case-insensitive, password is case-sensitive), or continue without
    login only on a fully trusted LAN — anyone who can reach port 8767
    could then see your logs.
 3. Trust the KirraWatch CA once per device (`/kirrawatch-ca.crt`;
@@ -439,30 +433,6 @@ auto-start at logon, upgrade keeps config/token.
    you in; local login stays as fallback.
 
 ![Sample screenshot: Settings — Security, CA trust, 2FA, passkey](docs/screenshots/26-settings-submenu.svg)
-
-### Download for Windows — Server & Agent EXE / MSI only
-
-In the portal: **Integrations → KirraWatch Agent → ⬇ Download
-KirraWatch for Windows** (beside the token panel — same standard in
-every Kirra app with an agent). Windows downloads are **EXE and MSI
-only** — no BuildKit or kit-zip download is offered. It lists, for
-**v0.5.3**: `KirraWatchAgent-Setup-0.5.3.exe`,
-`KirraWatchAgent-0.5.3.msi`, `KirraWatchServer-Setup-0.5.3.exe` and
-`KirraWatchServer-0.5.3.msi`, with version, size, SHA-256 and install
-steps in one place (`GET /api/agent-downloads`, login required; the
-download response also carries an `X-Checksum-Sha256` header).
-
-**No fake binaries:** no EXE/MSI is committed to GitHub. A file is
-downloadable from the portal only when the real built file has been
-placed in the server's `agent-downloads/` folder beside `app.py` (or
-`$KIRRAWATCH_AGENT_DOWNLOAD_DIR`); the size and SHA-256 shown are then
-computed from that exact file. If a file is not hosted on the server
-yet the panel says so plainly — an admin copies that exact EXE/MSI
-filename into the downloads folder and reloads. Steps: download →
-verify SHA-256 → install as admin (unsigned: SmartScreen → More info
-→ Run anyway, only for a build from your own share) → agent only:
-paste Agent URL + the **existing** token → confirm fresh heartbeat +
-tray icon (server only: portal opens, `/health` shows v0.5.3).
 
 ### Agent token panel (Integrations → KirraWatch main settings)
 
@@ -649,3 +619,30 @@ and Inno/WiX installers; no EXE/MSI has been built from it or tested
 on a real Windows desktop yet — see `docs/TRAY-PLAN.md`. Credit:
 founder/concept/project management Rasel Mahmud; developers
 Ashi + Arizrah; contact KirraSyncAU@gmail.com.
+
+
+## Patch machine from KirraWatch portal (0.5.9)
+Post-Install tab → **Patch machine — send command to agent**: pick machine,
+patch selected apps or ALL, optional schedule, Preview, tick confirm,
+Confirm-it's-you, Send. Progress polls to done; result + audit in Agent Actions.
+
+## Post-Install + Agent local portal (0.5.9)
+- Server portal ⭐ **Post-Install** tab: pick a reporting machine, tick install allowed apps / patch / uninstall (protected refused) / debloat / customise / Essential Eight / KirraSecure / Intune, Preview, confirm + step-up, Push to agent. Restore point first; result in Agent Actions.
+- Agent tray double-click opens the **local agent portal** `http://127.0.0.1:8782/` (this PC only, no login): Dashboard, Post-Install, Patch Applications, Remove Apps, Patch, Status, Log Viewer, Help -> About, ⚙ Configuration, theme. Tray right-click has both portals, labelled with where they go: **Open Watch Agent portal (this PC - 127.0.0.1:8782)** and **Open KirraWatch server portal** (shows the configured server address, refreshed each time the menu opens), plus **Configuration - Watch / NAS / token (this PC)**.
+- ⚙ **Configuration** (agent portal): KirraWatch server address + agent token (show/hide; saved token never shown, blank keeps it), optional KirraNAS portal address, check-in minutes, Verify TLS. **Test Watch connection + token**, **Test NAS connection**, **Save configuration**, **Send heartbeat now**, open-server/open-NAS links, beginner guide. Token comes from KirraWatch server portal → Integrations → Generate agent token.
+
+
+## Patch Applications / Remove Apps tabs (0.5.9)
+Separate 🩹 Patch Applications and 🗑 Remove Apps tabs beside ⭐ Post-Install: pick apps, Preview, Apply applies ONLY that section (patch-only / remove-only, backend scope guard — debloat/customise/install/Intune never leak). Cards/List view toggle everywhere (header + section, remembered). Uninstall list dedupes the same app across registry + Store/Appx + winget into one card/row with sources shown; protected apps refused.
+
+## KirraWatch Agent Windows BuildKit (0.5.9)
+Unzip the BuildKit, double-click `Build-All.cmd` — auto-elevates and
+auto-installs winget/Python/Inno/.NET+WiX/Git/VC++/PyInstaller, then
+builds in `downloads\`: `KirraWatchAgent-Setup-0.5.9.exe`,
+`KirraWatchAgent-0.5.9.msi`, `KirraWatchAgent-Portable-0.5.9.zip`
+(unzip → `Start-KirraWatchAgent.cmd`) and
+`KirraWatchAgent-Portable.exe` (UAC once, tray + portal
+http://127.0.0.1:8782/, NO login). Installed agent runs heartbeat as
+scheduled task "KirraWatch Agent"; config/token in
+`%ProgramData%\KirraWatchAgent`. Guide:
+`agent/windows-installer/README.md`.

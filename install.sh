@@ -211,7 +211,7 @@ fi
 
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 [ -n "$IP" ] || IP="<host>"
-# Hostname inclusion (0.5.3): kirrawatch.local resolves on this host itself, and
+# Hostname inclusion (0.5.4): kirrawatch.local resolves on this host itself, and
 # avahi-daemon (mDNS, installed above when available) helps LAN clients
 # resolve .local names. Clients that still cannot resolve it need one
 # router/DNS/hosts entry: kirrawatch.local -> $IP (passkeys need the

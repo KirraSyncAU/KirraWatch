@@ -1,106 +1,76 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- KirraWatch Agent - WiX v4/v5 MSI definition
-     Build:  wix build KirraWatchAgent.wxs -o Output\KirraWatchAgent-0.5.3.msi
-     Silent: msiexec /i KirraWatchAgent-0.5.3.msi /qn SERVER=http://192.168.11.9:8767 TOKEN=xxxx
-     Uninstall: msiexec /x KirraWatchAgent-0.5.3.msi /qn   (removes tasks; add KIRRA_DELETE_DATA=1 to also delete config/token)
-     Group Policy / Intune / SCCM friendly. Unsigned unless signed after build. -->
+<!-- KirraWatch Agent MSI (WiX 5). Build: Build-All.cmd
+     User download is Setup EXE / MSI / Portable ZIP /
+     KirraWatchAgent-Portable.exe, never a build kit.
+     One file per component with explicit GUIDs (WiX WIX0367 rule). -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="KirraWatch Agent" Manufacturer="KirraSync AU" Version="0.5.3"
-           UpgradeCode="8f3a2c41-6b7d-4e9a-a1c2-4b5d6e7f8091" Scope="perMachine">
+  <Package Name="KirraWatch Agent" Manufacturer="KirraSyncAU" Version="0.5.9"
+           UpgradeCode="3aeb2fd8-4162-45a1-90e8-0e0863464eda" Scope="perMachine">
     <MajorUpgrade DowngradeErrorMessage="A newer KirraWatch Agent is already installed." />
     <MediaTemplate EmbedCab="yes" />
-    <Icon Id="KirraWatch.ico" SourceFile="assets\kirrawatch.ico" />
-    <Property Id="ARPPRODUCTICON" Value="KirraWatch.ico" />
-    <Property Id="ARPHELPLINK" Value="https://kirrasync.au" />
-    <Property Id="SERVER" Secure="yes" />
-    <!-- Optional data delete on uninstall: msiexec /x ... KIRRA_DELETE_DATA=1
-         Default keeps config/token for upgrade/clean reinstall. -->
-    <Property Id="KIRRA_DELETE_DATA" Secure="yes" />
-    <Property Id="TOKEN" Secure="yes" Hidden="yes" />
-    <WixVariable Id="WixUIBannerBmp" Value="assets\banner.bmp" />
-    <WixVariable Id="WixUIDialogBmp" Value="assets\wizard.bmp" />
-    <ui:WixUI Id="WixUI_InstallDir" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui" />
-    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
-
-    <StandardDirectory Id="StartupFolder">
-      <Component Id="TrayStartup" Guid="a1b2c3d4-1111-4000-8000-000000000006">
-        <Shortcut Name="KirraWatch Agent Tray" Target="powershell.exe"
-                  Arguments="-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]KirraWatchAgentTray.ps1&quot;"
-                  Icon="KirraWatch.ico" />
-        <RegistryValue Root="HKLM" Key="Software\KirraSyncAU\KirraWatchAgent"
-                       Name="tray-startup" Type="integer" Value="1" KeyPath="yes" />
-      </Component>
-    </StandardDirectory>
+    <Icon Id="KirraWatchIcon" SourceFile="kirrawatch.ico" />
+    <Property Id="ARPPRODUCTICON" Value="KirraWatchIcon" />
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="KirraWatchAgent">
-        <Component Id="AgentExe" Guid="a1b2c3d4-1111-4000-8000-000000000001">
-          <File Id="KirraWatchAgentExe" Source="dist\KirraWatchAgent.exe" KeyPath="yes" />
+      <Directory Id="INSTALLDIR" Name="KirraWatchAgent">
+        <Component Id="AgentExe" Guid="19dbb3da-435e-4ec7-8793-bf37501b7e7b">
+          <File Source="..\..\build-agent\KirraWatchAgent.exe" />
         </Component>
-        <Component Id="SetupExe" Guid="a1b2c3d4-1111-4000-8000-000000000002">
-          <File Source="dist\KirraWatchAgentSetup.exe" KeyPath="yes" />
-          <Shortcut Id="SetupShortcut" Directory="ProgramMenuFolder" Name="KirraWatch Agent Setup"
-                    Target="[INSTALLFOLDER]KirraWatchAgentSetup.exe" Icon="KirraWatch.ico" />
+        <Component Id="TrayScript" Guid="a213e808-8f88-498c-b609-8c8f489490f7">
+          <File Source="KirraWatchAgentTray.ps1" />
         </Component>
-        <Component Id="IconFile" Guid="a1b2c3d4-1111-4000-8000-000000000003">
-          <File Source="assets\kirrawatch.ico" KeyPath="yes" />
+        <Component Id="AgentIcon" Guid="f29f351f-4662-43a8-827c-c7ccebeb88db">
+          <File Source="kirrawatch.ico" />
         </Component>
-        <Component Id="TrayPs1" Guid="a1b2c3d4-1111-4000-8000-000000000005">
-          <File Source="KirraWatchAgentTray.ps1" KeyPath="yes" />
-          <Shortcut Id="TrayShortcut" Directory="ProgramMenuFolder" Name="KirraWatch Agent Tray"
-                    Target="powershell.exe" Arguments="-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]KirraWatchAgentTray.ps1&quot;" Icon="KirraWatch.ico" />
-          <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run"
-                         Name="KirraWatchAgentTray" Type="string"
-                         Value="powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]KirraWatchAgentTray.ps1&quot;" />
+        <Component Id="AgentPng" Guid="b4334e54-f9f5-467a-a7dd-964cbfbee7db">
+          <File Source="kirrawatch.png" />
+        </Component>
+        <Component Id="AgentReadme" Guid="97d12808-b126-4af8-b6cd-afbde3ed9bed">
+          <File Source="portable\README.txt" />
+        </Component>
+        <Component Id="AgentVersion" Guid="17e18105-13a2-491d-a000-2224d80ece9c">
+          <File Source="..\..\VERSION" />
+        </Component>
+        <Component Id="AgentLicense" Guid="67bd2522-3fa9-4a50-928b-00421ab1176f">
+          <File Source="..\..\LICENSE" />
         </Component>
       </Directory>
     </StandardDirectory>
-
-    <!-- Config/state/pause folder in ProgramData, users-modify so the
-         setup GUI + tray Pause work without admin (Program Files gave
-         "Permission denied" 28 Dec). Legacy config migrated by setup. -->
-    <CustomAction Id="CreateDataDir" Directory="INSTALLFOLDER" Execute="deferred"
-                  Impersonate="no" Return="ignore"
-                  ExeCommand="cmd.exe /c mkdir &quot;%ProgramData%\KirraWatchAgent&quot; 2&gt;nul &amp; icacls &quot;%ProgramData%\KirraWatchAgent&quot; /grant *S-1-5-32-545:(OI)(CI)M /T" />
-    <!-- Configure + register scheduled task (SYSTEM, at startup) when SERVER+TOKEN given;
-         otherwise user runs KirraWatch Agent Setup GUI from Start menu. -->
-    <CustomAction Id="ConfigureAgent" Directory="INSTALLFOLDER" Execute="deferred"
-                  Impersonate="no" Return="check"
-                  ExeCommand="&quot;[INSTALLFOLDER]KirraWatchAgentSetup.exe&quot; --server &quot;[SERVER]&quot; --token &quot;[TOKEN]&quot;" />
-    <CustomAction Id="RemoveTask" Directory="INSTALLFOLDER" Execute="deferred"
-                  Impersonate="no" Return="ignore"
-                  ExeCommand="schtasks.exe /Delete /TN &quot;KirraWatch Agent&quot; /F" />
-    <CustomAction Id="RemoveExecutorTask" Directory="INSTALLFOLDER" Execute="deferred"
-                  Impersonate="no" Return="ignore"
-                  ExeCommand="schtasks.exe /Delete /TN &quot;KirraWatch Patch Executor&quot; /F" />
-    <!-- Delete config/token+state only on uninstall with KIRRA_DELETE_DATA=1.
-         (WiX v5: no <Condition> child under Component - WIX0005; a conditioned
-         component would also never install, so use a conditioned action.) -->
-    <CustomAction Id="DeleteDataFiles" Directory="INSTALLFOLDER" Execute="deferred"
-                  Impersonate="no" Return="ignore"
-                  ExeCommand="cmd.exe /c del /q &quot;%ProgramData%\KirraWatchAgent\kirrawatch-agent.json&quot; &quot;%ProgramData%\KirraWatchAgent\kirrawatch-agent-state.json&quot; &quot;%ProgramData%\KirraWatchAgent\kirrawatch-agent-paused.json&quot; &quot;[INSTALLFOLDER]kirrawatch-agent.json&quot; &quot;[INSTALLFOLDER]kirrawatch-agent-state.json&quot;" />
-    <CustomAction Id="LaunchTray" Directory="INSTALLFOLDER" Execute="immediate"
-                  Impersonate="yes" Return="ignore"
-                  ExeCommand="powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]KirraWatchAgentTray.ps1&quot;" />
-    <CustomAction Id="KillOldTray" Directory="INSTALLFOLDER" Execute="immediate"
-                  Impersonate="yes" Return="ignore"
-                  ExeCommand="powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command &quot;Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*KirraWatchAgentTray.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }&quot;" />
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="DataDir" Name="KirraWatchAgent">
+        <Component Id="DataFolder" Guid="8db426cc-3790-4baf-b2a1-e03623f0a5e9">
+          <CreateFolder><Permission User="Users" GenericAll="yes" /></CreateFolder>
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <Component Id="TrayAutostart" Guid="eb3d7540-b7f1-4c06-8eb6-9bfe44fb67b8">
+      <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                     Name="KirraWatchAgentTray" Type="string"
+                     Value="powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLDIR]KirraWatchAgentTray.ps1&quot; -InstallDir &quot;[INSTALLDIR]&quot;" />
+    </Component>
+    <StandardDirectory Id="ProgramMenuFolder"><Directory Id="MenuDir" Name="KirraWatch Agent">
+      <Component Id="MenuShortcut" Guid="b42f1a6b-a0e8-412a-b345-b1878a691e73">
+        <Shortcut Id="TrayShortcut" Name="KirraWatch Agent" Target="[SystemFolder]WindowsPowerShell\v1.0\powershell.exe" Arguments="-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLDIR]KirraWatchAgentTray.ps1&quot; -InstallDir &quot;[INSTALLDIR]&quot; -Open" WorkingDirectory="INSTALLDIR" Icon="KirraWatchIcon" />
+        <RemoveFolder Id="RemoveMenuDir" On="uninstall" /><RegistryValue Root="HKCU" Key="Software\KirraSyncAU\KirraWatchAgent" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component></Directory></StandardDirectory>
+    <!-- Heartbeat scheduled task at logon (same as Inno Setup EXE).
+         Config/token in %ProgramData%\KirraWatchAgent is kept on
+         upgrade/uninstall; delete that folder for complete removal. -->
+    <CustomAction Id="CreateAgentTask" Directory="INSTALLDIR"
+                  ExeCommand="[SystemFolder]schtasks.exe /Create /TN &quot;KirraWatch Agent&quot; /TR &quot;\&quot;[INSTALLDIR]KirraWatchAgent.exe\&quot; --loop&quot; /SC ONLOGON /RL HIGHEST /F"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="DeleteAgentTask" Directory="INSTALLDIR"
+                  ExeCommand="[SystemFolder]schtasks.exe /Delete /TN &quot;KirraWatch Agent&quot; /F"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
     <InstallExecuteSequence>
-      <Custom Action="KillOldTray" Before="InstallInitialize" />
-      <Custom Action="LaunchTray" After="InstallFinalize" Condition="NOT REMOVE AND UILevel &gt; 2" />
-      <Custom Action="CreateDataDir" Before="ConfigureAgent"
-              Condition="NOT REMOVE" />
-      <Custom Action="ConfigureAgent" After="InstallFiles"
-              Condition="NOT Installed AND SERVER AND TOKEN" />
-      <Custom Action="RemoveTask" Before="RemoveFiles"
-              Condition="Installed AND NOT UPGRADINGPRODUCTCODE" />
-      <Custom Action="RemoveExecutorTask" Before="RemoveFiles"
-              Condition="Installed AND NOT UPGRADINGPRODUCTCODE" />
-      <Custom Action="DeleteDataFiles" After="RemoveFiles"
-              Condition="REMOVE=&quot;ALL&quot; AND KIRRA_DELETE_DATA=&quot;1&quot;" />
+      <Custom Action="CreateAgentTask" After="InstallFiles">NOT Installed</Custom>
+      <Custom Action="DeleteAgentTask" Before="RemoveFiles">REMOVE="ALL"</Custom>
     </InstallExecuteSequence>
-
     <Feature Id="Main" Title="KirraWatch Agent" Level="1">
-      <ComponentRef Id="AgentExe" /><ComponentRef Id="SetupExe" /><ComponentRef Id="IconFile" /><ComponentRef Id="TrayPs1" /><ComponentRef Id="TrayStartup" />
+      <ComponentRef Id="AgentExe" /><ComponentRef Id="TrayScript" />
+      <ComponentRef Id="AgentIcon" /><ComponentRef Id="AgentPng" />
+      <ComponentRef Id="AgentReadme" /><ComponentRef Id="AgentVersion" />
+      <ComponentRef Id="AgentLicense" /><ComponentRef Id="DataFolder" />
+      <ComponentRef Id="TrayAutostart" /><ComponentRef Id="MenuShortcut" />
     </Feature>
   </Package>
 </Wix>

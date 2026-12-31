@@ -1,52 +1,35 @@
 # Changelog
 
-## Unreleased — Windows downloads EXE/MSI only, no BuildKit (Rasel, 30 Dec 2026)
-- ⬇ **Integrations → KirraWatch Agent** download panel now serves
-  **EXE and MSI only** for both the Windows agent and the Windows
-  server: `KirraWatchAgent-Setup-0.5.3.exe`,
-  `KirraWatchAgent-0.5.3.msi`, `KirraWatchServer-Setup-0.5.3.exe`,
-  `KirraWatchServer-0.5.3.msi` — version, size and SHA-256 in the
-  panel, `X-Checksum-Sha256` header on download, login required.
-  The BuildKit/kit-zip and checksums-file download options are
-  removed entirely. A file is downloadable only when the real built
-  EXE/MSI is placed in `agent-downloads/` beside `app.py` (or
-  `$KIRRAWATCH_AGENT_DOWNLOAD_DIR`); otherwise the panel says plainly
-  it is not hosted on this server yet and tells the admin which exact
-  filename to place there. Tests: tests/test_agent_downloads.py.
+## 0.5.9 — 31 Dec 2026
+- Patch finalize: failed agent result shows **failed** (not done), sent-at/attempts tracked, stale sent command auto-requeues after 2h, progress advances while patching with 30-min stale warning. Build-All portable helper path fixed for kit-root runs. KirraWatch ISO held until Rasel confirms patch-from-portal on a real PC.
+- KirraWatch portal **Patch machine — send command to agent**: pick a reporting machine, patch selected installed apps or ALL apps, optional daily/weekly schedule, restore point first, Preview, tick confirm + Confirm-it's-you step-up, Send patch command.
+- Progress bar/status polls pending → sent/running → done; result (patched / failed-or-current / total) and every push/result recorded in Agent Actions (`patch_machine`) + audit log.
+- Agent parses `KIRRA-PATCH-REPORT` and reports counts back. Fixed Patch/Remove scope button quoting in portal JS.
 
-## Unreleased — Agent download standard (Rasel, 30 Dec 2026)
-- ⬇ **Integrations → KirraWatch Agent** now has a Windows agent
-  download section beside the token panel: EXE / MSI / BuildKit
-  (v0.5.3) with version, SHA-256 and steps, `GET /api/agent-downloads`
-  + allowlisted file serving (`agent_downloads.py`). No fake
-  binaries: downloadable only when the real built file is placed in
-  `agent-downloads/` (or `$KIRRAWATCH_AGENT_DOWNLOAD_DIR`); hash
-  computed from that file, otherwise BuildKit/source + releases
-  links. Tests: tests/test_agent_downloads.py.
+## 0.5.8 — 31 Dec 2026
 
-## Unreleased — User source labelling + Password health + Help → About (Rasel, 30 Dec 2026)
-- 👥 **User source labelling:** new Settings → 👥 Users & roles card lists
-  every sign-in account with a **Source** badge — **KirraNAS SSO**
-  (recorded on SSO sign-in; managed in KirraNAS, password/role/access
-  not editable here), **App-only** (KirraWatch-only admin, editable
-  here incl. change password with the password-health meter/rules) or
-  **Host-PAM** (no PAM sign-in in KirraWatch, so none appear) — with
-  per-source counts and a Show-source filter; same username may appear
-  once per source. Denied local edits of SSO users and app-only
-  password changes are audit-logged. `GET/POST /api/users` (admin only).
-  Tests: tests/test_user_source.py.
-- Password health standard (same as KirraNAS/KirraBackup & Sync/KirraNVR):
-  setup wizard create-admin gets a live local strength meter
-  (Weak/Fair/Strong/Excellent + score, plain issues), Essential Eight
-  password tips, confirm-match and show/hide. Very weak passwords are
-  blocked in the browser and on the server with a plain reason (<8,
-  common incl. leet/trailing variants e.g. KirraWatch2026!, same as
-  username, all same character, Weak overall); Fair is warned but
-  allowed. Checking is local only — never sent anywhere for checking,
-  never logged, stored as hash only. Login, current-password/step-up
-  and token/secret fields get no meter. KirraWatch's only password-set
-  points are setup create-admin and Settings → Users change app-only
-  admin password; both reuse this block. Tests: tests/test_password_health.py.
+- ⚙ **Configuration tab in the Watch Agent portal** (Rasel): agent configuration in the portal — KirraWatch server address + agent token (👁 show/hide, saved token never shown, blank keeps saved, remove-token option), optional KirraNAS portal address, check-in minutes, Verify TLS toggle. **Test Watch connection + token** (health + token accepted/rejected, no fake event created), **Test NAS connection**, **Save configuration** (validated, atomic, config file path shown), **Send heartbeat now**, Open KirraWatch server portal / Open KirraNAS portal links, beginner guide. Dashboard server card shows NAS + Configuration button; heartbeat reports `nas_url`; `--nas-url` CLI. Tray menu adds **Configuration - Watch / NAS / token (this PC)** and **Post-Install / Patch / Remove Apps (this PC)** beside both labelled portals. Post-Install / Patch Applications / Remove Apps tabs unchanged (section-only apply).
+
+## 0.5.7 — 31 Dec 2026
+
+- Watch Agent tray menu: both portals, labels clear (Rasel) — **Open Watch Agent portal (this PC - 127.0.0.1:8782)** starts/waits for the local no-login portal, and **Open KirraWatch server portal** shows the configured server address (refreshed every time the menu opens) and opens it. Status message names both portal addresses. Double-click still opens the Watch Agent portal.
+- Alignment standard: header, top menu, left submenu and content share one 16px left gutter, full width never centred, submenu flush left, cards stretch evenly (Rasel screenshot feedback).
+
+## 0.5.6 — 31 Dec 2026
+- 📦 KirraWatch Agent Windows BuildKit: `Build-All.cmd` auto-elevates + auto-installs winget/Python/Inno/.NET+WiX/Git/VC++/PyInstaller, builds `KirraWatchAgent.exe`, Setup EXE, MSI, Portable ZIP and `KirraWatchAgent-Portable.exe` (UAC once, tray + portal, NO login) with progress/log/fail-loud + SHA256SUMS. Tray `-Open` opens portal health-wait (second launch no longer silent). Scheduled task "KirraWatch Agent" at logon; config/token in ProgramData kept on upgrade, uninstall keep/delete-data prompt. Windows EXE/MSI real build still Rasel desktop proof; nothing published.
+- 🩹 Patch Applications + 🗑 Remove Apps separate tabs, apply only that section (backend scope guard).
+- Cards/List view option everywhere (persisted), names wrap, uninstall duplicates merged across registry/Appx/winget with sources shown, sort + showing count.
+
+## 0.5.5 — 31 Dec 2026
+- ⭐ Post-Install tab in KirraWatch portal (Rasel): pick machine, install allowed apps / patch applications / uninstall detected apps (protected refused) / debloat / customise / Essential Eight / KirraSecure / Intune hash-enrol, Preview plan, admin + Confirm-it's-you step-up, push policy to agent (restore point first), progress/log result in Agent Actions + audit. Same policy/script as KirraRescue portable Post-Install.
+- KirraWatch Agent local web portal (tray double-click opens browser): SOP dashboard http://127.0.0.1:8782/ local-only no login — Dashboard, ⭐ Post-Install, Patch, Status, Log Viewer graphics + journal, Help -> About, Settings, theme selector, fixed status colours, floating dock, task/progress bar, beginner guides, loading skeleton/timeout/Retry, no browser popups. Agent executes server-pushed Post-Install and reports result.
+- Agent 0.5.5; Windows tray/EXE real proof still desktop test. Nothing published.
+
+## 0.5.4 — 31 Dec 2026
+- Login SOP standard applied (Rasel approved): password eye + strength on every password field, Essential Eight recommendation, fixed Good/Caution/Bad/Info status colours, Forgot password help, Continue with KirraNAS (SSO) hint, theme selector, favicon, confirm password on setup, in-app modal + recovery-codes copy/download/print. No browser alert/confirm/prompt popups.
+
+
+## Unreleased — Help → About standard (Rasel, 30 Dec 2026)
 - About card under Help (no separate About tab): version/build, GitHub
   repo + KirraSyncAU org, releases/updates, changelog, credit Rasel
   Mahmud founder/concept/project management + Ashi/Arizrah developers,
