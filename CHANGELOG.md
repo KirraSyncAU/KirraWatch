@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.2 — 31 Dec 2026
+- Fix agent local Post-Install on Windows (Rasel screenshot): failed
+  with 'charmap' codec can't encode '\u26a1' — generated
+  post-install.ps1 was written in Windows default cp1252 while the
+  plan summary contains emoji. Script now written UTF-8 with BOM
+  (PowerShell 5.1), console output set to UTF-8 in the generated
+  script, all agent file/subprocess I/O is explicit utf-8/replace,
+  tray + agent set PYTHONUTF8/PYTHONIOENCODING. Regression test
+  tests/test_utf8_postinstall.py.
+
 ## 0.6.1 — 31 Dec 2026
 - KirraWatch server Post-Install restructured (Rasel screenshot):
   left submenu with three separate segments — Install, Patch,

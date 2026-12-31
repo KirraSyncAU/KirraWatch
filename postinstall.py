@@ -211,7 +211,7 @@ def installed_apps(runner=None):
         if runner:
             return runner(cmd)
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
             return r.stdout or ""
         except Exception:
             return ""
@@ -344,7 +344,7 @@ def patchable_apps(runner=None):
     else:
         try:
             r = subprocess.run(["winget", "upgrade", "--accept-source-agreements"],
-                               capture_output=True, text=True, timeout=120)
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
             out = r.stdout or ""
         except Exception:
             out = ""
@@ -566,6 +566,8 @@ def script(policy=None, log_dir=""):
              "# Concept: Rasel Mahmud (KirraSyncAU). No install; log beside folder.",
              f"# Source: {p['source']}  Summary: {p['summary']}",
              "$ErrorActionPreference = 'Continue'",
+             "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()",
+             "$OutputEncoding = [System.Text.UTF8Encoding]::new()",
              "$logDir = if ($PSScriptRoot) { Join-Path $PSScriptRoot 'logs' } else { 'C:\\KirraRescue\\logs' }",
              "New-Item -ItemType Directory -Force -Path $logDir | Out-Null",
              "Start-Transcript -Path (Join-Path $logDir 'post-install.log') -Append | Out-Null",

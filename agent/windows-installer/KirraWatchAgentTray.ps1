@@ -22,6 +22,9 @@ if (-not $InstallDir) { $InstallDir = Split-Path $PSCommandPath -Parent }
 New-Item -ItemType Directory -Force $DataDir | Out-Null
 $logFile = Join-Path $DataDir "kirrawatch-agent-tray.log"
 trap { "$(Get-Date -Format o) $_" | Add-Content $logFile; continue }
+$env:PYTHONUTF8 = "1"
+$env:PYTHONIOENCODING = "utf-8"
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 if (-not $Config) {
   $Config = Join-Path $DataDir "kirrawatch-agent.json"
@@ -98,7 +101,7 @@ function Get-KirraIcon {
 }
 $notify = New-Object System.Windows.Forms.NotifyIcon
 $notify.Icon = Get-KirraIcon
-$notify.Text = "KirraWatch Agent v0.6.1"
+$notify.Text = "KirraWatch Agent v0.6.2"
 $notify.Visible = $true
 function Show-Msg($title, $text) {
   $notify.BalloonTipTitle = $title; $notify.BalloonTipText = $text
@@ -112,21 +115,21 @@ function Get-Status {
   catch { return "Agent $paused. Watch Agent portal (this PC): http://127.0.0.1:8782/ KirraWatch server portal: $portal not answering: $($_.Exception.Message)" }
 }
 function Show-About {
-  $v = try { & $exe --version } catch { "0.6.1" }
-  if (-not $v) { $v = "0.6.1" }
+  $v = try { & $exe --version } catch { "0.6.2" }
+  if (-not $v) { $v = "0.6.2" }
   $text = "KirraWatch Agent $v`nBuild: $v`n`nConcept, idea and project management - Rasel Mahmud (founder).`nDevelopers: Ashi and Arizrah.`nMIT (c) Rasel Mahmud. Copyright contact: KirraSyncAU@gmail.com`n`nGitHub: https://github.com/KirraSyncAU/KirraWatch`nKirraSyncAU: https://github.com/KirraSyncAU`nReleases / updates: https://github.com/KirraSyncAU/KirraWatch/releases`nChangelog: https://github.com/KirraSyncAU/KirraWatch/blob/main/CHANGELOG.md`nReport an issue: https://github.com/KirraSyncAU/KirraWatch/issues"
   [System.Windows.Forms.MessageBox]::Show($text, "About KirraWatch Agent") | Out-Null
 }
 function Copy-SysInfo {
-  $v = try { & $exe --version } catch { "0.6.1" }
-  if (-not $v) { $v = "0.6.1" }
+  $v = try { & $exe --version } catch { "0.6.2" }
+  if (-not $v) { $v = "0.6.2" }
   $info = "KirraWatch Agent $v`nBuild: $v`nComputer: $env:COMPUTERNAME`nWindows: $([System.Environment]::OSVersion.VersionString)`n(no passwords, tokens or secrets included)"
   [System.Windows.Forms.Clipboard]::SetText($info)
   Show-Msg "KirraWatch Agent" "System info copied (no passwords, tokens or secrets)."
 }
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $add = { param($label, $action) $i = $menu.Items.Add($label); $i.Add_Click($action); return $i }
-$verItem = $menu.Items.Add("KirraWatch Agent v0.6.1"); $verItem.Enabled = $false
+$verItem = $menu.Items.Add("KirraWatch Agent v0.6.2"); $verItem.Enabled = $false
 $menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator)) | Out-Null
 & $add "Status" { Show-Msg "KirraWatch Agent status" (Get-Status) } | Out-Null
 # Two different portals, labelled with where each one goes (Rasel):

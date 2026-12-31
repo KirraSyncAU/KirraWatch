@@ -4,7 +4,7 @@
      KirraWatchAgent-Portable.exe, never a build kit.
      One file per component with explicit GUIDs (WiX WIX0367 rule). -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="KirraWatch Agent" Manufacturer="KirraSyncAU" Version="0.6.1"
+  <Package Name="KirraWatch Agent" Manufacturer="KirraSyncAU" Version="0.6.2"
            UpgradeCode="3aeb2fd8-4162-45a1-90e8-0e0863464eda" Scope="perMachine">
     <MajorUpgrade DowngradeErrorMessage="A newer KirraWatch Agent is already installed." />
     <MediaTemplate EmbedCab="yes" />

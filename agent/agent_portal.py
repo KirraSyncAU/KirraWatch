@@ -17,6 +17,8 @@ Concept/founder/project management: Rasel Mahmud. Developers: Ashi,
 Arizrah. MIT. Copyright contact: KirraSyncAU@gmail.com
 """
 import json, os, platform, socket, ssl, subprocess, sys, threading, time
+os.environ.setdefault("PYTHONUTF8", "1")  # emoji plan text must never hit cp1252 (Rasel 31 Dec)
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 import urllib.error, urllib.parse, urllib.request, webbrowser
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -32,7 +34,7 @@ try:
 except Exception:
     _pi = None
 
-VERSION = "0.6.1"
+VERSION = "0.6.2"
 PORT = int(os.environ.get("KIRRAWATCH_AGENT_PORTAL_PORT", "8782"))
 HOST = os.environ.get("KIRRAWATCH_AGENT_PORTAL_HOST", "127.0.0.1")
 JOURNAL = os.path.join(agent.DATA_DIR, "kirrawatch-agent-portal-journal.jsonl")
@@ -44,7 +46,7 @@ def journal(action, plain, status="completed"):
            "action": action, "status": status, "plain": plain}
     try:
         os.makedirs(agent.DATA_DIR, exist_ok=True)
-        with open(JOURNAL, "a") as f:
+        with open(JOURNAL, "a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
     except Exception:
         pass
@@ -53,7 +55,7 @@ def journal(action, plain, status="completed"):
 
 def journal_list(limit=100):
     try:
-        rows = [json.loads(x) for x in open(JOURNAL) if x.strip()]
+        rows = [json.loads(x) for x in open(JOURNAL, encoding="utf-8", errors="replace") if x.strip()]
     except Exception:
         rows = []
     return list(reversed(rows[-limit:]))
@@ -64,7 +66,7 @@ def cfg_load():
     path = os.environ.get("KIRRA_AGENT_CONFIG") or agent.default_config()
     if os.path.exists(path):
         try:
-            cfg = json.load(open(path))
+            cfg = json.load(open(path, encoding="utf-8-sig"))
         except Exception:
             cfg = {}
     cfg.setdefault("server", "http://127.0.0.1:8767")
@@ -309,7 +311,7 @@ def save_app(body):
     try:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         tmp = path + ".tmp"
-        with open(tmp, "w") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2)
         try:
             os.chmod(tmp, 0o600)
@@ -355,7 +357,7 @@ def save_config(body):
     try:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         tmp = path + ".tmp"
-        with open(tmp, "w") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2)
         try:
             os.chmod(tmp, 0o600)
@@ -440,13 +442,13 @@ def run_job(job_id, policy):
         script = _pi.script(policy)
         path = os.path.join(agent.DATA_DIR, "post-install.ps1")
         os.makedirs(agent.DATA_DIR, exist_ok=True)
-        open(path, "w").write(script)
+        open(path, "w", encoding="utf-8-sig").write(script)  # PS5.1 needs BOM for emoji/UTF-8
         job.update(status="running", progress=30,
                    plain="Restore point + applying… admin (UAC) prompt on this PC.")
         ps = ("Start-Process powershell -Verb RunAs -Wait -ArgumentList "
               f"'-NoProfile -ExecutionPolicy Bypass -File \"{path}\"'")
         r = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
-                           capture_output=True, text=True, timeout=3600)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600)
         ok = r.returncode == 0
         job.update(status="completed" if ok else "failed", progress=100,
                    plain=("Post-Install finished. " if ok else "Post-Install failed. ")
@@ -811,7 +813,7 @@ class Handler(BaseHTTPRequestHandler):
                     plain = "Logs resumed."
                 else:
                     os.makedirs(agent.DATA_DIR, exist_ok=True)
-                    open(path, "w").write("{}")
+                    open(path, "w", encoding="utf-8").write("{}")
                     plain = "Logs paused — Resume to send again."
             except Exception as e:
                 return self._send(500, {"ok": False, "error": str(e)})

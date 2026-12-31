@@ -1,4 +1,4 @@
-# KirraWatch Agent — Windows BuildKit (0.6.1)
+# KirraWatch Agent — Windows BuildKit (0.6.2)
 
 Concept, idea and project management: Rasel Mahmud (founder).
 Developers: Ashi and Arizrah. MIT. Copyright contact:
@@ -6,8 +6,8 @@ KirraSyncAU@gmail.com. GitHub: https://github.com/KirraSyncAU/KirraWatch
 
 ## Build (Windows desktop)
 
-Unzip `KirraWatchAgent-Windows-BuildKit-0.6.1.zip`, open the
-`KirraWatchAgent-0.6.1` folder and double-click **`Build-All.cmd`**
+Unzip `KirraWatchAgent-Windows-BuildKit-0.6.2.zip`, open the
+`KirraWatchAgent-0.6.2` folder and double-click **`Build-All.cmd`**
 (at the top of the kit; it runs `agent\windows-installer\Build-All.cmd`).
 
 - Auto-elevates (Administrator prompt once).
@@ -16,13 +16,13 @@ Unzip `KirraWatchAgent-Windows-BuildKit-0.6.1.zip`, open the
   PyInstaller — no manual step. Progress + log:
   `downloads\build.log`. Fails loud with the log tail, never blank.
 - Outputs in `downloads\`:
-  - `KirraWatchAgent-Setup-0.6.1.exe` — Setup EXE installer
-  - `KirraWatchAgent-0.6.1.msi` — MSI installer
-  - `KirraWatchAgent-Portable-0.6.1.zip` — portable ZIP (unzip,
+  - `KirraWatchAgent-Setup-0.6.2.exe` — Setup EXE installer
+  - `KirraWatchAgent-0.6.2.msi` — MSI installer
+  - `KirraWatchAgent-Portable-0.6.2.zip` — portable ZIP (unzip,
     `Start-KirraWatchAgent.cmd`, tray + portal, no install/login)
   - `KirraWatchAgent-Portable.exe` — portable onefile EXE
     (double-click, UAC once, tray + browser, NO login)
-  - `SHA256SUMS-0.6.1.txt`
+  - `SHA256SUMS-0.6.2.txt`
 
 User downloads are Setup EXE / MSI / Portable only — never the BuildKit.
 

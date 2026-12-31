@@ -8,7 +8,7 @@
 ; http://127.0.0.1:8782/ (no login). Config/token in
 ; %ProgramData%\KirraWatchAgent\kirrawatch-agent.json, kept on upgrade.
 #define MyAppName "KirraWatch Agent"
-#define MyAppVersion "0.6.1"
+#define MyAppVersion "0.6.2"
 #define MyAppPublisher "KirraSyncAU"
 
 [Setup]

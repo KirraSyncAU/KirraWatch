@@ -19,6 +19,8 @@ Configure in the Watch Agent portal (tray -> Open Watch Agent portal
 Commands: --once --status --loop --tray (status GUI) --portal (local web portal) --install-plan
 """
 import argparse, getpass, hashlib, json, os, platform, re, shutil, socket, ssl
+os.environ.setdefault("PYTHONUTF8", "1")  # emoji plan text must never hit cp1252 (Rasel 31 Dec)
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 import subprocess, sys, time, urllib.request
 from datetime import datetime, timezone
 
@@ -41,7 +43,7 @@ def default_config():
 def run(cmd, timeout=20):
     try:
         r = subprocess.run(cmd, shell=isinstance(cmd, str), capture_output=True,
-                           text=True, timeout=timeout)
+                           text=True, encoding="utf-8", errors="replace", timeout=timeout)
         return (r.stdout or "") + (r.stderr or "")
     except Exception as e:
         return f"({e})"
@@ -57,14 +59,14 @@ def inventory():
     total, used, free = shutil.disk_usage(os.path.abspath(os.sep))
     mem = ""
     if platform.system() == "Linux":
-        for line in open("/proc/meminfo", errors="ignore"):
+        for line in open("/proc/meminfo", encoding="utf-8", errors="ignore"):
             if line.startswith("MemTotal"): mem = line.split()[1] + " kB"
     return {"hostname": socket.gethostname(), "os": platform.system(),
             "os_release": platform.release(), "os_version": platform.version()[:120],
             "arch": platform.machine(), "python": platform.python_version(),
             "user": getpass.getuser(), "ip": local_ip(),
             "disk_total_gb": round(total/1e9, 1), "disk_free_gb": round(free/1e9, 1),
-            "memory": mem, "agent_version": "0.6.1"}
+            "memory": mem, "agent_version": "0.6.2"}
 
 def patch_status():
     """Best-effort pending-update count. Honest: 'unknown' when the OS tool
@@ -116,7 +118,7 @@ def recent_logins():
 
 def fim_events(watch_files):
     """Hash watched files; report added/modified/deleted vs last run."""
-    try: state = json.load(open(STATE))
+    try: state = json.load(open(STATE, encoding="utf-8-sig"))
     except Exception: state = {}
     old = state.get("fim", {}); new = {}; events = []
     for path in watch_files or []:
@@ -133,7 +135,7 @@ def fim_events(watch_files):
             events.append({"kind": "fim", "severity": 3,
                            "message": f"Now watching file (baseline): {path}"})
     state["fim"] = new
-    try: json.dump(state, open(STATE, "w"), indent=2)
+    try: json.dump(state, open(STATE, "w", encoding="utf-8"), indent=2)
     except Exception: pass
     return events
 
@@ -154,11 +156,11 @@ def _scrub(text):
     return re.sub(r"(?i)\bBearer\s+[A-Za-z0-9._\-]{8,}", "Bearer ••••", t)[:4000]
 
 def _state():
-    try: return json.load(open(STATE))
+    try: return json.load(open(STATE, encoding="utf-8-sig"))
     except Exception: return {}
 
 def _save_state(state):
-    try: json.dump(state, open(STATE, "w"), indent=2)
+    try: json.dump(state, open(STATE, "w", encoding="utf-8"), indent=2)
     except Exception: pass
 
 def _os_event(os_kind, channel, code, subsystem, message, user="", record_id="", ts=""):
@@ -209,7 +211,7 @@ def collect_linux_os_logs(cfg, state):
         if os.path.exists(path):
             key = "offset:" + path; offset = int(state.get(key) or 0)
             try:
-                with open(path, errors="ignore") as f:
+                with open(path, encoding="utf-8", errors="ignore") as f:
                     f.seek(0, 2)
                     if offset > f.tell(): offset = 0
                     f.seek(offset); lines = f.readlines()[-limit:]
@@ -253,11 +255,11 @@ def collect_os_logs(cfg):
     return events[:int(cfg.get("os_logs_max_events", 200))]
 
 def _queue_load():
-    try: return json.load(open(QUEUE))
+    try: return json.load(open(QUEUE, encoding="utf-8-sig"))
     except Exception: return []
 
 def _queue_save(items):
-    try: json.dump(items[-1000:], open(QUEUE, "w"))
+    try: json.dump(items[-1000:], open(QUEUE, "w", encoding="utf-8"))
     except Exception: pass
 
 def _os_chunks(events, max_events=50, max_bytes=262144):
@@ -548,7 +550,7 @@ def collect(cfg):
             "nas_url": cfg.get("nas_url", ""),
             "kirra_apps": {k: {"url": (v or {}).get("url",""), "enabled": bool((v or {}).get("enabled"))} for k, v in (cfg.get("apps") or {}).items()},
             "agent_roles": ["watch","nas","deploy","rescue","secure","backup","cloud"],
-            "agent_version": "0.6.1",
+            "agent_version": "0.6.2",
             "interval_minutes": int(cfg.get("interval_minutes", 5)),
             "hostname": inv["hostname"], "ip": inv["ip"],
             "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -582,9 +584,9 @@ def notify_user(title, plain, technical=""):
            "title": title, "plain": plain, "technical": technical[:2000]}
     try:
         os.makedirs(DATA_DIR, exist_ok=True)
-        with open(os.path.join(DATA_DIR, "kirra-agent-notifications.jsonl"), "a") as f:
+        with open(os.path.join(DATA_DIR, "kirra-agent-notifications.jsonl"), "a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
-        with open(os.path.join(DATA_DIR, "kirrawatch-agent-portal-journal.jsonl"), "a") as f:
+        with open(os.path.join(DATA_DIR, "kirrawatch-agent-portal-journal.jsonl"), "a", encoding="utf-8") as f:
             f.write(json.dumps({"ts": row["ts"], "action": title,
                                 "status": "completed", "plain": plain,
                                 "technical": technical[:2000]}) + "\n")
@@ -612,7 +614,7 @@ def _reboot_needed(out=""):
         try:
             r = subprocess.run(["powershell", "-NoProfile", "-Command",
                 "Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending'"],
-                capture_output=True, text=True, timeout=15)
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
             return "True" in (r.stdout or "")
         except Exception:
             return False
@@ -630,7 +632,7 @@ def run_postinstall_command(cmd):
     try:
         os.makedirs(DATA_DIR,exist_ok=True)
         path=os.path.join(DATA_DIR,"post-install.ps1")
-        open(path,"w").write(script)
+        open(path,"w",encoding="utf-8-sig").write(script)  # PS5.1 BOM
         _pol=(cmd.get("policy") or (cmd.get("payload") or {}).get("policy") or {})
         _who=cmd.get("requested_by") or _pol.get("requested_by") or "KirraWatch admin"
         _apps=[a.get("name") or a.get("id") for a in (_pol.get("patch_pick") or [])] or (["ALL apps"] if _pol.get("patch_apps") else [])
@@ -642,7 +644,7 @@ def run_postinstall_command(cmd):
                     + " Restore point first. You can keep working.",
                     f"command_id={cmd.get('id')} scope={_scope} who={_who} apps={_apps}")
         r=subprocess.run(["powershell","-NoProfile","-ExecutionPolicy","Bypass",
-                          "-File",path],capture_output=True,text=True,timeout=3600)
+                          "-File",path],capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=3600)
         ok=r.returncode==0
         out=(r.stdout or "")+(r.stderr or "")
         scope=((cmd.get("policy") or {}).get("scope") or
@@ -766,7 +768,7 @@ def main():
                     help="print SAMPLE Windows Update/winget dry-run plan (mock, patches nothing)")
     a = ap.parse_args()
     if a.version:
-        print("Kirra Agent 0.6.1"); return
+        print("Kirra Agent 0.6.2"); return
     if a.windows_patch_plan:
         total, used, free = shutil.disk_usage(os.path.abspath(os.sep))
         print(json.dumps({"sample": True, "device": socket.gethostname(),
@@ -783,7 +785,7 @@ def main():
         print(APPS_PLAN); return
     cfg = {}
     if os.path.exists(a.config):
-        cfg = json.load(open(a.config))
+        cfg = json.load(open(a.config, encoding="utf-8-sig"))
     if a.server: cfg["server"] = a.server
     if a.token: cfg["token"] = a.token
     if a.nas_url: cfg["nas_url"] = a.nas_url

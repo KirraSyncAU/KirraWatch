@@ -10,6 +10,8 @@ Concept/founder/project management: Rasel Mahmud. Developers: Ashi,
 Arizrah. MIT. Copyright contact: KirraSyncAU@gmail.com
 """
 import os, shutil, subprocess, sys, time, urllib.request, webbrowser
+os.environ.setdefault("PYTHONUTF8", "1")  # emoji plan text must never hit cp1252 (Rasel 31 Dec)
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -57,7 +59,7 @@ def main():
         import kirrawatch_agent
         kirrawatch_agent.main()
         return
-    print("KirraWatch Agent portable 0.6.1")
+    print("KirraWatch Agent portable 0.6.2")
     print("No install, no login. Local portal only: " + PORTAL)
     print("Config/state: %ProgramData%\\KirraWatchAgent "
           "(server + token set in portal Settings / server Integrations)")
