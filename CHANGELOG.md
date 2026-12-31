@@ -10,6 +10,11 @@
   they remain in KirraRescue / KirraDeploy / agent-local Post-Install.
 - Machine picker + restore point retained; Essential Eight / Intune
   shown in Install segment only.
+- Agent local portal Patch Applications / Remove Apps blank fix:
+  tab remap before toggle, patch pick list (search/select/count/
+  Patch ALL), remove search/count, loading skeleton, 60s timeout,
+  plain error + Retry/Rescan, installed-apps cache, robust Windows
+  registry detection (list-args PowerShell, JSON extract).
 
 ## 0.6.0 — 31 Dec 2026
 - Fix: agent portal refused to connect from tray. `agent_portal.main()`

@@ -410,7 +410,7 @@ def winget_ids():
     """Real winget ids from `winget list` (Windows only, best effort)."""
     if platform.system()!="Windows" or not shutil.which("winget"): return {}
     try:
-        out=run(["winget","list","--accept-source-agreements","--disable-interactivity"],120)
+        out=run(["winget","list","--accept-source-agreements","--disable-interactivity"],45)
     except Exception:
         return {}
     return parse_winget_list(out)
@@ -425,7 +425,9 @@ def collect_installed_apps(cfg=None):
                 "'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue | "
                 "Where-Object {$_.DisplayName} | Select-Object DisplayName,Publisher,DisplayVersion,"
                 "EstimatedSize,InstallDate,InstallLocation,UninstallString | ConvertTo-Json -Compress")
-            rows=json.loads(run('powershell -NoProfile -Command "%s"'%ps.replace('"','\\"'),90) or "[]")
+            out=run(["powershell","-NoProfile","-NonInteractive","-Command",ps],90)
+            start=out.find("["); end=out.rfind("]")
+            rows=json.loads(out[start:end+1]) if start>=0 and end>start else []
             if isinstance(rows,dict): rows=[rows]
             for r in rows or []:
                 name=str(r.get("DisplayName") or "").strip()

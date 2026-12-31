@@ -84,5 +84,14 @@ class AgentPortal(unittest.TestCase):
             '"Open KirraWatch server portal ($(Get-Portal))"', tray)
 
 
+
+    def test_patch_remove_tabs_not_blank(self):
+        src=open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),"agent","agent_portal.py"),errors="ignore").read()
+        # remap patchapps/removeapps BEFORE toggling tabs (blank bug)
+        self.assertLess(src.index("window._piScope=id=='patchapps'"),
+                        src.index("document.querySelectorAll('.tab')"))
+        for m in ["piPatchCard","piPatchList","pi-patchpick","Rescan apps",
+                  "Detecting installed apps","piPatchSelect","apps_plain"]:
+            self.assertIn(m,src)
 if __name__ == "__main__":
     unittest.main()

@@ -394,9 +394,14 @@ def status_payload():
             "portal": f"http://127.0.0.1:{PORT}/"}
 
 
-def postinstall_catalogue():
+_PI_CACHE = {"at": 0, "cat": None}
+
+
+def postinstall_catalogue(refresh=False):
     if not _pi:
         return {"ok": False, "error": "postinstall module missing beside agent"}
+    if not refresh and _PI_CACHE["cat"] and time.time() - _PI_CACHE["at"] < 300:
+        return _PI_CACHE["cat"]
     cat = _pi.catalogue()
     cat["guide"] = ["Post-Install on THIS PC: install allowed apps, patch, "
                     "uninstall (protected refused), debloat, customise, "
@@ -414,6 +419,12 @@ def postinstall_catalogue():
          "publisher": a.get("publisher", ""), "version": a.get("version", ""),
          "protected": _pi.is_protected(a["name"], a.get("winget_id", "")),
          "category": _pi.categorise(a["name"])} for a in apps]
+    cat["installed_count"] = len(cat["installed_apps"])
+    cat["apps_plain"] = (f"{len(apps)} installed app(s) detected on this PC."
+                         if apps else
+                         "No installed apps detected yet — press Rescan apps. "
+                         "On Windows this reads the registry + winget list.")
+    _PI_CACHE.update(at=time.time(), cat=cat)
     return cat
 
 
@@ -499,8 +510,9 @@ main{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px;padding:14p
 <label><input type=checkbox id=piPatch> Patch all apps</label>
 <label>Essential Eight <select id=piE8><option value=0>Off</option><option value=1>ML1</option><option value=2 selected>ML2</option><option value=3>ML3</option></select></label>
 <label>Intune <select id=piIntune><option value=skip>Skip</option><option value=hash>Hash CSV</option><option value=enrol>Enrol guide</option></select></label></p>
-<div class=grid><div class=card id=piInstallCard><h4>Install allowed apps</h4><div id=piInstall></div></div>
-<div class=card id=piUninstallCard><h4>🗑 Remove detected apps</h4><input id=piSearch placeholder="Search apps…"><div id=piUninstall></div></div></div>
+<div class=grid><div class=card id=piInstallCard><h4>Install allowed apps</h4><div id=piInstall><div class=skel></div><p class=muted>Loading allowed apps…</p></div></div>
+<div class=card id=piUninstallCard><h4>🗑 Remove detected apps</h4><p><input id=piSearch placeholder="Search apps…"> <button class=btn onclick="loadPI(true)">↻ Rescan apps</button> <span id=piUnCount class=muted></span></p><div id=piUninstall><div class=skel></div><p class=muted>Detecting installed apps on this PC…</p></div></div>
+<div class=card id=piPatchCard style="display:none"><h4>🩹 Patch applications</h4><p class=muted>Tick apps to patch, or Patch ALL. Preview, tick confirm, Apply — restore point first, popup + log on this PC.</p><p><label><input type=checkbox id=piPatchAll> Patch ALL apps (winget upgrade --all)</label></p><p><input id=piPatchSearch placeholder="Search installed apps…"> <button class=btn onclick="piPatchSelect(true)">Select all shown</button> <button class=btn onclick="piPatchSelect(false)">Select none</button> <button class=btn onclick="loadPI(true)">↻ Rescan apps</button> <span id=piPatchCount class=muted></span></p><div id=piPatchList><div class=skel></div><p class=muted>Detecting installed apps on this PC…</p></div></div></div>
 <p><button class=btn onclick=piPreview()>Preview plan</button> <span id=piMsg class=muted></span></p><div id=piPlan></div>
 <p><label><input type=checkbox id=piConfirm> I previewed this exact plan</label>
 <button class=btn onclick=piApply()>Apply on this PC</button></p><div id=piJob></div></div></section>
@@ -554,20 +566,23 @@ main{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px;padding:14p
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const TABS=[['dashboard','Dashboard'],['postinstall','⭐ Post-Install'],['patchapps','🩹 Patch Applications'],['removeapps','🗑 Remove Apps'],['patch','Patch'],['status','Status'],['logs','Log Viewer'],['help','Help'],['settings','⚙ Configuration']];
 const SUBS={settings:[['⭐ Configuration guide','cfgGuideCard'],['👁 KirraWatch connection','cfgWatchCard'],['🗄 KirraNAS connection','cfgNasCard'],['🧩 All Kirra app roles','cfgAppsCard'],['💾 Save + heartbeat','cfgSaveCard']],
-postinstall:[['⭐ Post-Install','t-postinstall'],['🩹 Patch Applications',''],['🗑 Remove Apps','']],
+postinstall:[['⭐ Post-Install','t-postinstall'],['🩹 Patch Applications','__patchapps'],['🗑 Remove Apps','__removeapps']],
 dashboard:[['⭐ Dashboard','t-dashboard'],['⚙ Configuration',''],['⭐ Post-Install','']]};
 nav.innerHTML=TABS.map(t=>'<button data-t='+t[0]+' onclick="show(\''+t[0]+'\')">'+t[1]+'</button>').join('');
-function show(id){document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.id=='t-'+id));
- document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==id));
+function show(id){const navId=id;
+ if(id=='patchapps'||id=='removeapps'){window._piScope=id=='patchapps'?'patch':'remove';id='postinstall'}
+ else if(id=='postinstall'&&!window._piKeepScope){window._piScope=''}
+ document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.id=='t-'+id));
+ document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==navId));
  const subs=SUBS[id];
  submenu.innerHTML='<b>'+esc((TABS.find(t=>t[0]==id)||[])[1]||id)+'</b>'+(subs?subs.map((s,i)=>'<button onclick="subGo(\''+s[1]+'\')">'+(i==0?'⭐ ':'')+esc(s[0].replace('⭐ ',''))+'</button>').join(''):TABS.map(t=>'<button onclick="show(\''+t[0]+'\')">'+(t[0]==id?'⭐ ':'')+t[1]+'</button>').join(''));
- if(id=='patchapps'||id=='removeapps'){window._piScope=id=='patchapps'?'patch':'remove';id='postinstall'}else if(id=='postinstall'&&!window._piKeepScope){window._piScope=''} if(id=='postinstall'){loadPI().then(()=>piScopeApply())} if(id=='logs')loadLogs(); if(id=='settings')loadConfig(); if(id=='dashboard'||id=='status'||id=='patch')loadStatus();}
-function subGo(el){if(!el){return}const x=document.getElementById(el);if(x)x.scrollIntoView({behavior:'smooth'})}
+ if(id=='postinstall'){loadPI().then(()=>piScopeApply())} if(id=='logs')loadLogs(); if(id=='settings')loadConfig(); if(id=='dashboard'||id=='status'||id=='patch')loadStatus();}
+function subGo(el){if(!el){return}if(el.startsWith('__')){show(el.slice(2));return}const x=document.getElementById(el);if(x)x.scrollIntoView({behavior:'smooth'})}
 function setTheme(v){localStorage.setItem('kirra-theme',v);
  const th={purple:['#17102b','#f4f1ff'],dark:['#111','#eee'],light:['#f6f3ff','#241a45'],midnight:['#050510','#e8e8ff'],teal:['#062a2a','#e6fff8']}[v]||['#17102b','#f4f1ff'];
  document.body.style.setProperty('--bg',th[0]);document.body.style.setProperty('--tx',th[1]);}
 theme.value=localStorage.getItem('kirra-theme')||'purple';setTheme(theme.value);
-async function getj(u){const c=new AbortController();const t=setTimeout(()=>c.abort(),12000);
+async function getj(u,ms){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms||12000);
  try{const r=await fetch(u,{signal:c.signal});return await r.json()}finally{clearTimeout(t)}}
 async function postj(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});return r.json()}
 let _st=null;
@@ -588,18 +603,36 @@ let _pi=null;
 function piForm(){const inst=[],un=[];
  document.querySelectorAll('.pi-inst:checked').forEach(c=>inst.push({id:c.value,name:c.dataset.name}));
  document.querySelectorAll('.pi-un:checked').forEach(c=>un.push({id:c.value,name:c.dataset.name,protected:false}));
+ const pick=[];document.querySelectorAll('.pi-patchpick:checked').forEach(c=>pick.push({id:c.value,name:c.dataset.name}));
  return {restore_point:piRestore.checked,debloat:piDebloat.checked?undefined:{enabled:false},
   customize:piCustom.checked?undefined:{optimize:[],appearance:[],drivers:[]},
   kirrasecure:piSecure.checked?undefined:{enabled:false},
-  essential8:{level:parseInt(piE8.value)},intune:piIntune.value,install:inst,uninstall:un,patch_apps:piPatch.checked,scope:window._piScope||undefined};}
-function piRenderUn(){const q=(piSearch.value||'').toLowerCase();
- const seen=new Set();const apps=((_pi||{}).installed_apps||[]).filter(a=>{const k=a.name.toLowerCase().replace(/[^a-z0-9]/g,'');if(seen.has(k))return false;seen.add(k);return !q||a.name.toLowerCase().includes(q)});
- piUninstall.innerHTML=apps.length?apps.slice(0,200).map(a=>'<label style="display:block"><input type=checkbox class=pi-un value="'+esc(a.id)+'" data-name="'+esc(a.name)+'" '+(a.protected?'disabled':'')+'> '+esc(a.name)+' <small class=muted>'+esc(a.category)+(a.protected?' · protected — refused':'')+'</small></label>').join(''):'<p class=muted>No detected apps.</p>';}
-async function loadPI(){if(_pi)return;try{_pi=await getj('/api/postinstall');
- piGuide.innerHTML='<ol>'+(_pi.guide||[]).map(g=>'<li>'+esc(g)+'</li>').join('')+'</ol>';
- piInstall.innerHTML=(_pi.allowed_apps||[]).map(a=>'<label style="display:block"><input type=checkbox class=pi-inst value="'+esc(a.id)+'" data-name="'+esc(a.name)+'" '+(a.default?'checked':'')+'> '+esc(a.name)+' <small class=muted>'+esc(a.category)+'</small></label>').join('');
- piSearch.oninput=piRenderUn;piRenderUn();
- }catch(e){piGuide.innerHTML='Could not load. <button class=btn onclick="_pi=null;loadPI()">Retry</button>'}}
+  essential8:{level:parseInt(piE8.value)},intune:piIntune.value,install:inst,uninstall:un,patch_apps:(window._piScope=='patch'?document.getElementById('piPatchAll').checked:piPatch.checked),patch_pick:pick,scope:window._piScope||undefined};}
+function piApps(){const seen=new Set();return ((_pi||{}).installed_apps||[]).filter(a=>{const k=a.name.toLowerCase().replace(/[^a-z0-9]/g,'');if(seen.has(k))return false;seen.add(k);return true})}
+function piRenderUn(){const q=(piSearch.value||'').toLowerCase();const all=piApps();
+ const apps=all.filter(a=>!q||a.name.toLowerCase().includes(q));
+ piUnCount.textContent='showing '+Math.min(apps.length,200)+' of '+all.length+' detected';
+ piUninstall.innerHTML=apps.length?apps.slice(0,200).map(a=>'<label style="display:block;overflow-wrap:anywhere"><input type=checkbox class=pi-un value="'+esc(a.id)+'" data-name="'+esc(a.name)+'" '+(a.protected?'disabled':'')+'> '+esc(a.name)+' <small class=muted>'+esc(a.version||'')+' · '+esc(a.category)+(a.protected?' · protected — refused':'')+'</small></label>').join('')
+ :'<p class=muted>'+esc((_pi||{}).apps_plain||'No detected apps.')+'</p><p><button class=btn onclick="loadPI(true)">↻ Rescan apps</button></p>';}
+function piRenderPatch(){const q=(piPatchSearch.value||'').toLowerCase();const all=piApps();
+ const apps=all.filter(a=>!q||a.name.toLowerCase().includes(q));
+ piPatchList.innerHTML=apps.length?apps.slice(0,300).map(a=>'<label style="display:block;overflow-wrap:anywhere"><input type=checkbox class=pi-patchpick value="'+esc(a.id)+'" data-name="'+esc(a.name)+'" onchange="piPatchCountFn()"> '+esc(a.name)+' <small class=muted>'+esc(a.id)+' · '+esc(a.version||'')+' · '+esc(a.category)+'</small></label>').join('')
+ :'<p class=muted>'+esc((_pi||{}).apps_plain||'No detected apps.')+'</p><p><button class=btn onclick="loadPI(true)">↻ Rescan apps</button></p>';
+ piPatchCountFn();}
+function piPatchCountFn(){const n=document.querySelectorAll('.pi-patchpick:checked').length;
+ piPatchCount.textContent=n+' selected · '+piApps().length+' detected';}
+function piPatchSelect(v){document.querySelectorAll('.pi-patchpick').forEach(c=>c.checked=v);piPatchCountFn();}
+async function loadPI(refresh){if(_pi&&!refresh)return;
+ piGuide.innerHTML='<div class=skel></div><p class=muted>Detecting installed apps on this PC (registry + winget)…</p>';
+ piInstall.innerHTML='<div class=skel></div>';piUninstall.innerHTML='<div class=skel></div>';piPatchList.innerHTML='<div class=skel></div>';
+ try{_pi=await getj('/api/postinstall'+(refresh?'?refresh=1':''),60000);
+  if(!_pi||_pi.ok===false)throw new Error((_pi&&_pi.error)||'empty response');
+  piGuide.innerHTML='<ol>'+(_pi.guide||[]).map(g=>'<li>'+esc(g)+'</li>').join('')+'</ol><p class=muted>'+esc(_pi.apps_plain||'')+(_pi.apps_error?' Error: '+esc(_pi.apps_error):'')+'</p>';
+  piInstall.innerHTML=(_pi.allowed_apps||[]).map(a=>'<label style="display:block;overflow-wrap:anywhere"><input type=checkbox class=pi-inst value="'+esc(a.id)+'" data-name="'+esc(a.name)+'" '+(a.default?'checked':'')+'> '+esc(a.name)+' <small class=muted>'+esc(a.category)+'</small></label>').join('')||'<p class=muted>No allowed apps in catalogue.</p>';
+  piSearch.oninput=piRenderUn;piPatchSearch.oninput=piRenderPatch;piRenderUn();piRenderPatch();
+ }catch(e){_pi=null;const msg='Could not load installed apps ('+esc(e.name=='AbortError'?'timed out after 60s':e.message)+'). The agent portal is still running — Retry, or Rescan.';
+  piGuide.innerHTML='<p>'+msg+'</p><p><button class=btn onclick="loadPI(true)">↻ Retry / Rescan apps</button></p>';
+  piInstall.innerHTML='<p class=muted>'+msg+'</p>';piUninstall.innerHTML='<p class=muted>'+msg+'</p>';piPatchList.innerHTML='<p class=muted>'+msg+'</p>';}}
 async function piPreview(){const d=await postj('/api/postinstall/preview',{form:piForm()});
  piPlan.innerHTML='<div class=card><h4>Preview — nothing applied yet</h4><ol>'+(d.steps||[]).map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol></div>';
  piMsg.textContent='Preview ready — tick confirm, Apply.';}
@@ -610,10 +643,12 @@ async function piPoll(id){const d=await getj('/api/job?id='+id);
  piJob.innerHTML='<div class=card><span class="pill '+(d.status=='completed'?'good':d.status=='failed'?'bad':'info')+'">'+esc(d.status)+'</span> '+esc(d.plain||'')+'<div class=bar><i style="width:'+esc(d.progress||0)+'%"></i></div></div>';
  taskBar.style.width=(d.progress||0)+'%';taskStatus.textContent=d.plain||d.status;
  if(d.status=='running'||d.status=='pending')setTimeout(()=>piPoll(id),2000);}
-function piScopeApply(){const sc=window._piScope||'';const ic=document.getElementById('piInstallCard'),uc=document.getElementById('piUninstallCard');
+function piScopeApply(){const sc=window._piScope||'';const ic=document.getElementById('piInstallCard'),uc=document.getElementById('piUninstallCard'),pc=document.getElementById('piPatchCard');
  if(ic)ic.style.display=(sc=='patch'||sc=='remove')?'none':'';
  if(uc)uc.style.display=sc=='patch'?'none':'';
- if(sc=='patch')piPatch.checked=true;}
+ if(pc)pc.style.display=sc=='patch'?'':'none';
+ piMsg.textContent=sc=='patch'?'Patch only — tick apps or Patch ALL, Preview, Apply.':sc=='remove'?'Remove only — tick apps, Preview, Apply.':'';
+ if(sc=='patch')piRenderPatch();if(sc=='remove')piRenderUn();}
 function setKirraView(v){v=(v=='list')?'list':'cards';document.body.dataset.view=v;try{localStorage.setItem('kirra-view',v)}catch(e){}}
 try{setKirraView(localStorage.getItem('kirra-view')||'cards')}catch(e){}
 function piPatchNow(){show('patchapps')}
@@ -680,7 +715,8 @@ class Handler(BaseHTTPRequestHandler):
         if u == "/api/config":
             return self._send(200, config_payload())
         if u == "/api/postinstall":
-            return self._send(200, postinstall_catalogue())
+            return self._send(200, postinstall_catalogue(
+                refresh="refresh=1" in self.path))
         if u == "/api/logs":
             return self._send(200, {"ok": True, "logs": journal_list()})
         if u == "/api/job":
