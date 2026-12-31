@@ -13,6 +13,9 @@
   Watch patch/Post-Install unchanged; other roles status/heartbeat
   + scoped commands as each server enables them.
 - Installer kills old tray/agent before upgrade (Inno + MSI).
+- OS logs: 50-event/~256KB batches, message truncation, per-batch
+  retry 2/5/15s, partial-progress queue (deduped), exponential
+  backoff 1/5/25/30min, plain sent/queued status (WinError 10053 fix).
 
 
 ## 0.5.9 — 31 Dec 2026

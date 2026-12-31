@@ -260,29 +260,95 @@ def _queue_save(items):
     try: json.dump(items[-1000:], open(QUEUE, "w"))
     except Exception: pass
 
-def send_os_logs(cfg, events=None):
-    """POST to /api/agent/os-logs; offline queue (capped 1000) on failure."""
+def _os_chunks(events, max_events=50, max_bytes=262144):
+    """Split OS logs into small batches (Rasel log 31 Dec: 223 events in
+    one payload -> WinError 10053 connection aborted, endless retry).
+    50 events / ~256KB per POST, long messages truncated."""
+    chunk, size = [], 0
+    for ev in events:
+        ev = dict(ev)
+        if len(str(ev.get("message", ""))) > 2000:
+            ev["message"] = str(ev["message"])[:2000] + " …[truncated]"
+        n = len(json.dumps(ev).encode())
+        if chunk and (len(chunk) >= max_events or size + n > max_bytes):
+            yield chunk; chunk, size = [], 0
+        chunk.append(ev); size += n
+    if chunk:
+        yield chunk
+
+def send_os_logs(cfg, events=None, _sleep=time.sleep):
+    """POST /api/agent/os-logs in small batches with retry/backoff.
+    Partial progress kept: only unsent events stay queued (cap 1000,
+    deduped). Failure sets exponential next-retry in state so the loop
+    does not hammer an unreachable/aborting server."""
+    state = _state()
+    now = time.time()
+    if events is None and float(state.get("os_logs_next_retry_at") or 0) > now:
+        queued = _queue_load()
+        wait = int(float(state["os_logs_next_retry_at"]) - now)
+        return {"ok": False, "queued": len(queued), "backoff_seconds": wait,
+                "plain": f"OS logs backing off — {len(queued)} event(s) queued, "
+                         f"next retry in ~{max(1, wait // 60)} min. Heartbeat/inventory unaffected."}
     queued = _queue_load()
-    batch = (queued + list(events if events is not None else collect_os_logs(cfg)))[:1000]
-    if not batch: return {"ok": True, "stored": 0, "plain": "No new OS log events."}
+    seen, batch_all = set(), []
+    for ev in queued + list(events if events is not None else collect_os_logs(cfg)):
+        key = (str(ev.get("channel", "")), str(ev.get("record_id", "")),
+               str(ev.get("ts", "")), str(ev.get("message", ""))[:80])
+        if key in seen:
+            continue
+        seen.add(key); batch_all.append(ev)
+    batch_all = batch_all[-1000:]
+    if not batch_all:
+        return {"ok": True, "stored": 0, "plain": "No new OS log events."}
     url = cfg["server"].rstrip("/") + "/api/agent/os-logs"
-    if url.startswith("http://"):
-        print("WARNING: http (no TLS) — trusted LAN only.", file=sys.stderr)
     ctx = ssl.create_default_context(cafile=cfg.get("ca_bundle") or None) if cfg.get("verify_tls", True) else ssl._create_unverified_context()
-    payload = {"device": socket.gethostname(),
-               "os": {"Windows": "windows", "Linux": "linux", "Darwin": "macos"}.get(platform.system(), "other"),
-               "events": batch}
-    req = urllib.request.Request(url, data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "X-KirraWatch-Token": cfg.get("token", "")})
-    try:
-        with urllib.request.urlopen(req, timeout=20, context=ctx) as r:
-            resp = json.loads(r.read() or b"{}")
-        _queue_save([])
-        return resp
-    except Exception as e:
-        _queue_save(batch)
-        return {"ok": False, "queued": len(batch), "error": str(e),
-                "plain": f"KirraWatch unreachable — {len(batch)} OS log event(s) queued offline, will retry."}
+    sent, batches, last_err = 0, 0, ""
+    remaining = list(batch_all)
+    for chunk in _os_chunks(batch_all,
+                            int(cfg.get("os_logs_batch_events", 50)),
+                            int(cfg.get("os_logs_batch_bytes", 262144))):
+        payload = {"device": socket.gethostname(),
+                   "os": {"Windows": "windows", "Linux": "linux", "Darwin": "macos"}.get(platform.system(), "other"),
+                   "events": chunk}
+        data = json.dumps(payload).encode()
+        ok = False
+        for attempt, delay in enumerate((0, 2, 5, 15)):
+            if delay:
+                _sleep(delay)
+            try:
+                req = urllib.request.Request(url, data=data,
+                    headers={"Content-Type": "application/json",
+                             "X-KirraWatch-Token": cfg.get("token", "")})
+                with urllib.request.urlopen(req, timeout=30, context=ctx) as r:
+                    json.loads(r.read() or b"{}")
+                ok = True; break
+            except Exception as e:
+                last_err = str(e)
+        if not ok:
+            break
+        sent += len(chunk); batches += 1
+        remaining = remaining[len(chunk):]
+        _queue_save(remaining)  # partial progress survives a crash
+    if remaining:
+        fails = int(state.get("os_logs_fail_count") or 0) + 1
+        backoff = min(1800, 60 * (5 ** min(fails - 1, 3)))  # 1m,5m,25m,30m cap
+        state["os_logs_fail_count"] = fails
+        state["os_logs_next_retry_at"] = now + backoff
+        _save_state(state); _queue_save(remaining)
+        return {"ok": False, "sent": sent, "batches": batches,
+                "queued": len(remaining), "error": last_err,
+                "backoff_seconds": backoff,
+                "plain": (f"OS logs: {sent} sent in {batches} batch(es), "
+                          f"{len(remaining)} queued — server connection "
+                          f"aborted/unreachable ({last_err}). Retrying in "
+                          f"~{max(1, backoff // 60)} min, smaller batches. "
+                          "Heartbeat/inventory still working.")}
+    state["os_logs_fail_count"] = 0
+    state.pop("os_logs_next_retry_at", None)
+    _save_state(state); _queue_save([])
+    return {"ok": True, "stored": sent, "sent": sent, "batches": batches,
+            "queued": 0,
+            "plain": f"OS logs sent: {sent} event(s) in {batches} small batch(es)."}
 
 OS_LOGS_PLAN = """KirraWatch OS Logs — capability by OS (honest)
 Windows: LIVE agent capture — Security/System/Application/Setup/PowerShell/

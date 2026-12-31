@@ -53,3 +53,30 @@ class OneKirraAgent(unittest.TestCase):
         self.fail("portal did not become healthy")
 if __name__ == "__main__":
     unittest.main()
+
+class OsLogBatching(unittest.TestCase):
+    def test_chunks_223_events_small(self):
+        import kirrawatch_agent as agent
+        evs=[{"channel":"System","record_id":str(i),"message":"x"*500} for i in range(223)]
+        chunks=list(agent._os_chunks(evs))
+        self.assertTrue(all(len(c)<=50 for c in chunks))
+        self.assertEqual(sum(len(c) for c in chunks),223)
+        self.assertGreaterEqual(len(chunks),5)
+    def test_partial_progress_and_backoff(self):
+        import kirrawatch_agent as agent, unittest.mock as mock
+        evs=[{"channel":"System","record_id":str(i),"message":"m"} for i in range(120)]
+        calls={"n":0}
+        class R:
+            def __enter__(self): return self
+            def __exit__(self,*a): return False
+            def read(self): return b'{"ok":true}'
+        def flaky(req,timeout=30,context=None):
+            calls["n"]+=1
+            if calls["n"]>1: raise ConnectionAbortedError(10053,"aborted")
+            return R()
+        with tempfile.TemporaryDirectory() as d:
+            agent.QUEUE=os.path.join(d,"q.json"); agent.STATE=os.path.join(d,"s.json")
+            with mock.patch.object(agent.urllib.request,"urlopen",flaky):
+                r=agent.send_os_logs({"server":"http://127.0.0.1:8767","token":"t"},events=evs,_sleep=lambda s:None)
+            self.assertEqual(r["sent"],50); self.assertEqual(r["queued"],70)
+            self.assertIn("backing off",agent.send_os_logs({"server":"http://x"})["plain"])
