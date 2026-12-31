@@ -4013,7 +4013,7 @@ def pending_agent_commands(store, device):
                              "AND status='sent' AND sent_at!='' AND sent_at<?",(device.casefold(),cutoff))
             store.db.commit()
     except Exception: pass
-    rows=store.query("SELECT id,kind,created,payload FROM agent_commands WHERE device_key=? "
+    rows=store.query("SELECT id,kind,created,payload,requested_by FROM agent_commands WHERE device_key=? "
                      "AND status='pending' ORDER BY id",(device.casefold(),))
     if rows:
         now=datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -4038,7 +4038,7 @@ def complete_agent_command(store, command_id, device, result=None):
         store.db.commit()
     if cur.rowcount and isinstance(result,dict) and result:
         ok=bool(result.get("ok",True))
-        rows=store.query("SELECT payload FROM agent_commands WHERE id=?",(int(command_id or 0),))
+        rows=store.query("SELECT payload,requested_by FROM agent_commands WHERE id=?",(int(command_id or 0),))
         try: payload=json.loads(rows[0].get("payload") or "{}") if rows else {}
         except Exception: payload={}
         is_patch=(payload.get("policy") or {}).get("scope")=="patch"
@@ -4046,11 +4046,15 @@ def complete_agent_command(store, command_id, device, result=None):
         label="Patch machine" if is_patch else "Post-Install"
         log_agent_action(store,device,action,"completed" if ok else "failed",
             label+" finished: "+str(result.get("plain") or result.get("summary") or ("done" if ok else "failed"))[:220],
-            actor=str(result.get("actor") or "agent"),sample=False,
+            actor=str((rows[0].get("requested_by") if rows else "") or result.get("actor") or "agent"),sample=False,
             detail={"command_id":int(command_id or 0),"result":result,
+                    "who_sent":(rows[0].get("requested_by") if rows else "") or result.get("actor",""),
+                    "apps":result.get("apps") or [a.get("name") or a.get("id") for a in ((payload.get("policy") or {}).get("patch_pick") or [])],
+                    "reboot_needed":bool(result.get("reboot_needed")),
+                    "technical":str(result.get("technical") or "")[-2000:],
                     "policy_summary":(payload.get("policy") or {}).get("summary","")})
-        audit(store,str(result.get("actor") or "agent"),action+".result",
-              f"device={device} command={int(command_id or 0)} ok={ok}")
+        audit(store,str((rows[0].get("requested_by") if rows else "") or result.get("actor") or "agent"),action+".result",
+              f"device={device} command={int(command_id or 0)} ok={ok} reboot_needed={bool(result.get('reboot_needed'))} apps={result.get('apps') or []}")
     return {"ok":bool(cur.rowcount),"command_id":int(command_id or 0)}
 
 # --- Post-Install tab (Rasel 31 Dec 2026): same policy as KirraRescue

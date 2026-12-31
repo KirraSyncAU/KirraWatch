@@ -16,6 +16,9 @@
 - OS logs: 50-event/~256KB batches, message truncation, per-batch
   retry 2/5/15s, partial-progress queue (deduped), exponential
   backoff 1/5/25/30min, plain sent/queued status (WinError 10053 fix).
+- Patch/install/remove commands: Windows toast + tray balloon on
+  start, done/failed, reboot-needed; plain+technical log in agent
+  Log Viewer and server Agent Actions/audit (who sent, apps, result).
 
 
 ## 0.5.9 — 31 Dec 2026

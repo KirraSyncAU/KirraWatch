@@ -190,8 +190,25 @@ if ($Open) { Open-LocalPortal }
 # Re-assert like KirraBackup timer: if tray started before Explorer/taskbar
 # was ready at logon (or Explorer restarted), icon is re-added within 15s.
 $timer = New-Object System.Windows.Forms.Timer; $timer.Interval = 15000
+$script:lastNotify = 0
+$timer.Interval = 5000
 $timer.Add_Tick({
   try { $notify.Icon = Get-KirraIcon; $notify.Visible = $true } catch {}
+  # Command popups: agent writes notifications file on patch/install/
+  # remove start, done/failed, reboot-needed - show tray balloon.
+  try {
+    $nf = Join-Path $DataDir "kirra-agent-notifications.jsonl"
+    if (Test-Path $nf) {
+      $lines = @(Get-Content $nf -Tail 20)
+      if ($script:lastNotify -eq 0) { $script:lastNotify = $lines.Count }
+      elseif ($lines.Count -gt $script:lastNotify) {
+        foreach ($line in $lines[$script:lastNotify..($lines.Count-1)]) {
+          try { $n = $line | ConvertFrom-Json; Show-Msg $n.title $n.plain } catch {}
+        }
+        $script:lastNotify = $lines.Count
+      }
+    }
+  } catch {}
 })
 $timer.Start()
 [System.Windows.Forms.Application]::Run()

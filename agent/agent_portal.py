@@ -646,7 +646,7 @@ async function sendNow2(){cfgMsg.textContent='Sending heartbeat…';
 async function loadLogs(){const d=await getj('/api/logs');const rows=d.logs||[];
  const counts={};rows.forEach(r=>counts[r.status]=(counts[r.status]||0)+1);
  logChart.innerHTML='<div class=cards>'+Object.keys(counts).map(k=>'<div class=card><span class="pill '+(k=='completed'?'good':k=='failed'?'bad':'info')+'">'+esc(k)+'</span><b class=big> '+counts[k]+'</b></div>').join('')+'</div>';
- logList.innerHTML=rows.length?rows.map(r=>'<p><span class="pill '+(r.status=='completed'?'good':r.status=='failed'?'bad':'info')+'">'+esc(r.status)+'</span> <b>'+esc(r.action)+'</b> '+esc(r.plain)+'<br><small class=muted>'+esc(r.ts)+'</small></p>').join(''):'No journal entries yet.';}
+ logList.innerHTML=rows.length?rows.map(r=>'<p><span class="pill '+(r.status=='completed'?'good':r.status=='failed'?'bad':'info')+'">'+esc(r.status)+'</span> <b>'+esc(r.action)+'</b> '+esc(r.plain)+(r.technical?'<br><small class=muted>'+esc(r.technical)+'</small>':'')+'<br><small class=muted>'+esc(r.ts)+'</small></p>').join(''):'No journal entries yet.';}
 show('dashboard');
 </script></body></html>""".replace("__VERSION__", VERSION)
 

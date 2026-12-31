@@ -572,6 +572,51 @@ def send(cfg, payload):
         return json.loads(r.read() or b"{}")
 
 
+def notify_user(title, plain, technical=""):
+    """Windows toast/tray popup + agent Log Viewer journal.
+    Writes notification file the tray polls (balloon), tries native
+    WinRT toast, appends plain+technical journal the portal shows."""
+    row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+           "title": title, "plain": plain, "technical": technical[:2000]}
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(os.path.join(DATA_DIR, "kirra-agent-notifications.jsonl"), "a") as f:
+            f.write(json.dumps(row) + "\n")
+        with open(os.path.join(DATA_DIR, "kirrawatch-agent-portal-journal.jsonl"), "a") as f:
+            f.write(json.dumps({"ts": row["ts"], "action": title,
+                                "status": "completed", "plain": plain,
+                                "technical": technical[:2000]}) + "\n")
+    except Exception:
+        pass
+    if platform.system() == "Windows":
+        try:
+            esc = lambda x: str(x).replace("'", "''").replace("<", "").replace(">", "")
+            ps = ("[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]|Out-Null;"
+                  "$x=[Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02);"
+                  f"$x.GetElementsByTagName('text')[0].AppendChild($x.CreateTextNode('{esc(title)}'))|Out-Null;"
+                  f"$x.GetElementsByTagName('text')[1].AppendChild($x.CreateTextNode('{esc(plain)[:180]}'))|Out-Null;"
+                  "$t=[Windows.UI.Notifications.ToastNotification]::new($x);"
+                  "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Kirra Agent').Show($t)")
+            subprocess.Popen(["powershell", "-NoProfile", "-Command", ps],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+    return row
+
+def _reboot_needed(out=""):
+    if "3010" in str(out) or "restart required" in str(out).lower() or "reboot" in str(out).lower():
+        return True
+    if platform.system() == "Windows":
+        try:
+            r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                "Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending'"],
+                capture_output=True, text=True, timeout=15)
+            return "True" in (r.stdout or "")
+        except Exception:
+            return False
+    return False
+
+
 def run_postinstall_command(cmd):
     """Server-pushed Post-Install: run generated script (restore point
     first), report plain result. Windows only; honest elsewhere."""
@@ -584,6 +629,16 @@ def run_postinstall_command(cmd):
         os.makedirs(DATA_DIR,exist_ok=True)
         path=os.path.join(DATA_DIR,"post-install.ps1")
         open(path,"w").write(script)
+        _pol=(cmd.get("policy") or (cmd.get("payload") or {}).get("policy") or {})
+        _who=cmd.get("requested_by") or _pol.get("requested_by") or "KirraWatch admin"
+        _apps=[a.get("name") or a.get("id") for a in (_pol.get("patch_pick") or [])] or (["ALL apps"] if _pol.get("patch_apps") else [])
+        _scope=_pol.get("scope") or ""
+        _label={"patch":"Patch","remove":"Remove apps"}.get(_scope,"Post-Install / install")
+        notify_user(f"Kirra Agent: {_label} started",
+                    f"{_label} started on this PC, sent by {_who}."
+                    + (f" Apps: {', '.join(_apps[:8])}." if _apps else "")
+                    + " Restore point first. You can keep working.",
+                    f"command_id={cmd.get('id')} scope={_scope} who={_who} apps={_apps}")
         r=subprocess.run(["powershell","-NoProfile","-ExecutionPolicy","Bypass",
                           "-File",path],capture_output=True,text=True,timeout=3600)
         ok=r.returncode==0
@@ -601,9 +656,17 @@ def run_postinstall_command(cmd):
             result["plain"]=(f"Patch finished: {m.group(1)} patched, "
                              f"{m.group(2)} failed-or-current, {m.group(3)} total. "
                              "Report: logs\\patch-report.json")
+        result["reboot_needed"]=_reboot_needed(out)
+        result["actor"]=_who; result["apps"]=_apps; result["scope"]=_scope
+        result["technical"]=out[-2000:]
+        if result["reboot_needed"]:
+            result["plain"]+=" Restart needed to finish — save work, then restart when ready."
+        notify_user(f"Kirra Agent: {_label} {'done' if ok else 'failed'}",
+                    result["plain"], f"command_id={cmd.get('id')} ok={ok} reboot={result['reboot_needed']} who={_who} apps={_apps}")
         return result
     except Exception as e:
-        return {"ok":False,"plain":f"Post-Install failed: {e}"}
+        notify_user("Kirra Agent: command failed", f"Post-Install failed: {e}", str(e))
+        return {"ok":False,"plain":f"Post-Install failed: {e}","technical":str(e)}
 
 def handle_commands(cfg, resp):
     """Rescan requests from the portal, delivered in the heartbeat reply.

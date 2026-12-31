@@ -80,3 +80,22 @@ class OsLogBatching(unittest.TestCase):
                 r=agent.send_os_logs({"server":"http://127.0.0.1:8767","token":"t"},events=evs,_sleep=lambda s:None)
             self.assertEqual(r["sent"],50); self.assertEqual(r["queued"],70)
             self.assertIn("backing off",agent.send_os_logs({"server":"http://x"})["plain"])
+
+class CommandNotify(unittest.TestCase):
+    def test_notify_journal_and_tray_poll(self):
+        import kirrawatch_agent as agent
+        with tempfile.TemporaryDirectory() as d:
+            agent.DATA_DIR=d
+            row=agent.notify_user("Kirra Agent: Patch started","Patch started, sent by admin. Apps: X.","command_id=1 who=admin")
+            self.assertIn("Patch started",row["plain"])
+            self.assertTrue(os.path.exists(os.path.join(d,"kirra-agent-notifications.jsonl")))
+            self.assertIn("technical",open(os.path.join(d,"kirrawatch-agent-portal-journal.jsonl")).read())
+        tray=open(os.path.join(os.path.dirname(__file__),"..","agent","windows-installer","KirraWatchAgentTray.ps1")).read()
+        self.assertIn("kirra-agent-notifications.jsonl",tray)
+        self.assertIn("Show-Msg $n.title $n.plain",tray)
+        src=open(os.path.join(os.path.dirname(__file__),"..","agent","kirrawatch_agent.py")).read()
+        for m in ("ToastNotificationManager","reboot_needed","Restart needed","who={_who}"):
+            self.assertIn(m,src)
+        app=open(os.path.join(os.path.dirname(__file__),"..","app.py")).read()
+        for m in ("who_sent","reboot_needed","requested_by FROM agent_commands"):
+            self.assertIn(m,app)
